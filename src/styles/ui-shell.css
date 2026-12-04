@@ -1,0 +1,913 @@
+/* ==========================================================================
+   ui-shell.css — everything the theme draws itself inside #ol-pwa-root.
+   Native components live here so they can be tuned per OS skin.
+   ========================================================================== */
+
+#ol-pwa-root {
+  position: relative;
+  z-index: 60;
+  font-family: var(--ol-font-sans);
+  color: var(--ol-text);
+  -webkit-tap-highlight-color: transparent;
+}
+
+#ol-pwa-root [hidden] {
+  display: none !important;
+}
+
+.ol-pwa-icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  display: block;
+}
+
+.ol-pwa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ol-space-2);
+  padding: 8px 14px;
+  border: 1px solid var(--ol-border);
+  border-radius: var(--ol-radius-sm);
+  background: var(--ol-surface);
+  color: var(--ol-text);
+  font: inherit;
+  font-size: var(--ol-font-size-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--ol-duration-fast) var(--ol-ease-out),
+    border-color var(--ol-duration-fast) var(--ol-ease-out),
+    transform var(--ol-duration-fast) var(--ol-ease-spring);
+}
+
+.ol-pwa-btn:hover {
+  background: var(--ol-surface-hover);
+  border-color: var(--ol-border-strong);
+}
+
+.ol-pwa-btn:active {
+  transform: scale(0.97);
+}
+
+.ol-pwa-btn--primary {
+  background: var(--ol-accent);
+  border-color: transparent;
+  color: var(--ol-accent-fg);
+}
+
+.ol-pwa-btn--primary:hover {
+  background: color-mix(in srgb, var(--ol-accent) 88%, #000);
+  border-color: transparent;
+}
+
+.ol-pwa-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+}
+
+.ol-pwa-btn--icon {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+}
+
+.ol-pwa-btn[aria-pressed="true"] {
+  background: var(--ol-accent-soft);
+  border-color: color-mix(in srgb, var(--ol-accent) 35%, transparent);
+  color: var(--ol-accent);
+}
+
+/* ==========================================================================
+   Mobile bottom tab bar
+   ========================================================================== */
+
+.ol-pwa-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 70;
+  display: none;
+  align-items: stretch;
+  justify-content: space-around;
+  gap: 2px;
+  height: calc(var(--ol-tabbar-h) + var(--ol-safe-bottom));
+  padding: 6px max(var(--ol-safe-left), 6px) var(--ol-safe-bottom) max(var(--ol-safe-right), 6px);
+  background: var(--ol-chrome-bg-translucent);
+  backdrop-filter: var(--ol-blur);
+  -webkit-backdrop-filter: var(--ol-blur);
+  border-top: 1px solid var(--ol-border);
+  box-sizing: border-box;
+  transform: translateY(0);
+  transition: transform var(--ol-duration) var(--ol-ease-out);
+}
+
+.ol-pwa-tabbar[data-visible="true"] {
+  display: flex;
+}
+
+/* Hide the bar while scrolling down for a native feel. */
+.ol-pwa-tabbar[data-collapsed="true"] {
+  transform: translateY(calc(100% + var(--ol-safe-bottom)));
+}
+
+.ol-pwa-tabbar-item {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--ol-text-muted);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+  cursor: pointer;
+  border-radius: var(--ol-radius-sm);
+  transition: color var(--ol-duration-fast) var(--ol-ease-out),
+    background var(--ol-duration-fast) var(--ol-ease-out),
+    transform var(--ol-duration-fast) var(--ol-ease-spring);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ol-pwa-tabbar-item:active {
+  transform: scale(0.94);
+}
+
+.ol-pwa-tabbar-item[aria-current="page"] {
+  color: var(--ol-accent);
+}
+
+.ol-pwa-tabbar-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 26px;
+  border-radius: var(--ol-radius-pill);
+  transition: background var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.ol-pwa-tabbar-item[aria-current="page"] .ol-pwa-tabbar-icon {
+  background: var(--ol-accent-soft);
+}
+
+.ol-pwa-tabbar-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ol-pwa-tabbar-badge {
+  position: absolute;
+  top: 4px;
+  right: 50%;
+  margin-right: -16px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ol-accent);
+  box-shadow: 0 0 0 2px var(--ol-chrome-bg);
+}
+
+/* ==========================================================================
+   Scrim shared by the sheet and the drawer
+   ========================================================================== */
+
+.ol-pwa-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(8, 10, 14, 0.42);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ol-duration) var(--ol-ease-out);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+.ol-pwa-scrim[data-open="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* ==========================================================================
+   Appearance drawer / bottom sheet
+   ========================================================================== */
+
+.ol-pwa-drawer {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  background: var(--ol-chrome-bg);
+  box-shadow: var(--ol-shadow-sheet);
+  border: 1px solid var(--ol-border);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+/* Mobile: bottom sheet */
+.ol-pwa-drawer[data-form="sheet"] {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 88vh;
+  max-height: 88dvh;
+  border-radius: var(--ol-radius-sheet) var(--ol-radius-sheet) 0 0;
+  padding-bottom: var(--ol-safe-bottom);
+  transform: translateY(100%);
+  transition: transform var(--ol-duration-slow) var(--ol-ease-spring);
+}
+
+.ol-pwa-drawer[data-form="sheet"][data-open="true"] {
+  transform: translateY(0);
+}
+
+/* Desktop: right-hand panel */
+.ol-pwa-drawer[data-form="panel"] {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 360px;
+  max-width: 92vw;
+  border-radius: 0;
+  border-width: 0 0 0 1px;
+  transform: translateX(100%);
+  transition: transform var(--ol-duration-slow) var(--ol-ease-spring);
+}
+
+.ol-pwa-drawer[data-form="panel"][data-open="true"] {
+  transform: translateX(0);
+}
+
+.ol-pwa-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ol-space-2);
+  padding: var(--ol-space-4) var(--ol-space-4) var(--ol-space-2);
+  flex: 0 0 auto;
+}
+
+.ol-pwa-drawer-title {
+  font-size: var(--ol-font-size-lg);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+
+.ol-pwa-sheet-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ol-border-strong);
+  margin: 8px auto 0;
+  flex: 0 0 auto;
+}
+
+/* The grab handle only belongs to the bottom-sheet form. */
+.ol-pwa-drawer[data-form="panel"] .ol-pwa-sheet-handle {
+  display: none;
+}
+
+.ol-pwa-drawer-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--ol-space-2) var(--ol-space-4) var(--ol-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ol-space-4);
+  flex: 1 1 auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ol-pwa-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ol-space-2);
+}
+
+.ol-pwa-field-label {
+  font-size: var(--ol-font-size-sm);
+  font-weight: 600;
+  color: var(--ol-text-secondary);
+  letter-spacing: 0.01em;
+}
+
+.ol-pwa-field-hint {
+  font-size: var(--ol-font-size-xs);
+  color: var(--ol-text-muted);
+  line-height: 1.45;
+}
+
+/* segmented control */
+.ol-pwa-segmented {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--ol-surface-hover);
+  border-radius: var(--ol-radius-sm);
+  border: 1px solid var(--ol-border);
+}
+
+.ol-pwa-segmented button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 7px 6px;
+  border: 0;
+  border-radius: calc(var(--ol-radius-sm) - 2px);
+  background: transparent;
+  color: var(--ol-text-secondary);
+  font: inherit;
+  font-size: var(--ol-font-size-sm);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background var(--ol-duration-fast) var(--ol-ease-out),
+    color var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.ol-pwa-segmented button:hover {
+  color: var(--ol-text);
+}
+
+.ol-pwa-segmented button[aria-pressed="true"] {
+  background: var(--ol-surface-elevated);
+  color: var(--ol-text);
+  box-shadow: 0 1px 2px rgba(16, 19, 26, 0.12);
+}
+
+/* switch */
+.ol-pwa-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ol-space-3);
+  cursor: pointer;
+}
+
+.ol-pwa-switch-track {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--ol-border-strong);
+  flex: 0 0 auto;
+  transition: background var(--ol-duration) var(--ol-ease-out);
+}
+
+.ol-pwa-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform var(--ol-duration) var(--ol-ease-spring);
+}
+
+.ol-pwa-switch[aria-checked="true"] .ol-pwa-switch-track {
+  background: var(--ol-accent);
+}
+
+.ol-pwa-switch[aria-checked="true"] .ol-pwa-switch-track::after {
+  transform: translateX(18px);
+}
+
+/* install card */
+.ol-pwa-install-card {
+  border: 1px solid var(--ol-border);
+  border-radius: var(--ol-radius-md);
+  padding: var(--ol-space-3);
+  background: var(--ol-accent-soft);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ol-space-2);
+}
+
+.ol-pwa-install-title {
+  font-weight: 600;
+  font-size: var(--ol-font-size-sm);
+  color: var(--ol-text);
+}
+
+.ol-pwa-install-desc {
+  font-size: var(--ol-font-size-xs);
+  color: var(--ol-text-secondary);
+  line-height: 1.5;
+}
+
+.ol-pwa-install-steps {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--ol-font-size-xs);
+  color: var(--ol-text-secondary);
+  line-height: 1.6;
+}
+
+/* ==========================================================================
+   Desktop persistent sidebar
+   ========================================================================== */
+
+.ol-pwa-sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 55;
+  width: var(--ol-sidebar-w);
+  display: none;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--ol-chrome-bg) 92%, transparent);
+  backdrop-filter: var(--ol-blur);
+  -webkit-backdrop-filter: var(--ol-blur);
+  border-right: 1px solid var(--ol-border);
+  padding-top: var(--ol-safe-top);
+  box-sizing: border-box;
+  transform: translateX(-100%);
+  transition: transform var(--ol-duration-slow) var(--ol-ease-spring);
+}
+
+.ol-pwa-sidebar[data-mounted="true"] {
+  display: flex;
+}
+
+.ol-pwa-sidebar[data-open="true"] {
+  transform: translateX(0);
+}
+
+.ol-pwa-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ol-space-2);
+  padding: var(--ol-space-3) var(--ol-space-3) var(--ol-space-2);
+  flex: 0 0 auto;
+}
+
+.ol-pwa-sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ol-pwa-sidebar-brand-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ol-accent);
+  box-shadow: 0 0 0 3px var(--ol-accent-soft);
+  flex: 0 0 auto;
+}
+
+.ol-pwa-sidebar-title {
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ol-text);
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ol-pwa-sidebar-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--ol-space-2) var(--ol-space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ol-pwa-sidebar-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-block: var(--ol-space-1);
+}
+
+.ol-pwa-sidebar-section-label {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ol-text-faint);
+  padding: var(--ol-space-2) var(--ol-space-2) var(--ol-space-1);
+}
+
+.ol-pwa-sidebar-item {
+  display: flex;
+  align-items: center;
+  gap: var(--ol-space-2);
+  width: 100%;
+  padding: 7px var(--ol-space-2);
+  border: 0;
+  background: transparent;
+  color: var(--ol-text-secondary);
+  font: inherit;
+  font-size: var(--ol-font-size-sm);
+  text-align: left;
+  border-radius: var(--ol-radius-sm);
+  cursor: pointer;
+  transition: background var(--ol-duration-fast) var(--ol-ease-out),
+    color var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.ol-pwa-sidebar-item:hover {
+  background: var(--ol-surface-hover);
+  color: var(--ol-text);
+}
+
+.ol-pwa-sidebar-item[aria-current="page"] {
+  background: var(--ol-accent-soft);
+  /* Mix toward the text colour so the label stays readable on the tinted pill
+     even when the accent is a light hue. */
+  color: color-mix(in srgb, var(--ol-accent) 78%, var(--ol-text));
+  font-weight: 600;
+}
+
+html[data-ol-theme="dark"] .ol-pwa-sidebar-item[aria-current="page"] {
+  color: color-mix(in srgb, var(--ol-accent) 62%, #ffffff);
+}
+
+.ol-pwa-sidebar-item .ol-pwa-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.ol-pwa-sidebar-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ol-pwa-sidebar-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ol-pwa-sidebar-tree-children {
+  padding-left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ol-pwa-sidebar-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ol-pwa-sidebar-row > .ol-pwa-sidebar-item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ol-pwa-sidebar-twisty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: var(--ol-radius-xs);
+  color: var(--ol-text-faint);
+  flex: 0 0 auto;
+  cursor: pointer;
+  transition: transform var(--ol-duration-fast) var(--ol-ease-out),
+    background var(--ol-duration-fast) var(--ol-ease-out),
+    color var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.ol-pwa-sidebar-twisty:hover {
+  background: var(--ol-surface-hover);
+  color: var(--ol-text);
+}
+
+.ol-pwa-sidebar-twisty[data-expanded="true"] {
+  transform: rotate(90deg);
+}
+
+.ol-pwa-sidebar-empty {
+  padding: var(--ol-space-2);
+  font-size: var(--ol-font-size-xs);
+  color: var(--ol-text-faint);
+}
+
+.ol-pwa-sidebar-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--ol-space-1);
+  padding: var(--ol-space-2);
+  border-top: 1px solid var(--ol-border);
+}
+
+/* drag handle */
+.ol-pwa-sidebar-resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 2;
+}
+
+.ol-pwa-sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.ol-pwa-sidebar-resizer:hover::after,
+.ol-pwa-sidebar-resizer[data-dragging="true"]::after {
+  background: var(--ol-accent);
+}
+
+/* collapsed pill button */
+.ol-pwa-sidebar-toggle {
+  position: fixed;
+  top: calc(var(--ol-safe-top) + 12px);
+  left: 10px;
+  z-index: 56;
+  display: none;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--ol-radius-sm);
+  border: 1px solid var(--ol-border);
+  background: var(--ol-chrome-bg-translucent);
+  backdrop-filter: var(--ol-blur);
+  -webkit-backdrop-filter: var(--ol-blur);
+  color: var(--ol-text-secondary);
+  box-shadow: var(--ol-shadow-card);
+  cursor: pointer;
+}
+
+.ol-pwa-sidebar-toggle[data-visible="true"] {
+  display: inline-flex;
+}
+
+/* ==========================================================================
+   Pull-to-refresh indicator
+   ========================================================================== */
+
+.ol-pwa-ptr {
+  position: fixed;
+  top: calc(var(--ol-safe-top) + 8px);
+  left: 50%;
+  z-index: 75;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  margin-left: -19px;
+  border-radius: 50%;
+  background: var(--ol-chrome-bg);
+  border: 1px solid var(--ol-border);
+  box-shadow: var(--ol-shadow-float);
+  color: var(--ol-text-muted);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-12px) scale(0.8);
+  transition: opacity var(--ol-duration-fast) var(--ol-ease-out),
+    transform var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.ol-pwa-ptr[data-active="true"] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.ol-pwa-ptr[data-armed="true"] {
+  color: var(--ol-accent);
+  border-color: color-mix(in srgb, var(--ol-accent) 40%, transparent);
+}
+
+.ol-pwa-ptr[data-refreshing="true"] .ol-pwa-icon {
+  animation: ol-pwa-spin 700ms linear infinite;
+}
+
+@keyframes ol-pwa-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ==========================================================================
+   Edge-swipe back bubble
+   ========================================================================== */
+
+.ol-pwa-swipe-bubble {
+  position: fixed;
+  left: 12px;
+  top: 50%;
+  z-index: 75;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-top: -20px;
+  border-radius: 50%;
+  background: var(--ol-chrome-bg-translucent);
+  backdrop-filter: var(--ol-blur);
+  -webkit-backdrop-filter: var(--ol-blur);
+  border: 1px solid var(--ol-border);
+  box-shadow: var(--ol-shadow-float);
+  color: var(--ol-text-secondary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ol-duration-fast) var(--ol-ease-out),
+    color var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.ol-pwa-swipe-bubble[data-active="true"] {
+  opacity: 1;
+}
+
+.ol-pwa-swipe-bubble[data-armed="true"] {
+  color: var(--ol-accent);
+  border-color: color-mix(in srgb, var(--ol-accent) 40%, transparent);
+}
+
+/* ==========================================================================
+   Shortcuts dialog
+   ========================================================================== */
+
+.ol-pwa-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--ol-space-4);
+  background: rgba(8, 10, 14, 0.45);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ol-duration) var(--ol-ease-out);
+}
+
+.ol-pwa-dialog[data-open="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ol-pwa-dialog-card {
+  width: min(440px, 100%);
+  max-height: 84vh;
+  overflow-y: auto;
+  background: var(--ol-chrome-bg);
+  border: 1px solid var(--ol-border);
+  border-radius: var(--ol-radius-lg);
+  box-shadow: var(--ol-shadow-float);
+  padding: var(--ol-space-4);
+  transform: translateY(8px) scale(0.98);
+  transition: transform var(--ol-duration-slow) var(--ol-ease-spring);
+}
+
+.ol-pwa-dialog[data-open="true"] .ol-pwa-dialog-card {
+  transform: translateY(0) scale(1);
+}
+
+.ol-pwa-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ol-space-2);
+  margin-bottom: var(--ol-space-3);
+}
+
+.ol-pwa-dialog-title {
+  margin: 0;
+  font-size: var(--ol-font-size-lg);
+  font-weight: 650;
+}
+
+.ol-pwa-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ol-space-3);
+  padding: 9px 0;
+  border-bottom: 1px solid var(--ol-divider);
+  font-size: var(--ol-font-size-sm);
+  color: var(--ol-text-secondary);
+}
+
+.ol-pwa-shortcut-row:last-child {
+  border-bottom: 0;
+}
+
+.ol-pwa-kbd {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--ol-font-mono);
+  font-size: 11px;
+  color: var(--ol-text);
+  background: var(--ol-surface-hover);
+  border: 1px solid var(--ol-border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   Toast used by gestures / theme feedback
+   ========================================================================== */
+
+.ol-pwa-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--ol-tabbar-h) + var(--ol-safe-bottom) + 20px);
+  z-index: 100;
+  transform: translateX(-50%) translateY(12px);
+  padding: 9px 16px;
+  border-radius: var(--ol-radius-pill);
+  background: rgba(20, 22, 27, 0.92);
+  color: #fff;
+  font-size: var(--ol-font-size-sm);
+  box-shadow: var(--ol-shadow-float);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ol-duration) var(--ol-ease-out),
+    transform var(--ol-duration) var(--ol-ease-spring);
+  max-width: 82vw;
+  text-align: center;
+}
+
+.ol-pwa-toast[data-open="true"] {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* ==========================================================================
+   Responsive wiring
+   ========================================================================== */
+
+@media (min-width: 1120px) {
+  .ol-pwa-sidebar[data-mounted="true"] {
+    display: flex;
+  }
+
+  /* Push the tab bar out of the desktop layout entirely. */
+  .ol-pwa-tabbar[data-visible="true"] {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .ol-pwa-drawer[data-form="panel"] {
+    display: none;
+  }
+}
+
+/* The native tool orb and multi-select bar are fixed at z-index ~1000 and
+   would paint on top of the appearance drawer/sheet on both desktop and mobile.
+   Drop them below the scrim while the drawer is open. */
+html[data-ol-sheet="true"] .left-toolbar-box,
+html[data-ol-sheet="true"] .center-toolbar {
+  z-index: 50 !important;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--ol-duration-fast) var(--ol-ease-out);
+}

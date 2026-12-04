@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="OpenList-Glass — 为 OpenList 打造的原生手感自适应 PWA 主题：Apple HIG / Material 3 / Fluent 三套皮肤，~25 KB gzip，中英双语，零运行时依赖。" />
+    <title>OpenList-Glass · OpenList 原生手感 PWA 主题</title>
+    <style>
+      :root {
+        --bg: #f7f8fa;
+        --surface: #ffffff;
+        --surface-2: #f1f3f7;
+        --text: #10131a;
+        --text-2: #47505f;
+        --muted: #6b7280;
+        --border: rgba(15, 23, 42, 0.09);
+        --accent: #0a84ff;
+        --accent-soft: #e6f1ff;
+        --radius: 16px;
+        --shadow: 0 1px 2px rgba(16, 19, 26, 0.04), 0 16px 40px -28px rgba(16, 19, 26, 0.3);
+        color-scheme: light;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0e1015;
+          --surface: #161a21;
+          --surface-2: #1c212a;
+          --text: #eef1f6;
+          --text-2: #c3c9d4;
+          --muted: #949bab;
+          --border: rgba(255, 255, 255, 0.1);
+          --accent: #4aa3ff;
+          --accent-soft: #16283c;
+          --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 40px -28px rgba(0, 0, 0, 0.7);
+          color-scheme: dark;
+        }
+      }
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI",
+          Roboto, "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+        font-size: 15px;
+        line-height: 1.65;
+        -webkit-font-smoothing: antialiased;
+      }
+      a { color: var(--accent); text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+
+      /* ---------- hero ---------- */
+      header.hero {
+        padding: 84px 0 56px;
+        text-align: center;
+        background:
+          radial-gradient(60% 100% at 50% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%);
+      }
+      .badge {
+        display: inline-flex; align-items: center; gap: 7px;
+        padding: 5px 13px; border-radius: 999px;
+        background: var(--accent-soft); color: var(--accent);
+        font-size: 12.5px; font-weight: 600; letter-spacing: 0.01em;
+        border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+      }
+      h1 {
+        margin: 22px 0 14px;
+        font-size: clamp(32px, 5.4vw, 52px);
+        line-height: 1.1;
+        letter-spacing: -0.03em;
+        font-weight: 700;
+      }
+      h1 .grad {
+        background: linear-gradient(100deg, var(--accent), color-mix(in srgb, var(--accent) 45%, #a855f7));
+        -webkit-background-clip: text; background-clip: text; color: transparent;
+      }
+      .lede {
+        max-width: 620px; margin: 0 auto 30px;
+        color: var(--text-2); font-size: 17px;
+      }
+      .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+      .btn {
+        display: inline-flex; align-items: center; gap: 8px;
+        padding: 12px 22px; border-radius: 12px;
+        font-weight: 600; font-size: 14.5px;
+        border: 1px solid transparent; cursor: pointer;
+        transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), filter 160ms ease, background 160ms ease;
+      }
+      .btn:active { transform: scale(0.97); }
+      .btn--primary { background: var(--accent); color: #fff; }
+      .btn--primary:hover { filter: brightness(1.07); text-decoration: none; }
+      .btn--ghost { background: var(--surface); color: var(--text); border-color: var(--border); }
+      .btn--ghost:hover { background: var(--surface-2); text-decoration: none; }
+
+      /* ---------- stats ---------- */
+      .stats {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+        gap: 1px; margin: 56px auto 0; max-width: 760px;
+        background: var(--border); border: 1px solid var(--border);
+        border-radius: var(--radius); overflow: hidden;
+      }
+      .stat { background: var(--surface); padding: 20px 16px; text-align: center; }
+      .stat b { display: block; font-size: 22px; letter-spacing: -0.02em; }
+      .stat span { font-size: 12.5px; color: var(--muted); }
+
+      /* ---------- sections ---------- */
+      section { padding: 64px 0; }
+      section > .wrap > h2 {
+        margin: 0 0 10px; font-size: 27px; letter-spacing: -0.02em; font-weight: 680;
+      }
+      section > .wrap > p.sub { margin: 0 0 34px; color: var(--text-2); max-width: 640px; }
+
+      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+      .card {
+        background: var(--surface); border: 1px solid var(--border);
+        border-radius: var(--radius); padding: 22px;
+        box-shadow: var(--shadow);
+      }
+      .card h3 { margin: 0 0 8px; font-size: 15.5px; font-weight: 650; letter-spacing: -0.01em; }
+      .card p { margin: 0; color: var(--text-2); font-size: 14px; }
+      .card .ico {
+        width: 34px; height: 34px; border-radius: 10px; margin-bottom: 14px;
+        display: grid; place-items: center;
+        background: var(--accent-soft); color: var(--accent);
+      }
+      .card .ico svg { width: 18px; height: 18px; }
+
+      /* ---------- skins ---------- */
+      .skins { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+      .skin { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+      .skin-head { padding: 16px 18px 12px; }
+      .skin-head b { font-size: 15px; }
+      .skin-head span { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+      .skin-demo { height: 128px; padding: 12px; display: flex; flex-direction: column; gap: 7px; }
+      .skin-row { height: 24px; border-radius: 6px; background: var(--surface-2); display: flex; align-items: center; padding: 0 9px; font-size: 11px; color: var(--text-2); }
+      .skin[data-skin="apple"] .skin-demo { background: linear-gradient(160deg, #eaf3ff, #f7fbff); }
+      .skin[data-skin="apple"] .skin-row { border-radius: 9px; background: rgba(255,255,255,0.86); box-shadow: 0 1px 3px rgba(10,60,120,0.09); backdrop-filter: blur(6px); }
+      .skin[data-skin="material"] .skin-demo { background: linear-gradient(160deg, #e8f0fe, #f4f8ff); }
+      .skin[data-skin="material"] .skin-row { border-radius: 999px; background: #dbe8fd; color: #1a4c94; }
+      .skin[data-skin="fluent"] .skin-demo { background: linear-gradient(160deg, #f2f4f7, #fafbfc); }
+      .skin[data-skin="fluent"] .skin-row { border-radius: 4px; border: 1px solid rgba(15,23,42,0.1); background: #fff; }
+
+      @media (prefers-color-scheme: dark) {
+        .skin[data-skin="apple"] .skin-demo { background: linear-gradient(160deg, #16243a, #101720); }
+        .skin[data-skin="apple"] .skin-row { background: rgba(30,44,64,0.9); box-shadow: none; }
+        .skin[data-skin="material"] .skin-demo { background: linear-gradient(160deg, #15243a, #101720); }
+        .skin[data-skin="material"] .skin-row { background: #1d3350; color: #9dc6ff; }
+        .skin[data-skin="fluent"] .skin-demo { background: linear-gradient(160deg, #171b22, #12151a); }
+        .skin[data-skin="fluent"] .skin-row { background: #1d222b; border-color: rgba(255,255,255,0.1); }
+      }
+
+      /* ---------- generator ---------- */
+      .gen { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 22px; align-items: start; }
+      @media (max-width: 820px) { .gen { grid-template-columns: 1fr; } }
+      .field { margin-bottom: 14px; }
+      .field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--text-2); margin-bottom: 6px; }
+      .field select, .field input[type="text"] {
+        width: 100%; padding: 9px 11px; border-radius: 9px;
+        border: 1px solid var(--border); background: var(--surface);
+        color: var(--text); font: inherit; font-size: 13.5px;
+      }
+      .field select:focus, .field input[type="text"]:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+      .check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); cursor: pointer; }
+      .check input { accent-color: var(--accent); width: 15px; height: 15px; }
+      .out {
+        position: relative; background: #0f1319; border-radius: var(--radius);
+        border: 1px solid rgba(255,255,255,0.09); overflow: hidden;
+      }
+      .out-head {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 9px 14px; border-bottom: 1px solid rgba(255,255,255,0.08);
+        font-size: 12px; color: #8b96a8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      .out pre {
+        margin: 0; padding: 16px; overflow-x: auto;
+        font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+        font-size: 12.5px; line-height: 1.7; color: #d7dee9;
+        max-height: 420px;
+      }
+      .out .k { color: #7dd3fc; }
+      .out .s { color: #a7f3a0; }
+      .out .c { color: #64748b; font-style: italic; }
+      .copy {
+        padding: 5px 12px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.16);
+        background: rgba(255,255,255,0.06); color: #d7dee9;
+        font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+      }
+      .copy:hover { background: rgba(255,255,255,0.13); }
+
+      /* ---------- steps ---------- */
+      .steps { counter-reset: step; display: grid; gap: 14px; }
+      .step { display: flex; gap: 14px; align-items: flex-start; }
+      .step::before {
+        counter-increment: step; content: counter(step);
+        flex: 0 0 26px; height: 26px; border-radius: 50%;
+        background: var(--accent-soft); color: var(--accent);
+        display: grid; place-items: center; font-size: 12.5px; font-weight: 700;
+      }
+      .step div b { display: block; font-size: 14.5px; margin-bottom: 2px; }
+      .step div span { color: var(--text-2); font-size: 13.5px; }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.9em; background: var(--surface-2);
+        padding: 2px 6px; border-radius: 5px; border: 1px solid var(--border);
+      }
+
+      footer {
+        border-top: 1px solid var(--border);
+        padding: 32px 0 48px; text-align: center;
+        color: var(--muted); font-size: 13px;
+      }
+      .sr-only {
+        position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+        overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="hero">
+      <div class="wrap">
+        <span class="badge">OpenList ≥ 4.2.10 · MIT</span>
+        <h1>让 OpenList 拥有<br /><span class="grad">原生 App 的手感</span></h1>
+        <p class="lede">
+          一个样式表 + 一个脚本。按操作系统自动切换 Apple HIG / Material 3 / Fluent 三套皮肤，
+          移动端底部 Tab 栏、Bottom Sheet、下拉刷新、边缘侧滑返回，桌面端常驻分栏侧边栏。
+        </p>
+        <div class="cta">
+          <a class="btn btn--primary" href="./demo/">在线体验 Demo</a>
+          <a class="btn btn--ghost" href="#install">2 行代码安装</a>
+          <a class="btn btn--ghost" href="#generator">配置片段生成器</a>
+          <a class="btn btn--ghost" href="https://github.com/BeingNoAbility/OpenList-Glass">GitHub</a>
+        </div>
+
+        <div class="stats">
+          <div class="stat"><b>~25 KB</b><span>合计 gzip</span></div>
+          <div class="stat"><b>3</b><span>套 OS 皮肤</span></div>
+          <div class="stat"><b>0</b><span>运行时依赖</span></div>
+          <div class="stat"><b>0</b><span>后端改动</span></div>
+        </div>
+      </div>
+    </header>
+
+    <section>
+      <div class="wrap">
+        <h2>为什么是「原生手感」而不是「换个配色」</h2>
+        <p class="sub">大多数 OpenList 主题只改颜色。这个主题改的是交互模型本身 —— 但始终不破坏 SolidJS 管理的 DOM。</p>
+        <div class="grid">
+          <div class="card">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></div>
+            <h3>移动端底部 Tab 栏</h3>
+            <p>文件 / 搜索 / 媒体 / 工具 / 外观。下滑自动隐藏，并主动避让原生的悬浮工具球与多选操作条。</p>
+          </div>
+          <div class="card">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15.5h16M4 9.5h16M8 3.5h8v17H8z"/></svg></div>
+            <h3>弹窗转 Bottom Sheet</h3>
+            <p>手机上的原生 Modal 自动变成底部贴边、顶部大圆角、带安全区留白的抽屉，滑入动画走弹簧曲线。</p>
+          </div>
+          <div class="card">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h16v13H4zM10 5.5v13"/></svg></div>
+            <h3>桌面常驻分栏</h3>
+            <p>≥1120px 时左侧出现可拖拽调宽（200–360px）的目录树，懒加载、最近访问、<code>Ctrl/Cmd+B</code> 折叠。</p>
+          </div>
+          <div class="card">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10m0 0 3.5-3.5M12 13 8.5 9.5M4.5 16v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></svg></div>
+            <h3>分级 PWA</h3>
+            <p>默认免 Service Worker、免改后端即可安装。加 3 行反代配置解锁同源离线壳与满血 Manifest。</p>
+          </div>
+          <div class="card">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4.5V10h-5.5"/></svg></div>
+            <h3>严格防误触的手势</h3>
+            <p>下拉刷新 72px 阈值、边缘侧滑 18–44px 热区。遇到弹窗、播放器、Monaco 编辑器立即放弃拦截。</p>
+          </div>
+          <div class="card">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM12 2v2m0 16v2M2 12h2m16 0h2"/></svg></div>
+            <h3>单一暗黑状态机</h3>
+            <p>只镜像 Hope UI 的 <code>.hope-ui-dark</code>，并从抽屉写回 <code>hope-ui-color-mode</code>。绝不会「顶栏黑、列表白」。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>三套 OS 皮肤，自动识别</h2>
+        <p class="sub">同一套语义化 CSS 骨架，三套只覆写差异 Token 的轻量皮肤。访客可随时手动覆盖。</p>
+        <div class="skins">
+          <div class="skin" data-skin="apple">
+            <div class="skin-head"><b>Apple HIG</b><span>iOS · iPadOS · macOS</span></div>
+            <div class="skin-demo">
+              <div class="skin-row">Documents</div>
+              <div class="skin-row">Movies</div>
+              <div class="skin-row">Photos</div>
+            </div>
+          </div>
+          <div class="skin" data-skin="material">
+            <div class="skin-head"><b>Material 3</b><span>Android · ChromeOS</span></div>
+            <div class="skin-demo">
+              <div class="skin-row">Documents</div>
+              <div class="skin-row">Movies</div>
+              <div class="skin-row">Photos</div>
+            </div>
+          </div>
+          <div class="skin" data-skin="fluent">
+            <div class="skin-head"><b>Fluent 2</b><span>Windows · Linux</span></div>
+            <div class="skin-demo">
+              <div class="skin-row">Documents</div>
+              <div class="skin-row">Movies</div>
+              <div class="skin-row">Photos</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="wrap">
+        <h2>安装</h2>
+        <p class="sub">后台 → 设置 → 站点 → 自定义头部（<code>customize_head</code>），粘贴下面两行即可。</p>
+        <div class="steps">
+          <div class="step"><div><b>粘贴注入代码</b><span>用下方的生成器按需定制后复制。</span></div></div>
+          <div class="step"><div><b>刷新页面</b><span>主题会自动识别系统、继承主色与亮暗模式。</span></div></div>
+          <div class="step"><div><b>（可选）解锁满血 PWA</b><span>按 <code>deploy/nginx-pwa.conf</code> 或 <code>deploy/caddy-pwa.conf</code> 加 3 行反代配置。</span></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="generator">
+      <div class="wrap">
+        <h2>自定义头部配置生成器</h2>
+        <p class="sub">选择选项，实时生成可直接粘贴到 OpenList 自定义头部的代码。</p>
+        <div class="gen">
+          <form id="form" class="card" autocomplete="off">
+            <div class="field">
+              <label for="platform">默认平台风格</label>
+              <select id="platform">
+                <option value="auto">自动（按操作系统识别）</option>
+                <option value="apple">Apple HIG</option>
+                <option value="material">Material 3</option>
+                <option value="fluent">Fluent 2</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="backdrop">默认氛围背景</label>
+              <select id="backdrop">
+                <option value="aurora">极光雾面（默认）</option>
+                <option value="mesh">柔雾光影</option>
+                <option value="paper">暖纸护眼</option>
+                <option value="clean">极简纯色</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="glass">磨砂玻璃强度</label>
+              <select id="glass">
+                <option value="normal">标准（默认）</option>
+                <option value="subtle">轻柔（省电）</option>
+                <option value="strong">强磨砂</option>
+                <option value="off">关闭毛玻璃</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="density">默认列表密度</label>
+              <select id="density">
+                <option value="comfortable">舒适</option>
+                <option value="compact">紧凑</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="lang">界面语言</label>
+              <select id="lang">
+                <option value="auto">自动跟随浏览器 / OpenList</option>
+                <option value="zh">简体中文</option>
+                <option value="en">English</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="accent">主色覆盖（留空则继承站点主色）</label>
+              <input id="accent" type="text" placeholder="#0a84ff" />
+            </div>
+            <div class="field">
+              <label for="wallpaper">背景壁纸 URL（可选）</label>
+              <input id="wallpaper" type="text" placeholder="https://example.com/wallpaper.jpg" />
+            </div>
+            <div class="field">
+              <label>模块开关</label>
+              <div class="checks">
+                <label class="check"><input type="checkbox" id="m-bottomNav" checked /> 底部 Tab 栏</label>
+                <label class="check"><input type="checkbox" id="m-appearanceDrawer" checked /> 外观抽屉</label>
+                <label class="check"><input type="checkbox" id="m-desktopSidebar" checked /> 桌面侧边栏</label>
+                <label class="check"><input type="checkbox" id="m-gestures" checked /> 手势</label>
+                <label class="check"><input type="checkbox" id="m-shortcuts" checked /> 快捷键</label>
+                <label class="check"><input type="checkbox" id="m-pwa" checked /> PWA 增强</label>
+                <label class="check"><input type="checkbox" id="m-mediaCompat" checked /> 媒体库适配</label>
+                <label class="check"><input type="checkbox" id="m-hideFooter" /> 隐藏页脚</label>
+              </div>
+            </div>
+            <div class="field">
+              <label>行为</label>
+              <div class="checks">
+                <label class="check"><input type="checkbox" id="b-swipe" checked /> 边缘侧滑返回</label>
+                <label class="check"><input type="checkbox" id="b-pull" checked /> 下拉刷新</label>
+                <label class="check"><input type="checkbox" id="b-custom" checked /> 允许访客自定义</label>
+                <label class="check"><input type="checkbox" id="b-sidebar" checked /> 侧栏默认展开</label>
+                <label class="check"><input type="checkbox" id="b-motion" /> 背景呼吸动画</label>
+              </div>
+            </div>
+            <div class="field">
+              <label for="version">版本标签</label>
+              <select id="version">
+                <option value="latest">@latest（跟随最新）</option>
+                <option value="pinned">固定版本（更稳妥）</option>
+              </select>
+            </div>
+          </form>
+
+          <div class="out">
+            <div class="out-head">
+              <span>customize_head</span>
+              <button class="copy" id="copy" type="button">复制</button>
+            </div>
+            <pre id="output"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <div class="wrap">
+        <p>
+          MIT License · 基于
+          <a href="https://github.com/OpenListTeam/OpenList">OpenList</a> 构建 ·
+          <a href="https://github.com/BeingNoAbility/OpenList-Glass">GitHub</a> ·
+          <a href="https://github.com/BeingNoAbility/OpenList-Glass/blob/main/README.zh-CN.md">文档</a>
+        </p>
+      </div>
+    </footer>
+
+    <script>
+      (function () {
+        "use strict";
+
+        var CDN = "https://cdn.jsdelivr.net/npm/openlist-glass@";
+        var VERSION_PIN = "1.0.0";
+        var MODULE_KEYS = [
+          "bottomNav",
+          "appearanceDrawer",
+          "desktopSidebar",
+          "gestures",
+          "shortcuts",
+          "pwa",
+          "mediaCompat",
+        ];
+
+        var output = document.getElementById("output");
+        var form = document.getElementById("form");
+
+        function $(id) {
+          return document.getElementById(id);
+        }
+
+        function read() {
+          var modules = {};
+          MODULE_KEYS.forEach(function (name) {
+            modules[name] = $("m-" + name).checked;
+          });
+          return {
+            platform: $("platform").value,
+            backdrop: $("backdrop").value,
+            glass: $("glass").value,
+            density: $("density").value,
+            lang: $("lang").value,
+            accent: $("accent").value.trim(),
+            wallpaper: $("wallpaper").value.trim(),
+            hideFooter: $("m-hideFooter").checked,
+            swipe: $("b-swipe").checked,
+            pull: $("b-pull").checked,
+            custom: $("b-custom").checked,
+            sidebar: $("b-sidebar").checked,
+            motion: $("b-motion").checked,
+            version: $("version").value,
+            modules: modules,
+          };
+        }
+
+        /** Build the `window.OPENLIST_PWA_CONFIG` lines (plain text, no markup). */
+        function safeJsString(value) {
+          return JSON.stringify(String(value)).replace(/<\//g, "<\\/");
+        }
+
+        function configLines(v) {
+          var lines = [];
+          if (v.platform !== "auto") lines.push("    platform: " + safeJsString(v.platform) + ",");
+          if (v.backdrop !== "aurora") lines.push("    backdrop: " + safeJsString(v.backdrop) + ",");
+          if (v.motion) lines.push("    backdropMotion: true,");
+          if (v.glass !== "normal") lines.push("    glassStrength: " + safeJsString(v.glass) + ",");
+          if (v.density !== "comfortable") lines.push("    density: " + safeJsString(v.density) + ",");
+          if (v.lang !== "auto") lines.push("    lang: " + safeJsString(v.lang) + ",");
+          if (v.accent) lines.push("    accentColor: " + safeJsString(v.accent) + ",");
+          if (v.wallpaper) lines.push("    wallpaperUrl: " + safeJsString(v.wallpaper) + ",");
+          if (v.hideFooter) lines.push("    hideFooter: true,");
+          if (!v.swipe) lines.push("    enableSwipeBack: false,");
+          if (!v.pull) lines.push("    enablePullToRefresh: false,");
+          if (!v.custom) lines.push("    allowUserCustomization: false,");
+          if (!v.sidebar) lines.push("    desktopSidebarDefaultOpen: false,");
+
+          var off = MODULE_KEYS.filter(function (name) {
+            return !v.modules[name];
+          });
+          if (off.length) {
+            lines.push("    modules: {");
+            off.forEach(function (name) {
+              lines.push("      " + name + ": false,");
+            });
+            lines.push("    },");
+          }
+          return lines;
+        }
+
+        /** Append `text` to `parent`, colouring tokens when `highlight` is set. */
+        function append(parent, text, className) {
+          if (className) {
+            var span = document.createElement("span");
+            span.className = className;
+            span.textContent = text;
+            parent.appendChild(span);
+          } else {
+            parent.appendChild(document.createTextNode(text));
+          }
+        }
+
+        /** Highlight a `key: "value"` or `key: true,` config line safely. */
+        function appendConfigLine(parent, line) {
+          var match = /^(\s*)([A-Za-z_]+)(:\s*)(.*)$/.exec(line);
+          if (!match) {
+            append(parent, line);
+            return;
+          }
+          append(parent, match[1] + match[2], "k");
+          append(parent, match[3]);
+          var rest = match[4];
+          var str = /^"([^"]*)"(,?)$/.exec(rest);
+          if (str) {
+            append(parent, '"' + str[1] + '"', "s");
+            append(parent, str[2]);
+          } else {
+            append(parent, rest);
+          }
+        }
+
+        function render() {
+          var v = read();
+          var tag = v.version === "latest" ? "latest" : VERSION_PIN;
+          var lines = configLines(v);
+
+          // ---- visible, syntax-highlighted output -------------------------
+          var fragment = document.createDocumentFragment();
+
+          if (lines.length) {
+            append(fragment, "<!-- openlist-pwa 配置（必须在脚本之前） -->\n", "c");
+            append(fragment, "<script>\n");
+            append(fragment, "  window.OPENLIST_PWA_CONFIG = {\n", "k");
+            lines.forEach(function (line) {
+              appendConfigLine(fragment, line);
+              append(fragment, "\n");
+            });
+            append(fragment, "  };\n", "k");
+            append(fragment, "</" + "script>\n\n");
+          }
+
+          append(fragment, "<!-- openlist-pwa 主题 -->\n", "c");
+          append(fragment, '<link rel="stylesheet" href="', "k");
+          append(fragment, CDN + tag + "/dist/openlist-pwa.min.css", "s");
+          append(fragment, '">\n', "k");
+          append(fragment, '<script defer src="', "k");
+          append(fragment, CDN + tag + "/dist/openlist-pwa.min.js", "s");
+          append(fragment, '"><\/script>', "k");
+
+          output.replaceChildren(fragment);
+
+          // ---- plain text for the clipboard -------------------------------
+          var raw = "";
+          if (lines.length) {
+            raw +=
+              "<!-- openlist-pwa 配置（必须在脚本之前） -->\n" +
+              "<script>\n  window.OPENLIST_PWA_CONFIG = {\n" +
+              lines.join("\n") +
+              "\n  };\n<" +
+              "/script>\n\n";
+          }
+          raw +=
+            "<!-- openlist-pwa 主题 -->\n" +
+            '<link rel="stylesheet" href="' +
+            CDN +
+            tag +
+            '/dist/openlist-pwa.min.css">\n' +
+            '<script defer src="' +
+            CDN +
+            tag +
+            '/dist/openlist-pwa.min.js"><' +
+            "/script>";
+          output.dataset.raw = raw;
+        }
+
+        form.addEventListener("input", render);
+        form.addEventListener("change", render);
+        form.addEventListener("submit", function (event) {
+          event.preventDefault();
+        });
+
+        $("copy").addEventListener("click", function () {
+          var text = output.dataset.raw || "";
+          var button = $("copy");
+          var done = function () {
+            button.textContent = "已复制 ✓";
+            setTimeout(function () {
+              button.textContent = "复制";
+            }, 1600);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, done);
+          } else {
+            var area = document.createElement("textarea");
+            area.value = text;
+            document.body.appendChild(area);
+            area.select();
+            try {
+              document.execCommand("copy");
+            } catch (err) {}
+            area.remove();
+            done();
+          }
+        });
+
+        render();
+      })();
+    </script>
+  </body>
+</html>

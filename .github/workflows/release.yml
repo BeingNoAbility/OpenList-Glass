@@ -1,0 +1,155 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*-pwa.*"
+  workflow_dispatch:
+    inputs:
+      publish_npm:
+        description: "Also publish to npm (requires NPM_TOKEN)"
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build release artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+
+      - name: Fetch upstream dist
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_NAME:-}" == *-pwa.* ]]; then
+            export UPSTREAM_VERSION="${GITHUB_REF_NAME%-pwa.*}"
+            echo "Pinned upstream version from tag: ${UPSTREAM_VERSION}"
+          fi
+          npm run fetch:upstream
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - run: npm run build:dist-overlay
+      - run: npm run check:contract
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - run: npm run test:e2e
+
+      - name: Collect release files
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cp dist/openlist-pwa.min.js release-assets/
+          cp dist/openlist-pwa.min.css release-assets/
+          cp dist/openlist-pwa-dist-*.tar.gz release-assets/
+          cp deploy/nginx-pwa.conf release-assets/
+          cp deploy/caddy-pwa.conf release-assets/
+          cp public/optional-pwa/sw.js release-assets/ol-pwa-sw.js
+          cp public/optional-pwa/offline.html release-assets/ol-pwa-offline.html
+          cp public/optional-pwa/manifest.webmanifest release-assets/ol-pwa-manifest.webmanifest
+          (cd release-assets && sha256sum ./* > SHA256SUMS.txt)
+          ls -lh release-assets
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: release-assets/
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true
+          body: |
+            ### Installation
+
+            **Option A — zero-touch (2 lines in OpenList's “Custom header” setting):**
+            ```html
+            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@latest/dist/openlist-pwa.min.css">
+            <script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@latest/dist/openlist-pwa.min.js"></script>
+            ```
+
+            **Option B — `dist_dir` overlay (no FOUC, also themes `/@manage`):**
+            Download `openlist-pwa-dist-*.tar.gz`, extract it and point OpenList's
+            `dist_dir` setting at the extracted folder.
+
+            See `README.md` for configuration, and `nginx-pwa.conf` / `caddy-pwa.conf`
+            to unlock the optional service-worker offline shell.
+
+  npm:
+    name: Publish to npm
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/') || inputs.publish_npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - run: npm run build
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::notice::NPM_TOKEN is not configured — skipping optional npm publish."
+            exit 0
+          fi
+          npm publish --access public --provenance
+
+  pages:
+    name: Deploy docs to GitHub Pages
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Sync built theme bundle into docs/demo/assets
+        run: |
+          mkdir -p docs/demo/assets
+          cp dist/openlist-pwa.min.css docs/demo/assets/
+          cp dist/openlist-pwa.min.js docs/demo/assets/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deploy
+        uses: actions/deploy-pages@v4

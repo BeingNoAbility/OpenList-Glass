@@ -1,0 +1,254 @@
+import { getBridge } from "../core/bridge";
+import { getSiteConfig, getUserPrefs, subscribePrefs } from "../core/config";
+import { el, getPwaRoot } from "../core/dom-root";
+import { icon } from "../core/icons";
+import { isMobileViewport, isTouchDevice } from "../core/platform";
+import { isInsideNoGesture } from "../core/selectors";
+import type { ModuleLifecycle } from "../types/config";
+import { createDisposer } from "./ui-kit";
+
+const PULL_THRESHOLD = 72;
+const PULL_LOCK_DISTANCE = 12;
+const PULL_LOCK_RATIO = 1.6;
+const PULL_MAX_TRAVEL = 96;
+
+const SWIPE_LOCK_DISTANCE = 14;
+const SWIPE_LOCK_RATIO = 1.8;
+const SWIPE_THRESHOLD = 84;
+const SWIPE_MAX_TRAVEL = 120;
+
+type GestureMode = "none" | "pull" | "swipe";
+
+export function createGestures(): ModuleLifecycle {
+  const bridge = getBridge();
+  const disposer = createDisposer();
+  const unsubs: Array<() => void> = [];
+
+  let ptr: HTMLElement | null = null;
+  let bubble: HTMLElement | null = null;
+
+  let mode: GestureMode = "none";
+  let startX = 0;
+  let startY = 0;
+  let tracking = false;
+  let refreshing = false;
+  let refreshTimer = 0;
+
+  function gesturesEnabled(): boolean {
+    const site = getSiteConfig();
+    if (!getUserPrefs().gesturesEnabled) return false;
+    if (!isTouchDevice() || !isMobileViewport()) return false;
+    return site.enablePullToRefresh || site.enableSwipeBack;
+  }
+
+  function swipeHotZone(x: number): boolean {
+    const standalone = document.documentElement.dataset.olStandalone === "true";
+    if (standalone) return x >= 0 && x <= 38;
+    // Leave 0–18px alone so iOS Safari's native back gesture wins.
+    return x >= 18 && x <= 44;
+  }
+
+  function reset(): void {
+    mode = "none";
+    tracking = false;
+    if (ptr) {
+      ptr.dataset.active = "false";
+      ptr.dataset.armed = "false";
+      ptr.dataset.refreshing = "false";
+      ptr.style.transform = "";
+    }
+    if (bubble) {
+      bubble.dataset.active = "false";
+      bubble.dataset.armed = "false";
+      bubble.style.transform = "";
+      bubble.style.opacity = "";
+    }
+  }
+
+  function onTouchStart(event: TouchEvent): void {
+    if (refreshing) return;
+    if (!gesturesEnabled()) return;
+    if (event.touches.length !== 1) return;
+    if (isInsideNoGesture(event.target)) return;
+
+    const touch = event.touches[0];
+    startX = touch.clientX;
+    startY = touch.clientY;
+    tracking = true;
+    mode = "none";
+  }
+
+  function onTouchMove(event: TouchEvent): void {
+    if (!tracking || refreshing) return;
+    if (event.touches.length !== 1) {
+      reset();
+      return;
+    }
+
+    const touch = event.touches[0];
+    const dx = touch.clientX - startX;
+    const dy = touch.clientY - startY;
+
+    if (mode === "none") {
+      const site = getSiteConfig();
+      const pullCandidate =
+        site.enablePullToRefresh &&
+        window.scrollY <= 0 &&
+        dy > PULL_LOCK_DISTANCE &&
+        Math.abs(dy) > Math.abs(dx) * PULL_LOCK_RATIO;
+
+      const swipeCandidate =
+        site.enableSwipeBack &&
+        swipeHotZone(startX) &&
+        dx > SWIPE_LOCK_DISTANCE &&
+        Math.abs(dx) > Math.abs(dy) * SWIPE_LOCK_RATIO &&
+        bridge.parentPath() !== null;
+
+      if (pullCandidate) mode = "pull";
+      else if (swipeCandidate) mode = "swipe";
+      else if (Math.abs(dx) > 24 || Math.abs(dy) > 24) {
+        // Clearly some other gesture (scroll, horizontal carousel) — let it go.
+        tracking = false;
+        return;
+      } else {
+        return;
+      }
+    }
+
+    if (mode === "pull") {
+      if (window.scrollY > 0 || dy <= 0) {
+        reset();
+        return;
+      }
+      // Prevent the browser's native overscroll/pull-to-refresh competing.
+      if (event.cancelable) event.preventDefault();
+      const travel = Math.min(dy * 0.45, PULL_MAX_TRAVEL);
+      if (ptr) {
+        ptr.dataset.active = "true";
+        ptr.dataset.armed = travel >= PULL_THRESHOLD * 0.45 ? "true" : "false";
+        ptr.style.transform = `translateY(${Math.round(travel)}px)`;
+      }
+      return;
+    }
+
+    if (mode === "swipe") {
+      if (event.cancelable) event.preventDefault();
+      const travel = Math.min(dx * 0.55, SWIPE_MAX_TRAVEL);
+      if (bubble) {
+        bubble.dataset.active = "true";
+        bubble.dataset.armed = travel >= SWIPE_THRESHOLD * 0.55 ? "true" : "false";
+        bubble.style.transform = `translateX(${Math.round(travel)}px)`;
+      }
+    }
+  }
+
+  function onTouchEnd(event: TouchEvent): void {
+    if (!tracking) return;
+    const activeMode = mode;
+    const touch = event.changedTouches[0];
+    const dx = touch ? touch.clientX - startX : 0;
+    const dy = touch ? touch.clientY - startY : 0;
+
+    tracking = false;
+    mode = "none";
+
+    if (activeMode === "pull") {
+      const travel = Math.min(dy * 0.45, PULL_MAX_TRAVEL);
+      if (travel >= PULL_THRESHOLD * 0.45) {
+        refreshing = true;
+        if (ptr) {
+          ptr.dataset.refreshing = "true";
+          ptr.dataset.armed = "false";
+          ptr.style.transform = `translateY(${Math.round(PULL_THRESHOLD * 0.45)}px)`;
+        }
+        bridge.triggerRefresh();
+        window.clearTimeout(refreshTimer);
+        refreshTimer = window.setTimeout(() => {
+          refreshTimer = 0;
+          refreshing = false;
+          reset();
+        }, 620);
+        return;
+      }
+      reset();
+      return;
+    }
+
+    if (activeMode === "swipe") {
+      const travel = Math.min(dx * 0.55, SWIPE_MAX_TRAVEL);
+      if (travel >= SWIPE_THRESHOLD * 0.55) {
+        bridge.navigateParent();
+      }
+      reset();
+      return;
+    }
+
+    reset();
+  }
+
+  function onTouchCancel(): void {
+    reset();
+  }
+
+  function mount(): void {
+    // Skip attaching non-passive touch listeners on non-touch desktop environments.
+    if (!isTouchDevice()) return;
+
+    const root = getPwaRoot();
+
+    ptr = el("div", {
+      class: "ol-pwa-ptr",
+      "data-active": "false",
+      "data-armed": "false",
+      "data-refreshing": "false",
+      "aria-hidden": "true",
+    });
+    ptr.appendChild(icon("refresh"));
+    root.appendChild(ptr);
+
+    bubble = el("div", {
+      class: "ol-pwa-swipe-bubble",
+      "data-active": "false",
+      "data-armed": "false",
+      "aria-hidden": "true",
+    });
+    bubble.appendChild(icon("back"));
+    root.appendChild(bubble);
+
+    document.addEventListener("touchstart", onTouchStart, { passive: true });
+    document.addEventListener("touchmove", onTouchMove, { passive: false });
+    document.addEventListener("touchend", onTouchEnd, { passive: true });
+    document.addEventListener("touchcancel", onTouchCancel, { passive: true });
+
+    disposer.add(() => {
+      document.removeEventListener("touchstart", onTouchStart);
+      document.removeEventListener("touchmove", onTouchMove);
+      document.removeEventListener("touchend", onTouchEnd);
+      document.removeEventListener("touchcancel", onTouchCancel);
+    });
+
+    unsubs.push(
+      subscribePrefs(() => {
+        if (!getUserPrefs().gesturesEnabled) reset();
+      }),
+    );
+  }
+
+  function unmount(): void {
+    if (refreshTimer) {
+      window.clearTimeout(refreshTimer);
+      refreshTimer = 0;
+    }
+    for (const unsub of unsubs) unsub();
+    unsubs.length = 0;
+    disposer.dispose();
+    ptr?.remove();
+    bubble?.remove();
+    ptr = null;
+    bubble = null;
+    reset();
+    refreshing = false;
+  }
+
+  return { id: "gestures", mount, unmount };
+}

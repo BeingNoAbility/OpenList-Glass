@@ -1,0 +1,282 @@
+/* ==========================================================================
+   layout.css — page shell: safe areas, sticky glass header, single-line
+   breadcrumbs, desktop split view, mobile bottom-bar clearance.
+   ========================================================================== */
+
+/* ------------------------------- base ------------------------------------- */
+
+html,
+body {
+  background-color: var(--ol-bg);
+  color: var(--ol-text);
+}
+
+body {
+  font-family: var(--ol-font-sans);
+  font-size: var(--ol-font-size-base);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior-y: none;
+}
+
+#root {
+  position: relative;
+  z-index: 1;
+}
+
+/* ------------------------------- header ----------------------------------- */
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  padding-top: var(--ol-safe-top);
+  background: var(--ol-chrome-bg-translucent);
+  backdrop-filter: var(--ol-blur);
+  -webkit-backdrop-filter: var(--ol-blur);
+  border-bottom: 1px solid var(--ol-border);
+  transition: background var(--ol-duration) var(--ol-ease-out);
+  /* Never let the glass header paint over the theme's own sheet. */
+  will-change: background-color;
+}
+
+.header-left,
+.header-right {
+  align-items: center;
+  gap: var(--ol-space-2);
+  min-height: calc(var(--ol-header-h) - var(--ol-safe-top));
+}
+
+.header-left img {
+  max-height: 32px;
+  width: auto;
+  object-fit: contain;
+}
+
+/* Give the native header controls a consistent hit area. */
+.header-right > * {
+  border-radius: var(--ol-radius-sm);
+}
+
+/* ------------------------------- body ------------------------------------- */
+
+.body {
+  padding-bottom: var(--ol-space-5);
+  min-width: 0;
+}
+
+/* ------------------------------ breadcrumbs ------------------------------- */
+
+.nav {
+  background: transparent !important;
+  box-shadow: none !important;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  overscroll-behavior-x: contain;
+  padding-block: 2px;
+  mask-image: linear-gradient(to right, transparent 0, #000 8px, #000 calc(100% - 20px), transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 8px,
+    #000 calc(100% - 20px),
+    transparent 100%
+  );
+}
+
+.nav::-webkit-scrollbar {
+  display: none;
+}
+
+.nav .nav-item {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.nav .nav-link {
+  display: inline-block;
+  max-width: 42vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  padding: 3px 7px;
+  border-radius: var(--ol-radius-sm);
+  transition: background var(--ol-duration-fast) var(--ol-ease-out),
+    color var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.nav .nav-link:hover {
+  background: var(--ol-surface-hover);
+}
+
+.nav .nav-link[aria-current="page"],
+.nav .nav-item:last-child .nav-link {
+  color: var(--ol-text);
+  font-weight: 600;
+}
+
+.nav-separator {
+  opacity: 0.42;
+  margin-inline: 1px;
+}
+
+/* ------------------------------ containers -------------------------------- */
+
+.obj-box {
+  background-color: var(--ol-surface) !important;
+  color: var(--ol-text);
+  transition: background var(--ol-duration) var(--ol-ease-out),
+    border-color var(--ol-duration) var(--ol-ease-out);
+}
+
+/* -------------------------- desktop split view ---------------------------- */
+
+@media (min-width: 1120px) {
+  html[data-ol-sidebar="open"][data-ol-route="home"] #root,
+  html[data-ol-sidebar="open"][data-ol-route="file"] #root {
+    padding-left: var(--ol-sidebar-w);
+    transition: padding-left var(--ol-duration) var(--ol-ease-spring);
+  }
+
+  html[data-ol-sidebar="closed"] #root {
+    padding-left: 0;
+    transition: padding-left var(--ol-duration) var(--ol-ease-spring);
+  }
+
+  /* When the native media sidebar is open, do not double up. */
+  html[data-ol-route="media"][data-ol-sidebar="open"] #root {
+    padding-left: 0;
+  }
+
+  /*
+   * On file routes the theme's directory tree owns the left rail. OpenList still
+   * renders its media-library sidebar there (it is not route-scoped), which would
+   * produce two stacked rails. Collapse the native one; it reappears on /@media
+   * and whenever the theme sidebar is closed.
+   */
+  html[data-ol-sidebar="open"][data-ol-route="home"] #root > div > aside,
+  html[data-ol-sidebar="open"][data-ol-route="file"] #root > div > aside {
+    display: none !important;
+  }
+
+  /* Hide redundant native sidebar toggle in the header while our sidebar owns the rail. */
+  html[data-ol-sidebar="open"][data-ol-route="home"] .header-left button[aria-label="media sidebar"],
+  html[data-ol-sidebar="open"][data-ol-route="file"] .header-left button[aria-label="media sidebar"] {
+    display: none !important;
+  }
+}
+
+/* ------------------------------ mobile shell ------------------------------ */
+
+@media (max-width: 768px) {
+  /* Short pages: shrink OpenList's 80vh body min-height so the footer sits cleanly above the tab bar. */
+  .body {
+    min-height: calc(100dvh - var(--ol-header-h) - var(--ol-tabbar-h) - var(--ol-safe-bottom) - 118px) !important;
+    padding-bottom: var(--ol-space-4);
+  }
+
+  .header {
+    min-height: var(--ol-header-h);
+  }
+
+  /* Never show desktop keyboard shortcut pills ("Ctrl K") on touch phones. */
+  .header-right .hope-kbd,
+  .header-right kbd {
+    display: none !important;
+  }
+
+  .nav {
+    /* Let the crumb row bleed to the screen edge for a native scroll feel. */
+    margin-inline: -2%;
+    padding-inline: 2%;
+  }
+
+  /* Native floating tool orb: lift comfortably above the tab bar / floating dock. */
+  .left-toolbar-box {
+    bottom: calc(var(--ol-tabbar-h) + var(--ol-safe-bottom) + 22px + var(--ol-music-bar-offset)) !important;
+    right: 14px !important;
+  }
+
+  /* Multi-select action bar: sit right above the tab bar, centred. */
+  .center-toolbar {
+    bottom: calc(var(--ol-tabbar-h) + var(--ol-safe-bottom) + 12px + var(--ol-music-bar-offset)) !important;
+  }
+
+  /* Preview pages: keep the native player clear of the tab bar. */
+  .obj-box iframe,
+  .obj-box video {
+    max-width: 100%;
+  }
+
+  /*
+   * The tab bar is fixed and translucent, so the page needs a scrollable inset
+   * below the last element — otherwise the footer (a sibling of `.body`) can
+   * never clear the bar. Reserving the space on #root also keeps `.body`'s own
+   * padding from double-counting, since both are inside the same scroll box.
+   */
+  #root {
+    padding-bottom: calc(var(--ol-tabbar-h) + var(--ol-safe-bottom) + var(--ol-space-4) + var(--ol-music-bar-offset));
+  }
+
+  .footer {
+    margin-bottom: calc(var(--ol-tabbar-h) + var(--ol-safe-bottom) + var(--ol-music-bar-offset));
+  }
+
+  /* When the theme bar is absent the inset would just be dead space. */
+  html[data-ol-route="manage"] #root,
+  html[data-ol-route="login"] #root {
+    padding-bottom: 0;
+  }
+}
+
+/* Standalone (installed app): respect the notch. */
+html[data-ol-standalone="true"] .header {
+  padding-top: max(var(--ol-safe-top), 6px);
+}
+
+/* ------------------------------ wallpaper --------------------------------- */
+
+html[data-ol-wallpaper="true"] .obj-box,
+html[data-ol-wallpaper="true"] .header,
+html[data-ol-wallpaper="true"] .ol-pwa-sidebar,
+html[data-ol-wallpaper="true"] .ol-pwa-tabbar {
+  backdrop-filter: var(--ol-blur-strong);
+  -webkit-backdrop-filter: var(--ol-blur-strong);
+}
+
+html[data-ol-wallpaper="true"] .obj-box {
+  background-color: color-mix(in srgb, var(--ol-surface) 86%, transparent) !important;
+}
+
+/* ------------------------------ footer ------------------------------------ */
+
+html[data-ol-hide-footer="true"] .footer {
+  display: none !important;
+}
+
+.footer {
+  color: var(--ol-text-muted);
+  font-size: var(--ol-font-size-sm);
+  padding-block: var(--ol-space-4);
+}
+
+/* -------------------------- horizontal overflow --------------------------- */
+
+html,
+body {
+  max-width: 100%;
+  /* Use clip instead of hidden so position: sticky (.header) stays intact in Safari/Chromium. */
+  overflow-x: clip;
+}

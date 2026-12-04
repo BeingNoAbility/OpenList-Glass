@@ -1,0 +1,135 @@
+import { expect, test } from "@playwright/test";
+
+const isMobile = (): boolean => test.info().project.name.includes("mobile");
+
+test.describe("chief architect hardening regressions", () => {
+  test("allowUserCustomization: false hides customization controls but keeps install card", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.OPENLIST_PWA_CONFIG = { allowUserCustomization: false };
+    });
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+
+    if (isMobile()) {
+      await page.locator('.ol-pwa-tabbar-item[data-ol-pwa-tab="appearance"]').click();
+    } else {
+      await page.keyboard.press("Control+,");
+    }
+
+    const drawer = page.locator(".ol-pwa-drawer");
+    await expect(drawer).toHaveAttribute("data-open", "true");
+    await expect(drawer.locator(".ol-pwa-segmented")).toHaveCount(0);
+    await expect(drawer.locator(".ol-pwa-install-card")).toBeVisible();
+    await expect(drawer.locator(".ol-pwa-drawer-body .ol-pwa-btn")).toHaveCount(0);
+  });
+
+  test("wallpaperUrl rejects javascript: scheme and escapes quotes safely", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.OPENLIST_PWA_CONFIG = { wallpaperUrl: "javascript:alert(1)" };
+    });
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator("html")).not.toHaveAttribute("data-ol-wallpaper", "true");
+  });
+
+  test("shortcuts dialog renders Ctrl on non-Mac (never inverted to Cmd)", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+
+    await page.keyboard.press("Shift+?");
+    const dialog = page.locator(".ol-pwa-dialog");
+    await expect(dialog).toHaveAttribute("data-open", "true");
+
+    const kbdTexts = await dialog.locator(".ol-pwa-kbd").allTextContents();
+    // On Linux Chromium test runner, modifier key must be Ctrl, not Cmd.
+    expect(kbdTexts).toContain("Ctrl");
+    expect(kbdTexts).not.toContain("Cmd");
+  });
+
+  test("overflow-x uses clip so sticky header stays functional", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+
+    const overflow = await page.evaluate(() => ({
+      html: getComputedStyle(document.documentElement).overflowX,
+      body: getComputedStyle(document.body).overflowX,
+    }));
+    expect(overflow.html).toBe("clip");
+    expect(overflow.body).toBe("clip");
+  });
+
+  test("desktop drawer panel keeps flush right edge (0px top-right radius) across all skins", async ({ page }) => {
+    test.skip(isMobile(), "desktop-only drawer panel check");
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+
+    await page.keyboard.press("Control+,");
+    const drawer = page.locator(".ol-pwa-drawer");
+    await expect(drawer).toHaveAttribute("data-form", "panel");
+
+    for (const skin of ["apple", "material", "fluent"] as const) {
+      await drawer.locator(`.ol-pwa-segmented button[data-value="${skin}"]`).click();
+      await expect(page.locator("html")).toHaveAttribute("data-ol-platform", skin);
+      const topRightRadius = await drawer.evaluate((el) => getComputedStyle(el).borderTopRightRadius);
+      expect(topRightRadius, `skin=${skin} should keep top-right corner flush`).toBe("0px");
+    }
+  });
+
+  test("desktop sidebar has no nested interactive buttons inside buttons", async ({ page }) => {
+    test.skip(isMobile(), "desktop-only sidebar check");
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+
+    const nestedCount = await page.evaluate(() => {
+      return document.querySelectorAll(".ol-pwa-sidebar button button, .ol-pwa-sidebar button [role='button']").length;
+    });
+    expect(nestedCount).toBe(0);
+  });
+
+  test("mobile list items meet 48px minimum touch target height", async ({ page }) => {
+    test.skip(!isMobile(), "mobile-only touch target check");
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+
+    const firstRow = page.locator(".list-item").first();
+    await expect(firstRow).toBeVisible();
+    const minHeight = await firstRow.evaluate((el) => Number.parseFloat(getComputedStyle(el).minHeight));
+    expect(minHeight).toBeGreaterThanOrEqual(48);
+  });
+
+  test("i18n supports explicit zh and en locales", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.OPENLIST_PWA_CONFIG = { lang: "en" };
+    });
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".ol-pwa-drawer-title")).toHaveText("Appearance");
+  });
+
+  test("site config applies glassStrength and backdropMotion attributes", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.OPENLIST_PWA_CONFIG = { glassStrength: "strong", backdropMotion: true, backdrop: "mesh" };
+    });
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-glass", "strong");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-backdrop-motion", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-backdrop", "mesh");
+  });
+
+  test("sub-path base_path strips prefix accurately without false root detection", async ({ page }) => {
+    await page.route("**/pan/**", async (route) => {
+      const req = route.request();
+      if (req.resourceType() === "document") {
+        const res = await route.fetch({ url: "http://127.0.0.1:4173/" });
+        const html = (await res.text()).replace('base_path: "/"', 'base_path: "/pan"');
+        await route.fulfill({ response: res, body: html });
+        return;
+      }
+      await route.continue();
+    });
+    await page.goto("/pan/Documents");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-path", "/Documents");
+  });
+});

@@ -1,0 +1,192 @@
+name: Track upstream OpenList-Frontend
+
+# Polls the upstream project for a new stable release, rebuilds the overlay,
+# runs the full contract + Playwright gate, and only then pushes a tag.
+# On failure the release is blocked and an issue is filed (deduplicated).
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      upstream_version:
+        description: "Force a specific upstream tag (e.g. v4.2.10). Empty = latest stable."
+        required: false
+        type: string
+
+concurrency:
+  group: track-upstream
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  track:
+    name: Rebuild against latest upstream
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    timeout-minutes: 30
+    outputs:
+      changed: ${{ steps.detect.outputs.changed }}
+      tag: ${{ steps.detect.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Resolve upstream release
+        id: detect
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCED_VERSION: ${{ inputs.upstream_version }}
+        run: |
+          set -euo pipefail
+          if [ -n "${FORCED_VERSION:-}" ]; then
+            export UPSTREAM_VERSION="${FORCED_VERSION}"
+            echo "forced=${FORCED_VERSION}" >> "$GITHUB_OUTPUT"
+          fi
+          npm run fetch:upstream
+          TAG=$(node -p "require('./.upstream-cache/version.json').tag")
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          EXISTING_TAGS=$(git tag -l "${TAG}-pwa.*")
+          if [ -n "${EXISTING_TAGS}" ] && [ -z "${FORCED_VERSION:-}" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Upstream ${TAG} already released (${EXISTING_TAGS}) — nothing to do."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build + verify
+        if: steps.detect.outputs.changed == 'true'
+        id: verify
+        run: |
+          set -euo pipefail
+          npm run typecheck
+          npm run build:dist-overlay
+          npm run check:contract
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+
+      - name: Push release tag
+        if: steps.detect.outputs.changed == 'true' && success()
+        env:
+          TAG: ${{ steps.detect.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # Release tags look like v4.2.10-pwa.1 — bump the suffix if it exists.
+          BASE="${TAG}-pwa"
+          N=1
+          while git rev-parse "refs/tags/${BASE}.${N}" >/dev/null 2>&1; do
+            N=$((N + 1))
+          done
+          RELEASE_TAG="${BASE}.${N}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${RELEASE_TAG}" -m "OpenList-Glass for OpenList-Frontend ${TAG}"
+          git push origin "${RELEASE_TAG}"
+          echo "Pushed ${RELEASE_TAG}"
+
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-gate-report
+          path: |
+            playwright-report/
+            test-results/
+            dist/overlay-dist/index.html
+          retention-days: 14
+
+      - name: Open (or update) a blocking issue
+        if: failure() && steps.detect.outputs.changed == 'true'
+        uses: actions/github-script@v7
+        env:
+          TAG: ${{ steps.detect.outputs.tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const tag = process.env.TAG || 'unknown';
+            const runUrl = process.env.RUN_URL;
+            const title = `Upstream gate failed for OpenList-Frontend ${tag}`;
+            const body = [
+              `The automated rebuild against **OpenList-Frontend ${tag}** failed, so **no release was published** (circuit breaker engaged).`,
+              '',
+              `- Run: ${runUrl}`,
+              `- Artifacts: \`upstream-gate-report\` (Playwright report, test results, generated \`index.html\`)`,
+              '',
+              '### Likely causes',
+              '- One of the 9 Go `index.html` placeholders was renamed/removed upstream.',
+              '- A DOM selector in `src/core/selectors.ts` no longer exists.',
+              '- The gzip budget was exceeded.',
+              '',
+              '### Next steps',
+              '1. Download the artifacts and read the failing assertion.',
+              '2. Update `src/core/selectors.ts` and/or `scripts/build-dist-overlay.mjs`.',
+              '3. Re-run this workflow from the Actions tab.',
+            ].join('\n');
+
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'upstream-gate',
+              per_page: 100,
+            });
+            const existing = issues.find((issue) => issue.title === title);
+
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body: `Still failing on ${new Date().toISOString()}.\n\n${runUrl}`,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+                labels: ['upstream-gate', 'bug'],
+              });
+            }
+
+      - name: Close stale gate issues after a green run
+        if: success() && steps.detect.outputs.changed == 'true'
+        uses: actions/github-script@v7
+        env:
+          TAG: ${{ steps.detect.outputs.tag }}
+        with:
+          script: |
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'upstream-gate',
+              per_page: 100,
+            });
+            for (const issue of issues) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                body: `Gate is green again for ${process.env.TAG}; closing.`,
+              });
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                state: 'closed',
+              });
+            }

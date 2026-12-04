@@ -1,0 +1,299 @@
+import { getSiteConfig } from "../core/config";
+import { el } from "../core/dom-root";
+import { isStandalonePwa } from "../core/platform";
+import { getBridge } from "../core/bridge";
+import { t } from "../core/i18n";
+import { metaByName, SELECTORS } from "../core/selectors";
+import { syncMetaThemeColor } from "../core/theme-sync";
+import type { ModuleLifecycle } from "../types/config";
+import { createDisposer } from "./ui-kit";
+
+export interface ManifestAudit {
+  ok: boolean;
+  secure: boolean;
+  display: string | null;
+  hasSvgIcon: boolean;
+  has192: boolean;
+  has512: boolean;
+  problems: string[];
+  manifestUrl: string | null;
+}
+
+export interface InstallState {
+  canInstall: boolean;
+  standalone: boolean;
+  ios: boolean;
+  installed: boolean;
+}
+
+type InstallListener = (state: InstallState) => void;
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+const installListeners = new Set<InstallListener>();
+
+let deferredPrompt: BeforeInstallPromptEvent | null = null;
+let installState: InstallState = {
+  canInstall: false,
+  standalone: false,
+  ios: false,
+  installed: false,
+};
+let manifestAudit: ManifestAudit | null = null;
+
+function isIosSafari(): boolean {
+  const ua = navigator.userAgent;
+  const isIos = /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  if (!isIos) return false;
+  // Chrome/Firefox/Edge on iOS cannot install PWAs — only Safari can.
+  const isOtherBrowser = /CriOS|FxiOS|EdgiOS|OPiOS|mercury/i.test(ua);
+  return !isOtherBrowser;
+}
+
+function computeState(): InstallState {
+  return {
+    canInstall: deferredPrompt !== null,
+    standalone: isStandalonePwa(),
+    ios: isIosSafari(),
+    installed: isStandalonePwa() || installState.installed,
+  };
+}
+
+function publishState(): void {
+  installState = computeState();
+  document.documentElement.dataset.olCanInstall = installState.canInstall ? "true" : "false";
+  for (const listener of installListeners) {
+    try {
+      listener(installState);
+    } catch (err) {
+      console.warn("[ol-pwa] install listener failed", err);
+    }
+  }
+}
+
+export function getInstallState(): InstallState {
+  return installState;
+}
+
+export function onInstallStateChange(listener: InstallListener): () => void {
+  installListeners.add(listener);
+  return () => installListeners.delete(listener);
+}
+
+export async function promptInstall(): Promise<"accepted" | "dismissed" | "unavailable"> {
+  if (!deferredPrompt) return "unavailable";
+  const prompt = deferredPrompt;
+  deferredPrompt = null;
+  try {
+    await prompt.prompt();
+    const choice = await prompt.userChoice;
+    publishState();
+    return choice.outcome;
+  } catch (err) {
+    console.warn("[ol-pwa] install prompt failed", err);
+    publishState();
+    return "unavailable";
+  }
+}
+
+export function getManifestAudit(): ManifestAudit | null {
+  return manifestAudit;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                              meta tag patches                              */
+/* -------------------------------------------------------------------------- */
+
+function ensureViewportFit(): void {
+  let meta = document.querySelector<HTMLMetaElement>(SELECTORS.metaViewport);
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "viewport";
+    meta.content = "width=device-width, initial-scale=1, viewport-fit=cover";
+    document.head.appendChild(meta);
+    return;
+  }
+  if (!/viewport-fit\s*=\s*cover/i.test(meta.content)) {
+    meta.content = `${meta.content.replace(/\s*,\s*$/, "")}, viewport-fit=cover`;
+  }
+}
+
+function ensureMeta(name: string, content: string): void {
+  const existing = document.querySelector<HTMLMetaElement>(metaByName(name));
+  if (existing) {
+    if (existing.content !== content) existing.content = content;
+    return;
+  }
+  const meta = el("meta", { name, content });
+  document.head.appendChild(meta);
+}
+
+function ensureAppleTouchIcon(): void {
+  if (document.querySelector(SELECTORS.linkAppleTouchIcon)) return;
+  const logo = window.OPENLIST_CONFIG?.main_color
+    ? document.querySelector<HTMLLinkElement>(SELECTORS.linkShortcutIcon)?.href
+    : undefined;
+  const href = logo || "https://res.oplist.org/logo/logo.png";
+  document.head.appendChild(el("link", { rel: "apple-touch-icon", href }));
+}
+
+/* -------------------------------------------------------------------------- */
+/*                             manifest health check                          */
+/* -------------------------------------------------------------------------- */
+
+export async function auditManifest(): Promise<ManifestAudit> {
+  const link = document.querySelector<HTMLLinkElement>(SELECTORS.linkManifest);
+  const secure = window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  const result: ManifestAudit = {
+    ok: false,
+    secure,
+    display: null,
+    hasSvgIcon: false,
+    has192: false,
+    has512: false,
+    problems: [],
+    manifestUrl: link?.href ?? null,
+  };
+
+  if (!link) {
+    result.problems.push('no <link rel="manifest"> found');
+    manifestAudit = result;
+    return result;
+  }
+  if (!secure) result.problems.push("not a secure context (HTTPS required)");
+
+  try {
+    const res = await fetch(link.href, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = (await res.json()) as {
+      display?: string;
+      icons?: Array<{ sizes?: string; type?: string; purpose?: string }>;
+    };
+
+    result.display = json.display ?? null;
+    const display = (json.display ?? "").toLowerCase();
+    if (!["standalone", "minimal-ui", "fullscreen", "window-controls-overlay"].includes(display)) {
+      result.problems.push(`display "${json.display ?? "unset"}" is not app-like`);
+    }
+
+    for (const icon of json.icons ?? []) {
+      const sizes = (icon.sizes ?? "").toLowerCase();
+      const type = (icon.type ?? "").toLowerCase();
+      if (sizes.includes("any") || type.includes("svg")) result.hasSvgIcon = true;
+      const numeric = sizes.split(/\s+/).map((s) => Number.parseInt(s, 10)).filter(Number.isFinite);
+      for (const size of numeric) {
+        if (size >= 192) result.has192 = true;
+        if (size >= 512) result.has512 = true;
+      }
+    }
+
+    if (!result.hasSvgIcon && !result.has192) result.problems.push("no 192px+ icon and no SVG icon");
+    if (!result.hasSvgIcon && !result.has512) result.problems.push("no 512px+ icon and no SVG icon");
+  } catch (err) {
+    result.problems.push(`manifest could not be read: ${(err as Error).message}`);
+  }
+
+  result.ok = result.problems.length === 0;
+  manifestAudit = result;
+  document.documentElement.dataset.olManifestOk = result.ok ? "true" : "false";
+  publishState();
+  return result;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                        safe service worker registration                    */
+/* -------------------------------------------------------------------------- */
+
+async function probeAndRegisterServiceWorker(swUrl: string): Promise<void> {
+  if (!window.isSecureContext || !("serviceWorker" in navigator)) return;
+
+  try {
+    // Go's `noRoute` answers unknown paths with 200 + text/html (index.html).
+    // Registering blindly would throw a DOMException in the console, so probe
+    // the response type first.
+    const res = await fetch(swUrl, { method: "HEAD", cache: "no-store" });
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
+    if (!res.ok || !contentType.includes("javascript")) {
+      document.documentElement.dataset.olSw = "unavailable";
+      return;
+    }
+
+    // Derive scope from swUrl's directory so sub-path deployments (e.g. /pan/sw.js)
+    // do not fail with SecurityError when requesting scope "/".
+    const resolved = new URL(swUrl, window.location.href);
+    const scopeDir = resolved.pathname.slice(0, resolved.pathname.lastIndexOf("/") + 1) || "/";
+    const registration = await navigator.serviceWorker.register(swUrl, { scope: scopeDir });
+    document.documentElement.dataset.olSw = "registered";
+
+    registration.addEventListener("updatefound", () => {
+      const installing = registration.installing;
+      if (!installing) return;
+      installing.addEventListener("statechange", () => {
+        if (installing.state === "installed" && navigator.serviceWorker.controller) {
+          getBridge().notify("info", t("pwa.updateReady"));
+        }
+      });
+    });
+  } catch (err) {
+    document.documentElement.dataset.olSw = "error";
+    console.warn("[ol-pwa] service worker registration skipped", err);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                    module                                  */
+/* -------------------------------------------------------------------------- */
+
+export function createPwaModule(): ModuleLifecycle {
+  const disposer = createDisposer();
+
+  function mount(): void {
+    ensureViewportFit();
+    ensureMeta("mobile-web-app-capable", "yes");
+    ensureMeta("apple-mobile-web-app-capable", "yes");
+    ensureMeta("apple-mobile-web-app-status-bar-style", "black-translucent");
+    ensureAppleTouchIcon();
+
+    const onBeforeInstall = (event: Event): void => {
+      event.preventDefault();
+      deferredPrompt = event as BeforeInstallPromptEvent;
+      publishState();
+    };
+    const onInstalled = (): void => {
+      deferredPrompt = null;
+      installState.installed = true;
+      publishState();
+      document.documentElement.dataset.olInstalled = "true";
+      getBridge().notify("success", t("pwa.installedToast"));
+    };
+
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onInstalled);
+    disposer.add(() => window.removeEventListener("beforeinstallprompt", onBeforeInstall));
+    disposer.add(() => window.removeEventListener("appinstalled", onInstalled));
+
+    publishState();
+    syncMetaThemeColor();
+
+    void auditManifest().then((audit) => {
+      if (!audit.ok) {
+        console.info("[ol-pwa] manifest audit:", audit.problems.join("; "));
+      }
+    });
+
+    const { swUrl } = getSiteConfig();
+    void probeAndRegisterServiceWorker(swUrl);
+  }
+
+  function unmount(): void {
+    disposer.dispose();
+    installListeners.clear();
+  }
+
+  return { id: "pwa", mount, unmount };
+}
+
+export { isIosSafari };
