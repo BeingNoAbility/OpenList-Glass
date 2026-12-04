@@ -17,7 +17,7 @@
 
 ## Quick Start (2 Lines)
 
-Open OpenList Admin → **Settings → Site → Custom head** (`customize_head`) and paste:
+Open OpenList Admin → **Settings → Global → Custom head** (`customize_head`) and paste:
 
 ```html
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@latest/dist/openlist-pwa.min.css">

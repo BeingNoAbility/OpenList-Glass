@@ -17,7 +17,7 @@
 
 ## 快速开始（2 行代码）
 
-进入 OpenList 后台 → **设置 → 站点 → 自定义头部**（`customize_head`），粘贴：
+进入 OpenList 后台 → **设置 → 全局 → 自定义头部**（`customize_head`），粘贴：
 
 ```html
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@latest/dist/openlist-pwa.min.css">
