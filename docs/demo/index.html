@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>OpenList-Glass · 在线交互演示</title>
+    <script>
+      window.OPENLIST_CONFIG = {
+        cdn: "",
+        base_path: "/",
+        api: "",
+        main_color: "#1890ff",
+      };
+    </script>
+    <style>
+      /* Minimal OpenList / Hope UI structural base so the real OpenList-Glass theme renders identically */
+      *, *::before, *::after { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; }
+      #root {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        min-height: 100vh;
+        width: 100%;
+      }
+      .header {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px min(4vw, 28px);
+      }
+      .header-left, .header-right {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .header-logo {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 700;
+        font-size: 16px;
+        color: inherit;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .header-logo-mark {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: linear-gradient(135deg, #1890ff, #38bdf8);
+        display: inline-grid;
+        place-items: center;
+        color: #fff;
+        font-size: 14px;
+        font-weight: 800;
+      }
+      .demo-search-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--ol-border, rgba(15,23,42,0.1));
+        background: var(--ol-surface-hover, rgba(15,23,42,0.05));
+        color: var(--ol-text-muted, #667085);
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .hope-kbd {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        border: 1px solid var(--ol-border, rgba(15,23,42,0.12));
+        background: var(--ol-surface, #fff);
+        color: var(--ol-text-secondary, #47505f);
+      }
+      .demo-icon-btn {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        border: 1px solid var(--ol-border, rgba(15,23,42,0.1));
+        background: var(--ol-surface-hover, rgba(15,23,42,0.05));
+        color: var(--ol-text, #10131a);
+        display: inline-grid;
+        place-items: center;
+        cursor: pointer;
+      }
+      .body {
+        width: min(980px, 94%);
+        flex: 1 0 auto;
+        padding-top: 14px;
+      }
+      .nav {
+        margin-bottom: 10px;
+      }
+      .hope-breadcrumb__list {
+        display: flex;
+        align-items: center;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .nav-link {
+        color: var(--ol-text-muted, #667085);
+        text-decoration: none;
+        cursor: pointer;
+        font-size: 14px;
+      }
+      .obj-box {
+        padding: 14px 16px;
+      }
+      .list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .list > .title,
+      .list-item {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 92px 168px;
+        align-items: center;
+        gap: 10px;
+        padding-inline: 10px;
+      }
+      @media (max-width: 768px) {
+        .list > .title,
+        .list-item {
+          grid-template-columns: minmax(0, 1fr) 76px;
+        }
+        .list > .title .col-mod,
+        .list-item .modified {
+          display: none;
+        }
+      }
+      .list-item {
+        cursor: pointer;
+        text-decoration: none;
+        color: inherit;
+      }
+      .list-item .name-box {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+      .list-item .name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .list-item .size,
+      .list-item .modified {
+        margin: 0;
+        text-align: right;
+      }
+      .viselect-container {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+        gap: 12px;
+      }
+      .grid-item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        padding: 14px 10px;
+        cursor: pointer;
+        text-align: center;
+      }
+      .grid-item .name {
+        font-size: 13px;
+        font-weight: 500;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .left-toolbar-box {
+        position: fixed;
+        right: 20px;
+        bottom: 20px;
+        z-index: 52;
+      }
+      .footer {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        width: 100%;
+        text-align: center;
+      }
+      .footer a {
+        color: inherit;
+        text-decoration: none;
+      }
+      .footer a:hover {
+        text-decoration: underline;
+      }
+      .demo-modal-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 85;
+        background: rgba(8, 10, 14, 0.45);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      .demo-modal-overlay[data-open="true"] {
+        display: flex;
+      }
+      .hope-modal__content {
+        width: min(520px, 100%);
+        background: var(--ol-surface, #fff);
+        color: var(--ol-text, #10131a);
+        border: 1px solid var(--ol-border, rgba(15,23,42,0.1));
+        border-radius: var(--ol-radius-lg, 16px);
+        padding: 18px;
+        box-shadow: var(--ol-shadow-float);
+      }
+      .hope-input {
+        width: 100%;
+        padding: 10px 14px;
+        border-radius: 10px;
+        border: 1px solid var(--ol-border-strong, rgba(15,23,42,0.16));
+        background: var(--ol-surface-elevated, #fff);
+        color: var(--ol-text, #10131a);
+        font: inherit;
+        font-size: 14px;
+      }
+      .demo-search-results {
+        margin-top: 12px;
+        max-height: 280px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .demo-preview {
+        padding: 12px 8px;
+        line-height: 1.75;
+      }
+      .demo-preview h1 { margin-top: 0; font-size: 22px; }
+      .demo-preview pre {
+        padding: 14px;
+        background: var(--ol-surface-hover, rgba(15,23,42,0.05));
+        border-radius: 10px;
+        overflow-x: auto;
+      }
+    </style>
+    <link rel="stylesheet" href="./assets/openlist-pwa.min.css" />
+  </head>
+  <body>
+    <div id="root">
+      <header class="header">
+        <div class="header-left">
+          <a class="header-logo" id="demo-home-link" href="#/">
+            <span class="header-logo-mark">G</span>
+            <span>OpenList-Glass</span>
+          </a>
+        </div>
+        <div class="header-right">
+          <div class="demo-search-btn" role="button" tabindex="0" aria-label="search" id="demo-search-trigger">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span class="hope-kbd">Ctrl</span><span class="hope-kbd">K</span>
+          </div>
+          <button class="demo-icon-btn" type="button" aria-label="switch layout" id="demo-layout-btn" title="切换列表 / 网格视图">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          </button>
+          <button class="demo-icon-btn" type="button" aria-label="toggle dark mode" id="demo-theme-btn" title="切换深色 / 浅色">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="body">
+        <nav class="nav" aria-label="Breadcrumb">
+          <ol class="hope-breadcrumb__list" id="demo-breadcrumbs"></ol>
+        </nav>
+        <section class="obj-box" id="demo-obj-box"></section>
+      </main>
+
+      <div class="left-toolbar-box">
+        <button class="toolbar-toggle" type="button" id="demo-orb-btn" title="打开外观抽屉">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+        </button>
+      </div>
+
+      <footer class="footer">
+        <span>OpenList-Glass 静态交互演示</span>
+        <span>|</span>
+        <a href="../">返回项目首页与配置生成器</a>
+        <span>|</span>
+        <a href="https://github.com/BeingNoAbility/OpenList-Glass">GitHub</a>
+      </footer>
+    </div>
+
+    <div class="demo-modal-overlay hope-modal__overlay" id="demo-search-modal" data-open="false">
+      <div class="hope-modal__content" role="dialog" aria-modal="true" aria-label="搜索文件">
+        <input class="hope-input" id="demo-search-input" type="search" placeholder="输入文件名搜索（如 README、Movie、Photo）..." />
+        <div class="demo-search-results" id="demo-search-results"></div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        // Virtual file tree for zero-backend static demo
+        var TREE = {
+          "/": [
+            { name: "Documents", is_dir: true, size: 0, modified: "2026-12-01 19:20:00", type: 1 },
+            { name: "Movies", is_dir: true, size: 0, modified: "2026-12-02 20:15:00", type: 1 },
+            { name: "Music", is_dir: true, size: 0, modified: "2026-12-02 23:10:00", type: 1 },
+            { name: "Photos", is_dir: true, size: 0, modified: "2026-12-03 09:20:00", type: 1 },
+            { name: "Projects", is_dir: true, size: 0, modified: "2026-12-03 14:40:00", type: 1 },
+            { name: "README.md", is_dir: false, size: 3256, modified: "2026-12-04 10:00:00", type: 4 },
+            { name: "Welcome.txt", is_dir: false, size: 1180, modified: "2026-12-04 09:30:00", type: 4 },
+          ],
+          "/Documents": [
+            { name: "Architecture", is_dir: true, size: 0, modified: "2026-12-01 12:00:00", type: 1 },
+            { name: "OpenList-Glass-Guide.md", is_dir: false, size: 4820, modified: "2026-12-03 18:10:00", type: 4 },
+            { name: "Deployment-Checklist.txt", is_dir: false, size: 2140, modified: "2026-12-02 11:05:00", type: 4 },
+          ],
+          "/Documents/Architecture": [
+            { name: "Design-Tokens.md", is_dir: false, size: 3090, modified: "2026-12-01 12:00:00", type: 4 },
+          ],
+          "/Movies": [
+            { name: "Interstellar-4K.mkv", is_dir: false, size: 18420000000, modified: "2026-11-28 21:00:00", type: 2 },
+            { name: "Blade-Runner-2049.mp4", is_dir: false, size: 9650000000, modified: "2026-11-25 19:45:00", type: 2 },
+          ],
+          "/Music": [
+            { name: "Lo-Fi-Coding-Session.flac", is_dir: false, size: 42800000, modified: "2026-12-01 22:30:00", type: 3 },
+            { name: "Synthwave-Nights.mp3", is_dir: false, size: 11400000, modified: "2026-11-30 16:20:00", type: 3 },
+          ],
+          "/Photos": [
+            { name: "Wallpapers", is_dir: true, size: 0, modified: "2026-12-01 08:00:00", type: 1 },
+            { name: "Aurora-Iceland.jpg", is_dir: false, size: 5620000, modified: "2026-12-02 07:20:00", type: 5 },
+            { name: "Kyoto-Autumn.png", is_dir: false, size: 4180000, modified: "2026-12-01 14:20:00", type: 5 },
+          ],
+          "/Photos/Wallpapers": [
+            { name: "Sequoia-Mist.webp", is_dir: false, size: 2940000, modified: "2026-12-01 08:00:00", type: 5 },
+          ],
+          "/Projects": [
+            { name: "openlist-glass", is_dir: true, size: 0, modified: "2026-12-04 11:00:00", type: 1 },
+            { name: "nginx-pwa.conf", is_dir: false, size: 2286, modified: "2026-12-04 10:30:00", type: 4 },
+          ],
+          "/Projects/openlist-glass": [
+            { name: "README.md", is_dir: false, size: 6120, modified: "2026-12-04 11:00:00", type: 4 },
+          ],
+        };
+
+        var currentPath = "/";
+        var layout = "list";
+        var busListeners = {};
+
+        function emit(event, payload) {
+          var list = busListeners[event] || [];
+          list.forEach(function (fn) {
+            try { fn(payload); } catch (e) {}
+          });
+        }
+
+        function formatSize(bytes) {
+          if (!bytes) return "-";
+          var units = ["B", "KB", "MB", "GB"];
+          var i = 0;
+          var n = bytes;
+          while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+          return (i === 0 ? n : n.toFixed(2)) + " " + units[i];
+        }
+
+        function svgForType(type) {
+          var ns = "http://www.w3.org/2000/svg";
+          var svg = document.createElementNS(ns, "svg");
+          svg.setAttribute("viewBox", "0 0 24 24");
+          svg.setAttribute("fill", "none");
+          svg.setAttribute("stroke", "#1890ff");
+          svg.setAttribute("stroke-width", "1.9");
+          svg.setAttribute("stroke-linecap", "round");
+          svg.setAttribute("stroke-linejoin", "round");
+          var path = document.createElementNS(ns, "path");
+          if (type === 1) path.setAttribute("d", "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z");
+          else if (type === 2) path.setAttribute("d", "M4 6h16v12H4z M10 9l5 3-5 3z");
+          else if (type === 3) path.setAttribute("d", "M9 18V5l12-2v13 M6 18a3 3 0 1 0 3 0 M18 16a3 3 0 1 0 3 0");
+          else if (type === 5) path.setAttribute("d", "M3 5h18v14H3z M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z M21 15l-5-5L5 21");
+          else path.setAttribute("d", "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6");
+          svg.appendChild(path);
+          return svg;
+        }
+
+        function renderBreadcrumbs() {
+          var ol = document.getElementById("demo-breadcrumbs");
+          ol.replaceChildren();
+          var parts = currentPath.split("/").filter(Boolean);
+          var crumbs = [{ label: "Home", path: "/" }];
+          var acc = "";
+          parts.forEach(function (part) {
+            acc += "/" + part;
+            crumbs.push({ label: part, path: acc });
+          });
+
+          crumbs.forEach(function (crumb, idx) {
+            var li = document.createElement("li");
+            li.className = "nav-item";
+            var a = document.createElement("a");
+            a.className = "nav-link";
+            a.textContent = crumb.label;
+            a.href = "#" + crumb.path;
+            if (idx === crumbs.length - 1) a.setAttribute("aria-current", "page");
+            a.addEventListener("click", function (e) {
+              e.preventDefault();
+              navigate(crumb.path);
+            });
+            li.appendChild(a);
+            if (idx < crumbs.length - 1) {
+              var sep = document.createElement("span");
+              sep.className = "nav-separator";
+              sep.textContent = "/";
+              li.appendChild(sep);
+            }
+            ol.appendChild(li);
+          });
+        }
+
+        function renderContent() {
+          var box = document.getElementById("demo-obj-box");
+          box.replaceChildren();
+          var entries = TREE[currentPath];
+
+          if (!entries) {
+            // File preview mode
+            var preview = document.createElement("div");
+            preview.className = "demo-preview markdown-body";
+            var h1 = document.createElement("h1");
+            h1.textContent = currentPath.split("/").pop();
+            var p = document.createElement("p");
+            p.textContent = "这是 OpenList-Glass 的纯静态前端演示预览。你可以按 Ctrl/Cmd + ,（或点击右下角按钮 / 手机底栏「外观」）随时切换 Apple HIG / Material 3 / Fluent 2 皮肤、极光/柔雾/暖纸背景与亮暗模式。";
+            var pre = document.createElement("pre");
+            var code = document.createElement("code");
+            code.textContent = '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@latest/dist/openlist-pwa.min.css">\n<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@latest/dist/openlist-pwa.min.js"><\/script>';
+            pre.appendChild(code);
+            preview.appendChild(h1);
+            preview.appendChild(p);
+            preview.appendChild(pre);
+            box.appendChild(preview);
+            return;
+          }
+
+          if (layout === "grid") {
+            var grid = document.createElement("div");
+            grid.className = "viselect-container";
+            entries.forEach(function (item) {
+              var card = document.createElement("div");
+              card.className = "grid-item";
+              var icon = svgForType(item.type);
+              icon.style.width = "36px";
+              icon.style.height = "36px";
+              var name = document.createElement("div");
+              name.className = "name";
+              name.textContent = item.name;
+              card.appendChild(icon);
+              card.appendChild(name);
+              card.addEventListener("click", function () {
+                navigate(currentPath === "/" ? "/" + item.name : currentPath + "/" + item.name);
+              });
+              grid.appendChild(card);
+            });
+            box.appendChild(grid);
+            return;
+          }
+
+          var list = document.createElement("div");
+          list.className = "list";
+          var title = document.createElement("div");
+          title.className = "title";
+          ["Name", "Size", "Modified"].forEach(function (label, idx) {
+            var span = document.createElement("span");
+            span.textContent = label;
+            if (idx === 1) span.style.textAlign = "right";
+            if (idx === 2) { span.style.textAlign = "right"; span.className = "col-mod"; }
+            title.appendChild(span);
+          });
+          list.appendChild(title);
+
+          entries.forEach(function (item, idx) {
+            var row = document.createElement("a");
+            row.className = "list-item viselect-item";
+            row.setAttribute("data-index", String(idx));
+            var childPath = currentPath === "/" ? "/" + item.name : currentPath + "/" + item.name;
+            row.href = "#" + childPath;
+
+            var nameBox = document.createElement("div");
+            nameBox.className = "name-box";
+            nameBox.appendChild(svgForType(item.type));
+            var name = document.createElement("span");
+            name.className = "name";
+            name.textContent = item.name;
+            nameBox.appendChild(name);
+
+            var size = document.createElement("p");
+            size.className = "size";
+            size.textContent = formatSize(item.size);
+
+            var mod = document.createElement("p");
+            mod.className = "modified";
+            mod.textContent = item.modified;
+
+            row.appendChild(nameBox);
+            row.appendChild(size);
+            row.appendChild(mod);
+            row.addEventListener("click", function (e) {
+              e.preventDefault();
+              navigate(childPath);
+            });
+            list.appendChild(row);
+          });
+          box.appendChild(list);
+        }
+
+        function navigate(path) {
+          var clean = (path || "/").replace(/\/+$/, "") || "/";
+          currentPath = clean;
+          window.location.hash = "#" + clean;
+          renderBreadcrumbs();
+          renderContent();
+          emit("pathname", clean);
+        }
+
+        function openSearchModal() {
+          var modal = document.getElementById("demo-search-modal");
+          var input = document.getElementById("demo-search-input");
+          modal.dataset.open = "true";
+          input.value = "";
+          renderSearch("");
+          setTimeout(function () { input.focus(); }, 30);
+        }
+
+        function closeSearchModal() {
+          document.getElementById("demo-search-modal").dataset.open = "false";
+        }
+
+        function renderSearch(q) {
+          var box = document.getElementById("demo-search-results");
+          box.replaceChildren();
+          var needle = (q || "").trim().toLowerCase();
+          var hits = [];
+          Object.keys(TREE).forEach(function (dir) {
+            TREE[dir].forEach(function (item) {
+              if (!needle || item.name.toLowerCase().indexOf(needle) !== -1) {
+                hits.push({ dir: dir, item: item });
+              }
+            });
+          });
+          hits.slice(0, 12).forEach(function (hit) {
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "ol-pwa-sidebar-item";
+            btn.textContent = (hit.dir === "/" ? "" : hit.dir) + "/" + hit.item.name;
+            btn.addEventListener("click", function () {
+              closeSearchModal();
+              navigate((hit.dir === "/" ? "" : hit.dir) + "/" + hit.item.name);
+            });
+            box.appendChild(btn);
+          });
+        }
+
+        // Expose genuine OpenListPlugin v2.0.0 contract for OpenList-Glass
+        window.OpenListPlugin = {
+          version: "2.0.0",
+          bus: {
+            on: function (event, cb) {
+              busListeners[event] = busListeners[event] || [];
+              busListeners[event].push(cb);
+            },
+            off: function (event, cb) {
+              if (!busListeners[event]) return;
+              busListeners[event] = busListeners[event].filter(function (fn) { return fn !== cb; });
+            },
+            emit: function (event, payload) {
+              if (event === "to") {
+                navigate(String(payload || "/"));
+                return;
+              }
+              if (event === "tool") {
+                if (payload === "search") openSearchModal();
+                else if (payload === "refresh") { renderBreadcrumbs(); renderContent(); }
+                else if (payload === "local_settings") {
+                  document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true }));
+                }
+                return;
+              }
+              emit(event, payload);
+            },
+          },
+          fs: {
+            list: function (path) {
+              var key = (path || "/").replace(/\/+$/, "") || "/";
+              var content = TREE[key] || [];
+              return Promise.resolve({ content: content, total: content.length });
+            },
+          },
+          notify: {
+            info: function () {},
+            success: function () {},
+            error: function () {},
+          },
+        };
+
+        // Wire static controls
+        document.getElementById("demo-home-link").addEventListener("click", function (e) {
+          e.preventDefault();
+          navigate("/");
+        });
+        document.getElementById("demo-search-trigger").addEventListener("click", openSearchModal);
+        document.getElementById("demo-search-input").addEventListener("input", function (e) {
+          renderSearch(e.target.value);
+        });
+        document.getElementById("demo-search-modal").addEventListener("click", function (e) {
+          if (e.target === e.currentTarget) closeSearchModal();
+        });
+        document.addEventListener("keydown", function (e) {
+          if (e.key === "Escape") closeSearchModal();
+        });
+        document.getElementById("demo-layout-btn").addEventListener("click", function () {
+          layout = layout === "list" ? "grid" : "list";
+          renderContent();
+        });
+        document.getElementById("demo-theme-btn").addEventListener("click", function () {
+          var isDark = document.documentElement.classList.contains("hope-ui-dark");
+          document.documentElement.classList.toggle("hope-ui-dark", !isDark);
+          document.body.classList.toggle("hope-ui-dark", !isDark);
+          try { localStorage.setItem("hope-ui-color-mode", isDark ? "light" : "dark"); } catch (e) {}
+        });
+        document.getElementById("demo-orb-btn").addEventListener("click", function () {
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true }));
+        });
+
+        window.addEventListener("hashchange", function () {
+          var h = window.location.hash.replace(/^#/, "") || "/";
+          if (h !== currentPath) navigate(h);
+        });
+
+        var initial = window.location.hash.replace(/^#/, "") || "/";
+        navigate(initial);
+      })();
+    </script>
+    <script defer src="./assets/openlist-pwa.min.js"></script>
+  </body>
+</html>

@@ -1,0 +1,164 @@
+/* ==========================================================================
+   Fluent 2 skin — <html data-ol-platform="fluent">
+   Windows 11 File Explorer: Mica translucency, crisp 1px borders, compact
+   high-density rows, table header band, and left 3px accent indicator bars.
+   ========================================================================== */
+
+html[data-ol-platform="fluent"] {
+  --ol-font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI",
+    "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif;
+
+  --ol-blur: blur(18px) saturate(145%);
+  --ol-blur-strong: blur(28px) saturate(155%);
+
+  --ol-radius-xs: 4px;
+  --ol-radius-sm: 6px;
+  --ol-radius-md: 8px;
+  --ol-radius-lg: 10px;
+  --ol-radius-xl: 14px;
+  --ol-radius-sheet: 14px;
+
+  --ol-row-py: 7px;
+  --ol-row-gap: 8px;
+  --ol-ease-spring: cubic-bezier(0.33, 0, 0.67, 1);
+  --ol-duration: 150ms;
+
+  --ol-shadow-card: 0 1px 2px rgba(16, 19, 26, 0.05), 0 4px 14px -6px rgba(16, 19, 26, 0.1);
+  --ol-shadow-float: 0 4px 12px rgba(16, 19, 26, 0.14), 0 12px 28px -12px rgba(16, 19, 26, 0.2);
+  --ol-shadow-sheet: 0 -8px 28px -10px rgba(16, 19, 26, 0.24);
+}
+
+html[data-ol-platform="fluent"][data-ol-density="compact"] {
+  --ol-row-py: 4px;
+}
+
+/* Mica translucent command bar */
+html[data-ol-platform="fluent"] .header {
+  background: color-mix(in srgb, var(--ol-chrome-bg) 84%, transparent);
+  backdrop-filter: var(--ol-blur-strong);
+  -webkit-backdrop-filter: var(--ol-blur-strong);
+  border-bottom: 1px solid var(--ol-border);
+}
+
+/* Win11 Explorer surface card */
+html[data-ol-platform="fluent"] .obj-box {
+  background-color: color-mix(in srgb, var(--ol-surface) 92%, transparent) !important;
+  border-radius: var(--ol-radius-lg);
+  border: 1px solid var(--ol-border);
+  box-shadow: var(--ol-shadow-card);
+}
+
+/* Subtle Explorer column header band */
+html[data-ol-platform="fluent"] .list > .title {
+  background: color-mix(in srgb, var(--ol-surface-hover) 80%, transparent);
+  border-radius: var(--ol-radius-sm);
+  padding-inline: 10px;
+  margin-bottom: 4px;
+}
+
+/* Fluent list rows: crisp 1px hover border + 3px left accent on selection */
+html[data-ol-platform="fluent"] .list-item {
+  border-radius: var(--ol-radius-sm);
+  border: 1px solid transparent;
+}
+
+html[data-ol-platform="fluent"] .list-item:hover {
+  background: var(--ol-surface-hover);
+  border-color: var(--ol-border);
+}
+
+html[data-ol-platform="fluent"] .list-item.selected {
+  background: var(--ol-accent-soft);
+  border-color: color-mix(in srgb, var(--ol-accent) 32%, transparent);
+  box-shadow: inset 3px 0 0 0 var(--ol-accent);
+}
+
+html[data-ol-platform="fluent"] .grid-item {
+  border-radius: var(--ol-radius-md);
+  border: 1px solid var(--ol-divider);
+}
+
+html[data-ol-platform="fluent"] .grid-item:hover {
+  border-color: var(--ol-border-strong);
+  background: var(--ol-surface-hover);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-tabbar {
+  background: color-mix(in srgb, var(--ol-chrome-bg) 90%, transparent);
+  backdrop-filter: var(--ol-blur);
+  -webkit-backdrop-filter: var(--ol-blur);
+  border-top: 1px solid var(--ol-border);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-tabbar-item {
+  border-radius: var(--ol-radius-sm);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-tabbar-item[aria-current="page"] {
+  color: var(--ol-accent);
+}
+
+/* Fluent's signature: a short horizontal pill under the active item. */
+html[data-ol-platform="fluent"] .ol-pwa-tabbar-item[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--ol-accent);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-segmented {
+  background: var(--ol-surface-hover);
+  border-radius: var(--ol-radius-sm);
+  border: 1px solid var(--ol-border);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-segmented button[aria-pressed="true"] {
+  background: var(--ol-surface-elevated);
+  border-radius: calc(var(--ol-radius-sm) - 1px);
+  box-shadow: 0 1px 2px rgba(16, 19, 26, 0.14), inset 0 -2px 0 0 var(--ol-accent);
+  color: var(--ol-text);
+}
+
+html[data-ol-platform="fluent"] .toolbar-toggle,
+html[data-ol-platform="fluent"] .left-toolbar {
+  border-radius: var(--ol-radius-md);
+  background: var(--ol-chrome-bg);
+  border: 1px solid var(--ol-border);
+  box-shadow: var(--ol-shadow-float);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-sheet,
+html[data-ol-platform="fluent"] .ol-pwa-drawer {
+  background: var(--ol-chrome-bg);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-sheet,
+html[data-ol-platform="fluent"] .ol-pwa-drawer[data-form="sheet"] {
+  border-radius: var(--ol-radius-xl) var(--ol-radius-xl) 0 0;
+  border-top: 1px solid var(--ol-border);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-drawer[data-form="panel"] {
+  border-radius: var(--ol-radius-lg) 0 0 var(--ol-radius-lg);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-sidebar {
+  background: color-mix(in srgb, var(--ol-chrome-bg) 82%, transparent);
+  backdrop-filter: var(--ol-blur);
+  -webkit-backdrop-filter: var(--ol-blur);
+  border-right: 1px solid var(--ol-border);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-sidebar-item {
+  border-radius: var(--ol-radius-sm);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-sidebar-item[aria-current="page"] {
+  background: var(--ol-accent-soft);
+  box-shadow: inset 3px 0 0 0 var(--ol-accent);
+}

@@ -1,0 +1,48 @@
+{
+  "name": "openlist-glass",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "Native-feel adaptive PWA theme for OpenList (Apple HIG / Material 3 / Fluent), zero runtime dependencies.",
+  "author": "BeingNoAbility <beingnoability@gmail.com>",
+  "license": "MIT",
+  "keywords": [
+    "openlist",
+    "openlist-theme",
+    "pwa",
+    "apple-hig",
+    "material-you",
+    "fluent-design"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BeingNoAbility/OpenList-Glass.git"
+  },
+  "main": "dist/openlist-pwa.min.js",
+  "style": "dist/openlist-pwa.min.css",
+  "files": [
+    "dist/openlist-pwa.min.js",
+    "dist/openlist-pwa.min.css",
+    "public/optional-pwa",
+    "deploy",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "dependencies": {},
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3",
+    "vite": "7.1.12"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "vite build",
+    "fetch:upstream": "node scripts/fetch-upstream.mjs",
+    "dev:mock": "node dev/mock-server.mjs",
+    "build:dist-overlay": "npm run build && node scripts/build-dist-overlay.mjs",
+    "check:contract": "node scripts/check-upstream-contract.mjs",
+    "test:e2e": "playwright test"
+  }
+}

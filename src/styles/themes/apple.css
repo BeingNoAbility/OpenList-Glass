@@ -1,0 +1,183 @@
+/* ==========================================================================
+   Apple HIG skin — <html data-ol-platform="apple">
+   macOS Sequoia / iOS 18 Files: translucent frosted glass, specular rim
+   highlights, Large Title breadcrumb, inset grouped list dividers, and a
+   floating detached glass dock on mobile.
+   ========================================================================== */
+
+html[data-ol-platform="apple"] {
+  --ol-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+
+  --ol-blur: blur(24px) saturate(185%);
+  --ol-blur-strong: blur(36px) saturate(200%);
+
+  --ol-radius-xs: 8px;
+  --ol-radius-sm: 11px;
+  --ol-radius-md: 14px;
+  --ol-radius-lg: 20px;
+  --ol-radius-xl: 26px;
+  --ol-radius-sheet: 26px;
+
+  --ol-row-py: 11px;
+  --ol-shadow-card:
+    0 1px 1px rgba(16, 19, 26, 0.04),
+    0 18px 42px -24px rgba(16, 19, 26, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --ol-shadow-float:
+    0 14px 36px -12px rgba(16, 19, 26, 0.32),
+    0 2px 6px rgba(16, 19, 26, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --ol-shadow-sheet: 0 -16px 56px -20px rgba(16, 19, 26, 0.38);
+
+  --ol-ease-spring: cubic-bezier(0.32, 1.24, 0.5, 1);
+  --ol-duration: 260ms;
+}
+
+html[data-ol-platform="apple"][data-ol-theme="dark"] {
+  --ol-shadow-card:
+    0 1px 2px rgba(0, 0, 0, 0.45),
+    0 20px 44px -24px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --ol-shadow-float:
+    0 16px 40px -14px rgba(0, 0, 0, 0.78),
+    0 2px 8px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+html[data-ol-platform="apple"][data-ol-density="compact"] {
+  --ol-row-py: 6px;
+}
+
+/* Frosted glass header with hairline separator */
+html[data-ol-platform="apple"] .header {
+  background: color-mix(in srgb, var(--ol-chrome-bg) 68%, transparent);
+  backdrop-filter: var(--ol-blur-strong);
+  -webkit-backdrop-filter: var(--ol-blur-strong);
+  border-bottom: 0.5px solid var(--ol-border);
+}
+
+/* iOS / macOS Large Title breadcrumb treatment */
+html[data-ol-platform="apple"] .nav {
+  padding-block: 6px 8px;
+}
+
+html[data-ol-platform="apple"] .nav .nav-item:last-child .nav-link {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.028em;
+  line-height: 1.25;
+  padding-inline: 4px;
+}
+
+/* Translucent frosted glass file container */
+html[data-ol-platform="apple"] .obj-box,
+html[data-ol-platform="apple"] .ol-pwa-card {
+  background-color: color-mix(in srgb, var(--ol-surface) 76%, transparent) !important;
+  backdrop-filter: var(--ol-blur);
+  -webkit-backdrop-filter: var(--ol-blur);
+  border-radius: var(--ol-radius-lg);
+  box-shadow: var(--ol-shadow-card);
+  border: 0.5px solid var(--ol-border);
+}
+
+/* Inset grouped list rows with subtle hairline dividers */
+html[data-ol-platform="apple"] .list-item {
+  border-radius: var(--ol-radius-sm);
+  position: relative;
+}
+
+html[data-ol-platform="apple"] .list-item + .list-item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 48px;
+  right: 12px;
+  height: 0.5px;
+  background: var(--ol-divider);
+  pointer-events: none;
+}
+
+html[data-ol-platform="apple"] .list-item:hover::before,
+html[data-ol-platform="apple"] .list-item:hover + .list-item::before {
+  opacity: 0;
+}
+
+/* Frosted macOS sidebar */
+html[data-ol-platform="apple"] .ol-pwa-sidebar {
+  background: color-mix(in srgb, var(--ol-chrome-bg) 72%, transparent);
+  backdrop-filter: var(--ol-blur-strong);
+  -webkit-backdrop-filter: var(--ol-blur-strong);
+  border-right: 0.5px solid var(--ol-border);
+}
+
+html[data-ol-platform="apple"] .ol-pwa-sidebar-item {
+  border-radius: var(--ol-radius-sm);
+}
+
+/* Frosted floating tool orb */
+html[data-ol-platform="apple"] .toolbar-toggle,
+html[data-ol-platform="apple"] .left-toolbar {
+  border-radius: var(--ol-radius-pill);
+  background: color-mix(in srgb, var(--ol-chrome-bg) 78%, transparent);
+  backdrop-filter: var(--ol-blur);
+  -webkit-backdrop-filter: var(--ol-blur);
+  box-shadow: var(--ol-shadow-float);
+}
+
+/* Segmented control — iOS sliding pill look */
+html[data-ol-platform="apple"] .ol-pwa-segmented {
+  background: var(--ol-surface-hover);
+  border-radius: var(--ol-radius-sm);
+}
+
+html[data-ol-platform="apple"] .ol-pwa-segmented button[aria-pressed="true"] {
+  background: var(--ol-surface-elevated);
+  box-shadow: 0 1px 4px rgba(16, 19, 26, 0.16), 0 0 0 0.5px rgba(16, 19, 26, 0.06);
+  border-radius: calc(var(--ol-radius-sm) - 2px);
+}
+
+/* iOS 18 floating detached glass dock on mobile */
+@media (max-width: 768px) {
+  html[data-ol-platform="apple"] .ol-pwa-tabbar {
+    left: 12px;
+    right: 12px;
+    bottom: max(var(--ol-safe-bottom), 10px);
+    height: var(--ol-tabbar-h);
+    padding: 5px 8px;
+    border-radius: 26px;
+    border: 0.5px solid color-mix(in srgb, var(--ol-border-strong) 80%, transparent);
+    background: color-mix(in srgb, var(--ol-chrome-bg) 76%, transparent);
+    backdrop-filter: var(--ol-blur-strong);
+    -webkit-backdrop-filter: var(--ol-blur-strong);
+    box-shadow: var(--ol-shadow-float);
+  }
+
+  html[data-ol-platform="apple"] .ol-pwa-tabbar[data-collapsed="true"] {
+    transform: translateY(calc(100% + var(--ol-safe-bottom) + 24px));
+  }
+}
+
+html[data-ol-platform="apple"] .ol-pwa-tabbar-item[aria-current="page"] {
+  color: var(--ol-accent);
+}
+
+html[data-ol-platform="apple"] .ol-pwa-tabbar-item[aria-current="page"] .ol-pwa-tabbar-icon {
+  background: var(--ol-accent-soft);
+}
+
+html[data-ol-platform="apple"] .ol-pwa-sheet,
+html[data-ol-platform="apple"] .ol-pwa-drawer {
+  background: color-mix(in srgb, var(--ol-chrome-bg) 82%, transparent);
+  backdrop-filter: var(--ol-blur-strong);
+  -webkit-backdrop-filter: var(--ol-blur-strong);
+}
+
+html[data-ol-platform="apple"] .ol-pwa-sheet,
+html[data-ol-platform="apple"] .ol-pwa-drawer[data-form="sheet"] {
+  border-radius: var(--ol-radius-sheet) var(--ol-radius-sheet) 0 0;
+}
+
+html[data-ol-platform="apple"] .ol-pwa-drawer[data-form="panel"] {
+  border-radius: var(--ol-radius-lg) 0 0 var(--ol-radius-lg);
+}

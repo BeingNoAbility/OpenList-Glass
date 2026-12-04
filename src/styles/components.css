@@ -1,0 +1,363 @@
+/* ==========================================================================
+   components.css — restyles OpenList's own components (never restructures
+   the DOM): list rows, grid cards, tool orbs, modals → bottom sheets,
+   preview frames, login card, /@media and a light /@manage pass.
+   ========================================================================== */
+
+/* ------------------------------ list rows --------------------------------- */
+
+.list > .title {
+  font-size: var(--ol-font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ol-text-muted);
+  padding-block: 6px 8px;
+  border-bottom: 1px solid var(--ol-divider);
+  margin-bottom: 2px;
+}
+
+.obj-box .list-item .name-box > svg,
+.list .list-item .name-box > svg {
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ol-accent) 9%, transparent);
+  box-sizing: border-box;
+  flex: 0 0 auto;
+}
+
+/* Specificity note: Hope UI emits single-class atomic rules that load after us.
+   We anchor on the upstream container to win without !important everywhere. */
+.obj-box .list-item,
+.list .list-item {
+  min-height: 44px;
+  padding-block: var(--ol-row-py);
+  border-radius: var(--ol-radius-sm);
+  transition: background var(--ol-duration-fast) var(--ol-ease-out),
+    box-shadow var(--ol-duration-fast) var(--ol-ease-out);
+  /* Kill the upstream hover scale — it blurs text on subpixel grids. */
+  transform: none !important;
+}
+
+.obj-box .list-item:hover,
+.list .list-item:hover {
+  background: var(--ol-surface-hover);
+}
+
+.obj-box .list-item.selected,
+.list .list-item.selected {
+  background: var(--ol-accent-soft);
+}
+
+.obj-box .list-item .name,
+.list .list-item .name {
+  font-weight: 500;
+  letter-spacing: -0.005em;
+}
+
+.obj-box .list-item .size,
+.obj-box .list-item .modified,
+.list .list-item .size,
+.list .list-item .modified {
+  color: var(--ol-text-muted);
+  font-size: var(--ol-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------ grid cards -------------------------------- */
+
+.grid-item {
+  border-radius: var(--ol-radius-md);
+  overflow: hidden;
+  transition: background var(--ol-duration-fast) var(--ol-ease-out),
+    box-shadow var(--ol-duration-fast) var(--ol-ease-out),
+    border-color var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.grid-item:hover {
+  background: var(--ol-surface-hover);
+  transform: translateY(-2px);
+  box-shadow: var(--ol-shadow-card);
+}
+
+.grid-item.selected {
+  background: var(--ol-accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--ol-accent);
+}
+
+.grid-item .item-thumbnail {
+  border-radius: var(--ol-radius-sm);
+  overflow: hidden;
+}
+
+/* ---------------------------- floating tool orb --------------------------- */
+
+.left-toolbar-box .toolbar-toggle {
+  width: 46px;
+  height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--ol-radius-lg);
+  background: var(--ol-chrome-bg);
+  border: 1px solid var(--ol-border);
+  box-shadow: var(--ol-shadow-float);
+  color: var(--ol-text-secondary);
+  transition: transform var(--ol-duration-fast) var(--ol-ease-spring),
+    box-shadow var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.left-toolbar-box .toolbar-toggle:active {
+  transform: scale(0.94);
+}
+
+.left-toolbar {
+  border-radius: var(--ol-radius-lg);
+  border: 1px solid var(--ol-border);
+  background: var(--ol-chrome-bg-translucent);
+  backdrop-filter: var(--ol-blur);
+  -webkit-backdrop-filter: var(--ol-blur);
+  box-shadow: var(--ol-shadow-float);
+}
+
+.center-toolbar {
+  border-radius: var(--ol-radius-pill);
+  border: 1px solid var(--ol-border);
+  background: var(--ol-chrome-bg-translucent);
+  backdrop-filter: var(--ol-blur);
+  -webkit-backdrop-filter: var(--ol-blur);
+  box-shadow: var(--ol-shadow-float);
+  padding: var(--ol-space-1) var(--ol-space-3);
+}
+
+/* ------------------------------- buttons ---------------------------------- */
+
+.hope-button,
+button {
+  transition: background var(--ol-duration-fast) var(--ol-ease-out),
+    border-color var(--ol-duration-fast) var(--ol-ease-out),
+    transform var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+/* ------------------------- modals → bottom sheets ------------------------- */
+
+@media (max-width: 768px) {
+  .obj-box .list-item,
+  .list .list-item {
+    min-height: 48px !important;
+    height: auto !important;
+  }
+
+  .hope-modal__content {
+    position: fixed !important;
+    inset: auto 0 0 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 86vh !important;
+    max-height: 86dvh !important;
+    border-radius: var(--ol-radius-sheet) var(--ol-radius-sheet) 0 0 !important;
+    padding-bottom: calc(var(--ol-safe-bottom) + var(--ol-space-4)) !important;
+    box-shadow: var(--ol-shadow-sheet) !important;
+    animation: ol-pwa-sheet-in var(--ol-duration-slow) var(--ol-ease-spring) both;
+  }
+
+  .hope-modal__content::before {
+    content: "";
+    display: block;
+    width: 36px;
+    height: 4px;
+    margin: 8px auto 10px;
+    border-radius: 2px;
+    background: var(--ol-border-strong);
+    flex: 0 0 auto;
+  }
+
+  .hope-drawer__content {
+    max-height: 86vh;
+    max-height: 86dvh;
+    border-radius: var(--ol-radius-sheet) var(--ol-radius-sheet) 0 0;
+  }
+
+  .hope-menu__content {
+    border-radius: var(--ol-radius-md);
+  }
+}
+
+@keyframes ol-pwa-sheet-in {
+  from {
+    transform: translateY(14%);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+/* ---------------------------- preview frames ------------------------------ */
+
+.obj-box > *:only-child {
+  min-width: 0;
+}
+
+/* Video / audio / iframe preview: rounded frame, no harsh edges. */
+.obj-box video,
+.obj-box iframe,
+.obj-box .art-video-player,
+.obj-box .lg-outer {
+  border-radius: var(--ol-radius-md);
+  overflow: hidden;
+}
+
+.obj-box img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Markdown / text previews: comfortable measure. */
+.markdown-body {
+  font-family: var(--ol-font-sans);
+  line-height: 1.68;
+}
+
+.markdown-body pre,
+.markdown-body code {
+  font-family: var(--ol-font-mono);
+  border-radius: var(--ol-radius-sm);
+}
+
+/* ------------------------------ login page -------------------------------- */
+
+html[data-ol-route="login"] #root > * {
+  min-height: 100vh;
+}
+
+html[data-ol-route="login"] .hope-stack > .hope-box,
+html[data-ol-route="login"] .hope-vstack {
+  border-radius: var(--ol-radius-xl);
+}
+
+/* The login card is a direct VStack child of a centred Center. */
+html[data-ol-route="login"] .hope-center > .hope-stack {
+  border-radius: var(--ol-radius-xl);
+  background: color-mix(in srgb, var(--ol-surface) 88%, transparent);
+  backdrop-filter: var(--ol-blur);
+  -webkit-backdrop-filter: var(--ol-blur);
+  box-shadow: var(--ol-shadow-card);
+  border: 1px solid var(--ol-border);
+}
+
+/* ------------------------------ /@media ----------------------------------- */
+
+html[data-ol-route="media"] .header {
+  border-bottom-color: color-mix(in srgb, var(--ol-accent) 18%, var(--ol-border));
+}
+
+html[data-ol-route="media"] .obj-box,
+html[data-ol-route="media"] .ol-pwa-card {
+  border-radius: var(--ol-radius-lg);
+}
+
+/* Modernize the unclassed native filter bar buttons & inputs on /@media */
+html[data-ol-route="media"] #root button:not(.hope-button) {
+  border-radius: var(--ol-radius-pill) !important;
+  border-color: var(--ol-border) !important;
+  font-family: var(--ol-font-sans);
+  font-weight: 500;
+  transition: background var(--ol-duration-fast) var(--ol-ease-out),
+    border-color var(--ol-duration-fast) var(--ol-ease-out),
+    transform var(--ol-duration-fast) var(--ol-ease-spring);
+}
+
+html[data-ol-route="media"] #root input {
+  border-radius: var(--ol-radius-pill) !important;
+  border-color: var(--ol-border) !important;
+  background: var(--ol-surface) !important;
+  color: var(--ol-text) !important;
+}
+
+/* Keep the native music player clear of the tab bar on mobile. */
+@media (max-width: 768px) {
+  html[data-ol-route="media"] .body {
+    padding-bottom: calc(
+      var(--ol-tabbar-h) + var(--ol-safe-bottom) + var(--ol-space-5) + var(--ol-music-bar-offset)
+    );
+  }
+}
+
+/* ------------------------------ /@manage ---------------------------------- */
+
+html[data-ol-route="manage"] {
+  --ol-radius-md: 8px;
+}
+
+html[data-ol-route="manage"] .hope-button,
+html[data-ol-route="manage"] .hope-input,
+html[data-ol-route="manage"] .hope-select__trigger {
+  border-radius: var(--ol-radius-sm);
+}
+
+html[data-ol-route="manage"] .hope-table,
+html[data-ol-route="manage"] .hope-card {
+  border-radius: var(--ol-radius-md);
+}
+
+/* ------------------------------ scrollbars -------------------------------- */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ol-border-strong) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--ol-border-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ol-text-faint);
+}
+
+/* --------------------------- focus visibility ----------------------------- */
+
+/* Higher specificity than a bare `:focus-visible` so that host stylesheets
+   loaded after us (Hope UI's injected style tags) cannot win the outline. */
+:focus-visible,
+#ol-pwa-root :focus-visible,
+body :focus-visible {
+  outline: 2px solid var(--ol-accent);
+  outline-offset: 2px;
+  border-radius: var(--ol-radius-xs);
+}
+
+/* The theme's own chrome is already visually distinct — a soft ring is enough. */
+#ol-pwa-root .ol-pwa-btn:focus-visible,
+#ol-pwa-root .ol-pwa-tabbar-item:focus-visible,
+#ol-pwa-root .ol-pwa-sidebar-item:focus-visible {
+  outline-offset: 1px;
+}
+
+/* --------------------------- reduced motion ------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

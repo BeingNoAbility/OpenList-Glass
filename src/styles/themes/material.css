@@ -1,0 +1,183 @@
+/* ==========================================================================
+   Material 3 (Material You) skin — <html data-ol-platform="material">
+   Google Drive / Android 15: expressive tonal surface containers, generous
+   24px container radii, pill search bar, solid accent Squircle FAB, and
+   authentic wide M3 Navigation Bar active pill.
+   ========================================================================== */
+
+html[data-ol-platform="material"] {
+  --ol-font-sans: Roboto, "Noto Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --ol-blur: blur(10px) saturate(135%);
+  --ol-blur-strong: blur(14px) saturate(145%);
+
+  --ol-radius-xs: 8px;
+  --ol-radius-sm: 12px;
+  --ol-radius-md: 16px;
+  --ol-radius-lg: 24px;
+  --ol-radius-xl: 28px;
+  --ol-radius-sheet: 28px;
+
+  --ol-row-py: 10px;
+  --ol-ease-spring: cubic-bezier(0.2, 0, 0, 1);
+  --ol-duration: 220ms;
+
+  /* Expressive M3 surface tonal ramp */
+  --ol-m3-canvas: color-mix(in srgb, var(--ol-accent) 9%, var(--ol-bg));
+  --ol-m3-surface-1: color-mix(in srgb, var(--ol-accent) 3%, var(--ol-surface));
+  --ol-m3-surface-2: color-mix(in srgb, var(--ol-accent) 9%, var(--ol-surface));
+  --ol-m3-surface-3: color-mix(in srgb, var(--ol-accent) 14%, var(--ol-surface));
+  --ol-m3-surface-4: color-mix(in srgb, var(--ol-accent) 19%, var(--ol-surface));
+  --ol-m3-on-surface-variant: color-mix(in srgb, var(--ol-text) 68%, transparent);
+
+  --ol-shadow-card: 0 1px 2px rgba(16, 19, 26, 0.06), 0 3px 10px -4px rgba(16, 19, 26, 0.1);
+  --ol-shadow-float: 0 6px 16px rgba(16, 19, 26, 0.18), 0 12px 28px -8px rgba(16, 19, 26, 0.22);
+  --ol-shadow-sheet: 0 -8px 32px -8px rgba(16, 19, 26, 0.28);
+}
+
+html[data-ol-platform="material"]:not([data-ol-wallpaper="true"]) {
+  background-color: var(--ol-m3-canvas);
+}
+
+/* Crisp tonal app bar (no heavy glass blur — authentic M3) */
+html[data-ol-platform="material"] .header {
+  background: color-mix(in srgb, var(--ol-m3-surface-2) 92%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--ol-accent) 14%, var(--ol-border));
+}
+
+/* Google Drive style pill search bar in header */
+html[data-ol-platform="material"] .header-right > div {
+  border-radius: var(--ol-radius-pill) !important;
+  background: var(--ol-m3-surface-3) !important;
+  padding-inline: 12px !important;
+}
+
+/* High-contrast elevated container card on tonal canvas */
+html[data-ol-platform="material"] .obj-box {
+  background-color: var(--ol-m3-surface-1) !important;
+  border: 1px solid color-mix(in srgb, var(--ol-accent) 12%, var(--ol-border));
+  border-radius: var(--ol-radius-lg);
+  box-shadow: var(--ol-shadow-card);
+}
+
+/* Pill-shaped list rows & tonal hover */
+html[data-ol-platform="material"] .list-item {
+  border-radius: var(--ol-radius-md);
+}
+
+html[data-ol-platform="material"] .grid-item {
+  border-radius: var(--ol-radius-lg);
+}
+
+html[data-ol-platform="material"] .list-item:hover,
+html[data-ol-platform="material"] .grid-item:hover {
+  background: var(--ol-m3-surface-2);
+}
+
+html[data-ol-platform="material"] .list-item.selected,
+html[data-ol-platform="material"] .grid-item.selected {
+  background: var(--ol-accent-soft-strong);
+  border-radius: var(--ol-radius-md);
+}
+
+/* Material press feedback */
+html[data-ol-platform="material"] .ol-pwa-tabbar-item:active,
+html[data-ol-platform="material"] .ol-pwa-btn:active,
+html[data-ol-platform="material"] .nav-link:active {
+  transform: scale(0.96);
+  transition: transform 90ms var(--ol-ease-spring);
+}
+
+/* Authentic M3 Navigation Bar: full-width tonal bar + wide 56px active pill */
+html[data-ol-platform="material"] .ol-pwa-tabbar {
+  background: var(--ol-m3-surface-2);
+  border-top: 1px solid color-mix(in srgb, var(--ol-accent) 14%, var(--ol-border));
+}
+
+html[data-ol-platform="material"] .ol-pwa-tabbar-icon {
+  width: 56px;
+  height: 30px;
+  border-radius: var(--ol-radius-pill);
+}
+
+html[data-ol-platform="material"] .ol-pwa-tabbar-item[aria-current="page"] {
+  color: var(--ol-text);
+  font-weight: 600;
+}
+
+html[data-ol-platform="material"] .ol-pwa-tabbar-item[aria-current="page"] .ol-pwa-tabbar-icon {
+  background: var(--ol-accent-soft-strong);
+  color: var(--ol-accent);
+  border-radius: var(--ol-radius-pill);
+}
+
+html[data-ol-platform="material"] .ol-pwa-segmented {
+  background: var(--ol-m3-surface-3);
+  border-radius: var(--ol-radius-pill);
+  padding: 4px;
+}
+
+html[data-ol-platform="material"] .ol-pwa-segmented button[aria-pressed="true"] {
+  background: var(--ol-accent);
+  color: var(--ol-accent-fg);
+  border-radius: var(--ol-radius-pill);
+  font-weight: 600;
+}
+
+html[data-ol-platform="material"] .ol-pwa-segmented button {
+  border-radius: var(--ol-radius-pill);
+}
+
+/* M3 Primary Squircle FAB — unmistakable Material 3 signature */
+html[data-ol-platform="material"] .left-toolbar-box .toolbar-toggle {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--ol-accent) !important;
+  color: var(--ol-accent-fg) !important;
+  border-color: transparent !important;
+  box-shadow: var(--ol-shadow-float);
+}
+
+html[data-ol-platform="material"] .left-toolbar-box .toolbar-toggle svg {
+  color: var(--ol-accent-fg) !important;
+}
+
+html[data-ol-platform="material"] .left-toolbar {
+  border-radius: var(--ol-radius-lg);
+  background: var(--ol-m3-surface-3);
+  box-shadow: var(--ol-shadow-float);
+}
+
+html[data-ol-platform="material"] .ol-pwa-sheet,
+html[data-ol-platform="material"] .ol-pwa-drawer {
+  background: var(--ol-m3-surface-2);
+}
+
+html[data-ol-platform="material"] .ol-pwa-sheet,
+html[data-ol-platform="material"] .ol-pwa-drawer[data-form="sheet"] {
+  border-radius: var(--ol-radius-sheet) var(--ol-radius-sheet) 0 0;
+}
+
+html[data-ol-platform="material"] .ol-pwa-drawer[data-form="panel"] {
+  border-radius: var(--ol-radius-lg) 0 0 var(--ol-radius-lg);
+}
+
+html[data-ol-platform="material"] .ol-pwa-sheet-handle {
+  background: var(--ol-m3-on-surface-variant);
+  opacity: 0.45;
+}
+
+html[data-ol-platform="material"] .ol-pwa-sidebar {
+  background: var(--ol-m3-surface-2);
+  border-right: 1px solid color-mix(in srgb, var(--ol-accent) 12%, var(--ol-border));
+}
+
+html[data-ol-platform="material"] .ol-pwa-sidebar-item {
+  border-radius: var(--ol-radius-pill);
+  padding-inline: 12px;
+}
+
+html[data-ol-platform="material"] .ol-pwa-sidebar-item[aria-current="page"] {
+  background: var(--ol-accent-soft-strong);
+}
