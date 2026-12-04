@@ -123,8 +123,13 @@ jobs:
             }
           '
       - name: Publish via npm Trusted Publishing (OIDC)
-        # No NPM_TOKEN / NODE_AUTH_TOKEN needed; provenance is generated automatically.
-        run: npm publish --access public
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          if npm view "openlist-glass@${VER}" version >/dev/null 2>&1; then
+            echo "::notice::openlist-glass@${VER} is already published on npm — skipping."
+            exit 0
+          fi
+          npm publish --access public
 
   pages:
     name: Deploy docs to GitHub Pages
