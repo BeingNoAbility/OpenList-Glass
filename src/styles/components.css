@@ -264,7 +264,9 @@ html[data-ol-large-list="true"] .obj-box {
   background: var(--ol-surface-elevated);
 }
 
-.obj-box img {
+/* Keep Markdown images responsive without clamping OpenList's native image
+   viewer (which relies on unconstrained img dimensions for zoom & drag). */
+.obj-box .markdown-body img {
   max-width: 100%;
   height: auto;
 }
