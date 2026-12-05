@@ -10,8 +10,16 @@ const DICT = {
   "nav.search": { zh: "搜索", en: "Search" },
   "nav.media": { zh: "媒体库", en: "Media" },
   "nav.tools": { zh: "工具", en: "Tools" },
-  "nav.dark": { zh: "深色", en: "Dark" },
-  "nav.light": { zh: "浅色", en: "Light" },
+  "nav.favorites": { zh: "收藏", en: "Favorites" },
+  "fav.title": { zh: "收藏与最近", en: "Favorites & Recent" },
+  "fav.tabFavorites": { zh: "我的收藏", en: "Favorites" },
+  "fav.tabRecent": { zh: "最近访问", en: "Recent" },
+  "fav.addCurrent": { zh: "收藏当前位置", en: "Star current folder" },
+  "fav.addedCurrent": { zh: "已收藏当前位置 ✓（点击取消）", en: "Starred ✓ (tap to remove)" },
+  "fav.emptyFavorites": { zh: "还没有收藏目录，点击上方按钮收藏常用路径。", en: "No favorites yet. Tap above to star this folder." },
+  "fav.emptyRecent": { zh: "暂无最近访问记录。", en: "No recent folders yet." },
+  "fav.remove": { zh: "取消收藏", en: "Remove favorite" },
+  "sidebar.favorites": { zh: "收藏", en: "Favorites" },
   "nav.appearance": { zh: "外观", en: "Style" },
 
   // Appearance drawer

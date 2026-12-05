@@ -421,6 +421,70 @@
   line-height: 1.6;
 }
 
+/* Favorites & recent list inside mobile sheet */
+.ol-pwa-fav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ol-pwa-fav-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ol-pwa-fav-item {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ol-border);
+  border-radius: var(--ol-radius-md);
+  background: var(--ol-surface);
+  color: var(--ol-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.ol-pwa-fav-item:hover {
+  background: var(--ol-surface-hover);
+}
+
+.ol-pwa-fav-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.ol-pwa-fav-name {
+  font-size: var(--ol-font-size-base);
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ol-pwa-fav-path {
+  font-size: var(--ol-font-size-xs);
+  color: var(--ol-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ol-pwa-fav-empty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: var(--ol-font-size-sm);
+  color: var(--ol-text-muted);
+}
+
 /* ==========================================================================
    Desktop persistent sidebar
    ========================================================================== */

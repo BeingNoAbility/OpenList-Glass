@@ -146,4 +146,22 @@ test.describe("chief architect hardening regressions", () => {
     await expect(page.locator("html")).toHaveClass(/hope-ui-dark/);
     await context.close();
   });
+
+  test("mobile Favorites dock tab opens sheet, stars current folder and persists", async ({ page }) => {
+    test.skip(!isMobile(), "mobile-only Favorites dock check");
+    await page.goto("/Documents");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+
+    await page.locator('.ol-pwa-tabbar-item[data-ol-pwa-tab="favorites"]').click();
+    const sheet = page.locator(".ol-pwa-fav-sheet");
+    await expect(sheet).toHaveAttribute("data-open", "true");
+
+    await sheet.locator('[data-ol-fav-toggle="true"]').click();
+    await expect(sheet.locator('[data-fav-path="/Documents"]')).toBeVisible();
+
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await page.locator('.ol-pwa-tabbar-item[data-ol-pwa-tab="favorites"]').click();
+    await expect(page.locator('.ol-pwa-fav-sheet [data-fav-path="/Documents"]')).toBeVisible();
+  });
 });

@@ -1,15 +1,23 @@
+import {
+  getFavorites,
+  getRecentDirs,
+  isFavorite,
+  normalizeBookmarkPath,
+  pushRecentDir,
+  removeFavorite,
+  subscribeBookmarks,
+  toggleFavorite,
+} from "../core/bookmarks";
 import { getBridge } from "../core/bridge";
-import { updateUserPrefs } from "../core/config";
 import { getPwaRoot, el } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isMobileViewport, watchMedia } from "../core/platform";
 import { getCurrentDirPath, getCurrentRoute, onRouteChange } from "../core/route";
 import { SELECTORS, query } from "../core/selectors";
-import { getCurrentTheme, onThemeChange, setColorMode } from "../core/theme-sync";
 import type { ModuleLifecycle, RouteKind } from "../types/config";
 import { getAppearanceDrawer } from "./appearance-drawer";
-import { createDisposer } from "./ui-kit";
+import { activateFocusTrap, createDisposer, createScrim, type Disposer } from "./ui-kit";
 import { getInstallState, onInstallStateChange } from "./pwa";
 
 interface TabItem {
@@ -26,10 +34,169 @@ const HIDDEN_ROUTES: RouteKind[] = ["manage", "login"];
 export function createBottomNav(): ModuleLifecycle {
   let bar: HTMLElement | null = null;
   let badgeDot: HTMLElement | null = null;
+  let favSheet: HTMLElement | null = null;
+  let favBody: HTMLElement | null = null;
+  let favScrim: ReturnType<typeof createScrim> | null = null;
+  let releaseTrap: Disposer | null = null;
+  let favOpen = false;
+  let favTab: "favorites" | "recent" = "favorites";
+
   const disposer = createDisposer();
   const unsubs: Array<() => void> = [];
-
   const bridge = getBridge();
+
+  function setFavOpen(next: boolean): void {
+    if (!favSheet || !favScrim || next === favOpen) return;
+    favOpen = next;
+    favSheet.dataset.open = next ? "true" : "false";
+    favSheet.setAttribute("aria-hidden", next ? "false" : "true");
+    favScrim.setOpen(next);
+    document.documentElement.dataset.olSheet = next || getAppearanceDrawer()?.isOpen() ? "true" : "false";
+
+    if (next) {
+      favSheet.removeAttribute("inert");
+      renderFavSheet();
+      releaseTrap = activateFocusTrap(favSheet);
+    } else {
+      releaseTrap?.();
+      releaseTrap = null;
+      favSheet.setAttribute("inert", "");
+    }
+    update();
+  }
+
+  function renderFavSheet(): void {
+    if (!favBody) return;
+    favBody.replaceChildren();
+
+    const current = normalizeBookmarkPath(getCurrentDirPath());
+    const canStar = !current.startsWith("/@manage") && !current.startsWith("/@login");
+
+    if (canStar) {
+      const starred = isFavorite(current);
+      const starBtn = el(
+        "button",
+        {
+          class: starred ? "ol-pwa-btn" : "ol-pwa-btn ol-pwa-btn--primary",
+          type: "button",
+          "data-ol-fav-toggle": "true",
+          "aria-pressed": starred ? "true" : "false",
+        },
+        [
+          icon("star"),
+          el("span", { text: starred ? t("fav.addedCurrent") : t("fav.addCurrent") }),
+        ],
+      );
+      starBtn.addEventListener("click", () => {
+        toggleFavorite(current);
+        renderFavSheet();
+      });
+      favBody.appendChild(starBtn);
+    }
+
+    // Segmented tab switch: Favorites / Recent
+    const seg = el("div", { class: "ol-pwa-segmented", role: "tablist" });
+    for (const key of ["favorites", "recent"] as const) {
+      const btn = el("button", {
+        type: "button",
+        role: "tab",
+        "data-fav-tab": key,
+        "aria-pressed": favTab === key ? "true" : "false",
+        text: key === "favorites" ? t("fav.tabFavorites") : t("fav.tabRecent"),
+      });
+      btn.addEventListener("click", () => {
+        favTab = key;
+        renderFavSheet();
+      });
+      seg.appendChild(btn);
+    }
+    favBody.appendChild(seg);
+
+    const list = el("div", { class: "ol-pwa-fav-list" });
+    const items = favTab === "favorites" ? getFavorites() : getRecentDirs(8);
+
+    if (items.length === 0) {
+      list.appendChild(
+        el("div", {
+          class: "ol-pwa-fav-empty",
+          text: favTab === "favorites" ? t("fav.emptyFavorites") : t("fav.emptyRecent"),
+        }),
+      );
+    } else {
+      for (const item of items) {
+        const row = el("div", { class: "ol-pwa-fav-row" });
+        const navBtn = el("button", {
+          class: "ol-pwa-fav-item",
+          type: "button",
+          "data-fav-path": item.path,
+        });
+        navBtn.appendChild(icon(favTab === "favorites" ? "star" : "clock"));
+        navBtn.appendChild(
+          el("span", { class: "ol-pwa-fav-meta" }, [
+            el("span", {
+              class: "ol-pwa-fav-name",
+              text: item.path === "/" ? t("sidebar.root") : item.label,
+            }),
+            el("span", { class: "ol-pwa-fav-path", text: item.path }),
+          ]),
+        );
+        navBtn.addEventListener("click", () => {
+          setFavOpen(false);
+          bridge.navigate(item.path);
+        });
+        row.appendChild(navBtn);
+
+        if (favTab === "favorites") {
+          const rmBtn = el("button", {
+            class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
+            type: "button",
+            "aria-label": t("fav.remove"),
+          });
+          rmBtn.appendChild(icon("close"));
+          rmBtn.addEventListener("click", () => {
+            removeFavorite(item.path);
+            renderFavSheet();
+          });
+          row.appendChild(rmBtn);
+        }
+
+        list.appendChild(row);
+      }
+    }
+
+    favBody.appendChild(list);
+  }
+
+  function buildFavSheet(): HTMLElement {
+    const node = el("aside", {
+      class: "ol-pwa-drawer ol-pwa-fav-sheet",
+      "data-form": "sheet",
+      "data-open": "false",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": t("fav.title"),
+      "aria-hidden": "true",
+    });
+
+    node.appendChild(el("div", { class: "ol-pwa-sheet-handle", "aria-hidden": "true" }));
+
+    const head = el("div", { class: "ol-pwa-drawer-head" }, [
+      el("h2", { class: "ol-pwa-drawer-title", text: t("fav.title") }),
+    ]);
+    const close = el("button", {
+      class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
+      type: "button",
+      "aria-label": t("drawer.close"),
+    });
+    close.appendChild(icon("close"));
+    close.addEventListener("click", () => setFavOpen(false));
+    head.appendChild(close);
+    node.appendChild(head);
+
+    favBody = el("div", { class: "ol-pwa-drawer-body" });
+    node.appendChild(favBody);
+    return node;
+  }
 
   function buildTabs(): TabItem[] {
     const path = getCurrentDirPath();
@@ -44,7 +211,7 @@ export function createBottomNav(): ModuleLifecycle {
           if (inSubdir) bridge.navigateParent();
           else bridge.navigate("/");
         },
-        isActive: () => !inSubdir && getCurrentRoute() === "home",
+        isActive: () => !inSubdir && getCurrentRoute() === "home" && !favOpen,
       },
       {
         key: "search",
@@ -62,28 +229,26 @@ export function createBottomNav(): ModuleLifecycle {
         label: t("nav.media"),
         iconName: "media",
         onClick: () => bridge.navigate(onMedia ? "/" : "/@media/video"),
-        isActive: () => onMedia,
+        isActive: () => onMedia && !favOpen,
       });
     }
 
-    const isDark = getCurrentTheme() === "dark";
     tabs.push(
       {
-        key: "theme",
-        label: isDark ? t("nav.light") : t("nav.dark"),
-        iconName: isDark ? "sun" : "moon",
-        onClick: () => {
-          const next = getCurrentTheme() === "dark" ? "light" : "dark";
-          updateUserPrefs({ colorMode: next });
-          setColorMode(next);
-        },
-        isActive: () => false,
+        key: "favorites",
+        label: t("nav.favorites"),
+        iconName: "star",
+        onClick: () => setFavOpen(!favOpen),
+        isActive: () => favOpen,
       },
       {
         key: "appearance",
         label: t("nav.appearance"),
         iconName: "palette",
-        onClick: () => getAppearanceDrawer()?.open(),
+        onClick: () => {
+          setFavOpen(false);
+          getAppearanceDrawer()?.open();
+        },
         isActive: () => getAppearanceDrawer()?.isOpen() ?? false,
         badge: getInstallState().canInstall,
       },
@@ -118,7 +283,6 @@ export function createBottomNav(): ModuleLifecycle {
 
       button.addEventListener("click", () => {
         tab.onClick();
-        // Tabs that only open a dialog should not look "selected".
         window.setTimeout(update, 0);
       });
       bar.appendChild(button);
@@ -143,10 +307,35 @@ export function createBottomNav(): ModuleLifecycle {
     });
     root.appendChild(bar);
 
-    update();
+    favScrim = createScrim(root, () => setFavOpen(false));
+    favSheet = buildFavSheet();
+    favSheet.setAttribute("inert", "");
+    root.appendChild(favSheet);
 
-    unsubs.push(onRouteChange(() => update()));
-    unsubs.push(onThemeChange(() => update()));
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape" && favOpen) {
+        event.preventDefault();
+        setFavOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    disposer.add(() => document.removeEventListener("keydown", onKeyDown));
+
+    update();
+    pushRecentDir(getCurrentDirPath());
+
+    unsubs.push(
+      onRouteChange(() => {
+        pushRecentDir(getCurrentDirPath());
+        update();
+        if (favOpen) renderFavSheet();
+      }),
+    );
+    unsubs.push(
+      subscribeBookmarks(() => {
+        if (favOpen) renderFavSheet();
+      }),
+    );
     unsubs.push(watchMedia("(max-width: 768px)", () => update()));
     unsubs.push(
       onInstallStateChange(() => {
@@ -173,8 +362,6 @@ export function createBottomNav(): ModuleLifecycle {
     window.addEventListener("scroll", onScroll, { passive: true });
     disposer.add(() => window.removeEventListener("scroll", onScroll));
 
-    // Keep the toolbar orb / center toolbar clear of the bar even when the
-    // native stylesheet uses inline styles for `bottom`.
     document.documentElement.style.setProperty(
       "--ol-tabbar-h",
       `${bar.getBoundingClientRect().height || 60}px`,
@@ -183,9 +370,17 @@ export function createBottomNav(): ModuleLifecycle {
   }
 
   function unmount(): void {
+    setFavOpen(false);
     for (const unsub of unsubs) unsub();
     unsubs.length = 0;
     disposer.dispose();
+    releaseTrap?.();
+    releaseTrap = null;
+    favScrim?.destroy();
+    favScrim = null;
+    favSheet?.remove();
+    favSheet = null;
+    favBody = null;
     bar?.remove();
     bar = null;
     badgeDot = null;

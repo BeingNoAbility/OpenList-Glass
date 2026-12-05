@@ -1,3 +1,12 @@
+import {
+  getFavorites,
+  getRecentDirs,
+  isFavorite,
+  normalizeBookmarkPath,
+  pushRecentDir,
+  subscribeBookmarks,
+  toggleFavorite,
+} from "../core/bookmarks";
 import { getBridge } from "../core/bridge";
 import { getUserPrefs, subscribePrefs, updateUserPrefs } from "../core/config";
 import { el, getPwaRoot } from "../core/dom-root";
@@ -6,7 +15,7 @@ import { icon } from "../core/icons";
 import { isMobileViewport, watchMedia } from "../core/platform";
 import { getCurrentDirPath, isBrowsingRoute, onRouteChange } from "../core/route";
 import { SELECTORS, query } from "../core/selectors";
-import { RECENT_DIRS_STORAGE_KEY, type ModuleLifecycle } from "../types/config";
+import type { ModuleLifecycle } from "../types/config";
 import type { OpenListObj } from "../types/openlist";
 import { getAppearanceDrawer } from "./appearance-drawer";
 import { createDisposer } from "./ui-kit";
@@ -16,22 +25,8 @@ const RECENT_MAX = 5;
 const DESKTOP_MIN = 1120;
 const MAX_TREE_ITEMS = 120;
 
-interface RecentDir {
-  path: string;
-  label: string;
-}
-
-function safeDecode(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
 function normalizeDirPath(raw: string): string {
-  const decoded = safeDecode(raw || "/").replace(/\/+$/, "");
-  return decoded || "/";
+  return normalizeBookmarkPath(raw);
 }
 
 /**
@@ -45,31 +40,8 @@ function nativeSidebarPresent(): boolean {
   return aside.getBoundingClientRect().width > 0;
 }
 
-export function readRecentDirs(): RecentDir[] {
-  try {
-    const raw = window.localStorage.getItem(RECENT_DIRS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((item): item is RecentDir => !!item && typeof item === "object" && typeof (item as RecentDir).path === "string")
-      .slice(0, RECENT_MAX);
-  } catch {
-    return [];
-  }
-}
-
-function pushRecentDir(path: string): void {
-  const normalized = normalizeDirPath(path);
-  if (!normalized || normalized === "/" || normalized.startsWith("/@")) return;
-  const label = normalized.split("/").filter(Boolean).pop() || normalized;
-  const existing = readRecentDirs().filter((item) => normalizeDirPath(item.path) !== normalized);
-  const next = [{ path: normalized, label }, ...existing].slice(0, RECENT_MAX);
-  try {
-    window.localStorage.setItem(RECENT_DIRS_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    /* storage unavailable */
-  }
+export function readRecentDirs() {
+  return getRecentDirs(RECENT_MAX);
 }
 
 export function createDesktopSidebar(): ModuleLifecycle {
@@ -82,6 +54,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
   let body: HTMLElement | null = null;
   let resizer: HTMLElement | null = null;
   let installBtn: HTMLButtonElement | null = null;
+  let starBtn: HTMLButtonElement | null = null;
 
   const expanded = new Set<string>();
   const dirCache = new Map<string, OpenListObj[]>();
@@ -113,6 +86,13 @@ export function createDesktopSidebar(): ModuleLifecycle {
     installBtn.hidden = !getInstallState().canInstall;
   }
 
+  function syncStarButton(): void {
+    if (!starBtn) return;
+    const starred = isFavorite(getCurrentDirPath());
+    starBtn.setAttribute("aria-pressed", starred ? "true" : "false");
+    starBtn.title = starred ? t("fav.addedCurrent") : t("fav.addCurrent");
+  }
+
   function applyState(): void {
     const root = document.documentElement;
     const mounted = isDesktop() && isVisibleRoute() && !nativeSidebarHasRail();
@@ -124,6 +104,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
     if (toggleButton) toggleButton.dataset.visible = mounted && !isOpen() ? "true" : "false";
     if (sidebar) sidebar.setAttribute("aria-hidden", mounted && isOpen() ? "false" : "true");
     syncInstallButton();
+    syncStarButton();
   }
 
   function sidebarItem(
@@ -250,6 +231,24 @@ export function createDesktopSidebar(): ModuleLifecycle {
       );
     }
     body.appendChild(quick);
+
+    // Favorite directories (synced with mobile Favorites sheet)
+    const favs = getFavorites();
+    if (favs.length > 0) {
+      const favSection = el("div", { class: "ol-pwa-sidebar-section" });
+      favSection.appendChild(el("div", { class: "ol-pwa-sidebar-section-label", text: t("sidebar.favorites") }));
+      for (const dir of favs) {
+        favSection.appendChild(
+          sidebarItem(
+            dir.path === "/" ? t("sidebar.root") : dir.label,
+            "star",
+            () => bridge.navigate(dir.path),
+            currentNormalized === normalizeDirPath(dir.path),
+          ),
+        );
+      }
+      body.appendChild(favSection);
+    }
 
     // Recent directories
     const recent = readRecentDirs();
@@ -398,6 +397,20 @@ export function createDesktopSidebar(): ModuleLifecycle {
     installBtn.addEventListener("click", () => getAppearanceDrawer()?.open());
     foot.appendChild(installBtn);
 
+    starBtn = el("button", {
+      class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
+      type: "button",
+      "aria-label": t("fav.addCurrent"),
+      title: t("fav.addCurrent"),
+      "aria-pressed": "false",
+    });
+    starBtn.appendChild(icon("star"));
+    starBtn.addEventListener("click", () => {
+      toggleFavorite(getCurrentDirPath());
+      syncStarButton();
+    });
+    foot.appendChild(starBtn);
+
     const refresh = el("button", {
       class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
       type: "button",
@@ -460,6 +473,12 @@ export function createDesktopSidebar(): ModuleLifecycle {
         syncInstallButton();
       }),
     );
+    unsubs.push(
+      subscribeBookmarks(() => {
+        syncStarButton();
+        if (isDesktop() && isVisibleRoute() && isOpen()) render();
+      }),
+    );
 
     applyState();
     const path = getCurrentDirPath();
@@ -478,6 +497,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
     body = null;
     resizer = null;
     installBtn = null;
+    starBtn = null;
     dirCache.clear();
     expanded.clear();
     delete document.documentElement.dataset.olSidebar;

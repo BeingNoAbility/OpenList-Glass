@@ -30,6 +30,7 @@ const PATHS = {
   share: "M12 15V4m0 0L8.5 7.5M12 4l3.5 3.5M5 13v5.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V13",
   arrowUp: "M12 20V5m0 0-6 6m6-6 6 6",
   desktop: "M3.5 5.5h17v10h-17zM9 20h6M12 15.5V20",
+  star: "M12 3.5l2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8-5.4 2.8 1-6-4.3-4.2 6-.9z",
 } as const;
 
 export type IconName = keyof typeof PATHS;
