@@ -1,0 +1,625 @@
+import { getBridge, normalizedBasePath } from "../core/bridge";
+import { el, getPwaRoot } from "../core/dom-root";
+import { t } from "../core/i18n";
+import { icon } from "../core/icons";
+import { getCurrentRoute } from "../core/route";
+import { query, queryAll, SELECTORS } from "../core/selectors";
+import type { ModuleLifecycle } from "../types/config";
+import type { OpenListObj } from "../types/openlist";
+import { createDisposer } from "./ui-kit";
+
+const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|avif|bmp|svg)$/i;
+const DISMISS_DISTANCE = 96;
+const SWIPE_DISTANCE = 60;
+const DOUBLE_TAP_MS = 280;
+
+interface GalleryItem {
+  name: string;
+  href: string;
+  rawUrl: string;
+  size?: number;
+}
+
+function stripQueryHash(url: string): string {
+  return url.split("#")[0].split("?")[0];
+}
+
+function isImagePath(path: string): boolean {
+  return IMAGE_EXT_RE.test(stripQueryHash(path));
+}
+
+function decodeSegment(seg: string): string {
+  try {
+    return decodeURIComponent(seg);
+  } catch {
+    return seg;
+  }
+}
+
+function encodePathSegments(path: string): string {
+  return path
+    .split("/")
+    .map((seg) => (seg ? encodeURIComponent(decodeSegment(seg)) : ""))
+    .join("/");
+}
+
+function buildDirectUrl(hrefPath: string, sign?: string): string {
+  const base = normalizedBasePath();
+  const clean = stripQueryHash(hrefPath);
+  const path = clean.startsWith("/") ? clean : `/${clean}`;
+  const encoded = encodePathSegments(path);
+  const queryStr = sign ? `?sign=${encodeURIComponent(sign)}` : "";
+  return `${base}/d${encoded}${queryStr}`;
+}
+
+function isInteractiveChild(target: EventTarget | null, anchor: Element): boolean {
+  if (!(target instanceof Element)) return false;
+  const hit = target.closest('input, button, [role="checkbox"], .hope-checkbox, label');
+  return hit !== null && hit !== anchor && anchor.contains(hit);
+}
+
+/**
+ * Native-style image Lightbox mounted strictly inside `#ol-pwa-root`.
+ *
+ * Solves two heavy-user OpenList pain points without mutating `#root`:
+ *  1. Swipe-down-to-dismiss mobile gallery experience instead of route-jumping.
+ *  2. Loads only the active image (+1 adjacent preload) instead of decoding
+ *     dozens of full-res images concurrently in OpenList's preview strip.
+ */
+export function createLightbox(): ModuleLifecycle {
+  const bridge = getBridge();
+  const disposer = createDisposer();
+
+  let rootNode: HTMLElement | null = null;
+  let stage: HTMLElement | null = null;
+  let imgEl: HTMLImageElement | null = null;
+  let spinner: HTMLElement | null = null;
+  let errorBox: HTMLElement | null = null;
+  let titleEl: HTMLElement | null = null;
+  let counterEl: HTMLElement | null = null;
+  let prevBtn: HTMLButtonElement | null = null;
+  let nextBtn: HTMLButtonElement | null = null;
+  let zoomBtn: HTMLButtonElement | null = null;
+
+  let items: GalleryItem[] = [];
+  let index = 0;
+  let open = false;
+  let loadSeq = 0;
+  let preloadImgs: HTMLImageElement[] = [];
+
+  // Transform state (zoom & pan)
+  let scale = 1;
+  let panX = 0;
+  let panY = 0;
+
+  // Touch gesture state
+  let touchMode: "none" | "dismiss" | "swipe" | "pan" | "pinch" = "none";
+  let startX = 0;
+  let startY = 0;
+  let lastTapAt = 0;
+  let dragX = 0;
+  let dragY = 0;
+  let startPanX = 0;
+  let startPanY = 0;
+  let pinchStartDist = 0;
+  let pinchStartScale = 1;
+  let previousFocus: HTMLElement | null = null;
+
+  function applyTransform(animate = false): void {
+    if (!imgEl) return;
+    imgEl.style.transition = animate ? "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)" : "none";
+    const tx = panX + dragX;
+    const ty = panY + dragY;
+    const dismissScale =
+      touchMode === "dismiss" && dragY > 0
+        ? Math.max(0.82, 1 - Math.min(dragY / 360, 1) * 0.16)
+        : 1;
+    imgEl.style.transform = `translate3d(${Math.round(tx)}px, ${Math.round(ty)}px, 0) scale(${(scale * dismissScale).toFixed(3)})`;
+    if (rootNode) {
+      if (touchMode === "dismiss" && dragY > 0) {
+        const bgAlpha = Math.max(0.25, 0.94 - Math.min(dragY / 320, 1) * 0.68);
+        rootNode.style.setProperty("--ol-lb-alpha", bgAlpha.toFixed(2));
+      } else {
+        rootNode.style.removeProperty("--ol-lb-alpha");
+      }
+    }
+  }
+
+  function resetTransform(animate = false): void {
+    scale = 1;
+    panX = 0;
+    panY = 0;
+    dragX = 0;
+    dragY = 0;
+    touchMode = "none";
+    applyTransform(animate);
+    if (zoomBtn) zoomBtn.setAttribute("aria-pressed", "false");
+  }
+
+  function setZoom(nextScale: number, animate = true): void {
+    scale = Math.max(1, Math.min(4, nextScale));
+    if (scale <= 1.01) {
+      scale = 1;
+      panX = 0;
+      panY = 0;
+    }
+    dragX = 0;
+    dragY = 0;
+    applyTransform(animate);
+    if (zoomBtn) zoomBtn.setAttribute("aria-pressed", scale > 1.01 ? "true" : "false");
+  }
+
+  function clearPreloads(): void {
+    for (const im of preloadImgs) {
+      im.src = "";
+    }
+    preloadImgs = [];
+  }
+
+  function preloadAdjacent(currentIdx: number): void {
+    clearPreloads();
+    const targets = [currentIdx + 1, currentIdx - 1].filter(
+      (i) => i >= 0 && i < items.length && i !== currentIdx,
+    );
+    for (const i of targets) {
+      const im = new Image();
+      im.decoding = "async";
+      im.src = items[i].rawUrl;
+      preloadImgs.push(im);
+    }
+  }
+
+  function renderCurrent(): void {
+    if (!imgEl || !spinner || !errorBox || !titleEl || !counterEl) return;
+    const item = items[index];
+    if (!item) return;
+
+    resetTransform(false);
+    titleEl.textContent = item.name;
+    counterEl.textContent = `${index + 1} / ${items.length}`;
+    if (prevBtn) prevBtn.disabled = index <= 0;
+    if (nextBtn) nextBtn.disabled = index >= items.length - 1;
+
+    errorBox.hidden = true;
+    spinner.hidden = false;
+    imgEl.style.opacity = "0";
+    imgEl.alt = item.name;
+
+    const seq = ++loadSeq;
+    imgEl.onload = () => {
+      if (seq !== loadSeq || !imgEl || !spinner) return;
+      spinner.hidden = true;
+      imgEl.style.opacity = "1";
+      preloadAdjacent(index);
+    };
+    imgEl.onerror = () => {
+      if (seq !== loadSeq || !imgEl || !spinner || !errorBox) return;
+      spinner.hidden = true;
+      errorBox.hidden = false;
+    };
+    imgEl.src = item.rawUrl;
+  }
+
+  function step(delta: number): void {
+    const next = index + delta;
+    if (next < 0 || next >= items.length) return;
+    index = next;
+    renderCurrent();
+  }
+
+  function openNativePage(): void {
+    const item = items[index];
+    if (!item) return;
+    const target = item.href;
+    close();
+    bridge.navigate(target);
+  }
+
+  function openGallery(gallery: GalleryItem[], startIndex: number): void {
+    if (!rootNode || gallery.length === 0) return;
+    items = gallery;
+    index = Math.max(0, Math.min(startIndex, gallery.length - 1));
+    open = true;
+    previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    rootNode.dataset.open = "true";
+    rootNode.setAttribute("aria-hidden", "false");
+    rootNode.inert = false;
+    document.documentElement.dataset.olLightbox = "open";
+    renderCurrent();
+    rootNode.focus();
+  }
+
+  function close(): void {
+    if (!open || !rootNode) return;
+    open = false;
+    loadSeq += 1;
+    clearPreloads();
+    if (imgEl) {
+      imgEl.onload = null;
+      imgEl.onerror = null;
+      imgEl.src = "";
+    }
+    resetTransform(false);
+    rootNode.dataset.open = "false";
+    rootNode.setAttribute("aria-hidden", "true");
+    rootNode.inert = true;
+    delete document.documentElement.dataset.olLightbox;
+    previousFocus?.focus?.();
+    previousFocus = null;
+  }
+
+  function collectDomImages(): GalleryItem[] {
+    const box = query(SELECTORS.objBox);
+    if (!box) return [];
+    const anchors = queryAll<HTMLAnchorElement>(`${SELECTORS.listItem}, ${SELECTORS.gridItem}`, box);
+    const result: GalleryItem[] = [];
+    for (const a of anchors) {
+      const hrefAttr = a.getAttribute("href") || "";
+      if (!hrefAttr || !isImagePath(hrefAttr)) continue;
+      let pathname = hrefAttr;
+      try {
+        pathname = new URL(hrefAttr, window.location.origin).pathname;
+      } catch {
+        /* keep hrefAttr */
+      }
+      const cleanPath = stripQueryHash(pathname);
+      const nameNode = a.querySelector<HTMLElement>(".name");
+      const rawName = (nameNode?.textContent || cleanPath.split("/").pop() || "").trim();
+      const name = decodeSegment(rawName);
+      const explicitRaw = a.getAttribute("data-ol-raw");
+      result.push({
+        name,
+        href: cleanPath,
+        rawUrl: explicitRaw || buildDirectUrl(cleanPath),
+      });
+    }
+    return result;
+  }
+
+  async function enrichWithSigns(dirPath: string, snapshotSeq: number): Promise<void> {
+    const res = await bridge.list(dirPath);
+    if (!res || !Array.isArray(res.content) || !open) return;
+    const byName = new Map<string, OpenListObj>();
+    for (const obj of res.content) {
+      if (!obj.is_dir) byName.set(obj.name, obj);
+    }
+    let activeUpdated = false;
+    for (let i = 0; i < items.length; i++) {
+      const match = byName.get(items[i].name);
+      if (match && match.sign) {
+        const signedUrl = buildDirectUrl(items[i].href, match.sign);
+        if (signedUrl !== items[i].rawUrl) {
+          items[i] = { ...items[i], rawUrl: signedUrl, size: match.size };
+          if (i === index) activeUpdated = true;
+        }
+      }
+    }
+    if (activeUpdated && open && loadSeq === snapshotSeq) {
+      renderCurrent();
+    }
+  }
+
+  function onDocumentClick(event: MouseEvent): void {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const route = getCurrentRoute();
+    if (route !== "home" && route !== "file" && route !== "share") return;
+    if (!(event.target instanceof Element)) return;
+
+    const anchor = event.target.closest<HTMLAnchorElement>(
+      `${SELECTORS.objBox} ${SELECTORS.listItem}, ${SELECTORS.objBox} ${SELECTORS.gridItem}`,
+    );
+    if (!anchor) return;
+    if (isInteractiveChild(event.target, anchor)) return;
+
+    const hrefAttr = anchor.getAttribute("href") || "";
+    if (!hrefAttr || !isImagePath(hrefAttr)) return;
+
+    const gallery = collectDomImages();
+    if (gallery.length === 0) return;
+
+    let clickedPath = hrefAttr;
+    try {
+      clickedPath = stripQueryHash(new URL(hrefAttr, window.location.origin).pathname);
+    } catch {
+      clickedPath = stripQueryHash(hrefAttr);
+    }
+    const startIdx = gallery.findIndex((it) => it.href === clickedPath);
+    if (startIdx < 0) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    openGallery(gallery, startIdx);
+    void enrichWithSigns(bridge.currentPath(), loadSeq);
+  }
+
+  function onKeyDown(event: KeyboardEvent): void {
+    if (!open) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      step(-1);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      step(1);
+    } else if (event.key === "+" || event.key === "=") {
+      event.preventDefault();
+      setZoom(scale + 0.6);
+    } else if (event.key === "-") {
+      event.preventDefault();
+      setZoom(scale - 0.6);
+    } else if (event.key === "0") {
+      event.preventDefault();
+      setZoom(1);
+    }
+  }
+
+  function touchDistance(t1: Touch, t2: Touch): number {
+    return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+  }
+
+  function onTouchStart(event: TouchEvent): void {
+    if (!open) return;
+    if (event.touches.length === 2) {
+      touchMode = "pinch";
+      pinchStartDist = touchDistance(event.touches[0], event.touches[1]);
+      pinchStartScale = scale;
+      return;
+    }
+    if (event.touches.length !== 1) return;
+
+    const now = Date.now();
+    if (now - lastTapAt < DOUBLE_TAP_MS) {
+      lastTapAt = 0;
+      setZoom(scale > 1.05 ? 1 : 2.2, true);
+      touchMode = "none";
+      return;
+    }
+    lastTapAt = now;
+
+    const t0 = event.touches[0];
+    startX = t0.clientX;
+    startY = t0.clientY;
+    dragX = 0;
+    dragY = 0;
+    startPanX = panX;
+    startPanY = panY;
+    touchMode = scale > 1.05 ? "pan" : "none";
+  }
+
+  function onTouchMove(event: TouchEvent): void {
+    if (!open) return;
+    if (touchMode === "pinch" && event.touches.length === 2) {
+      if (event.cancelable) event.preventDefault();
+      const dist = touchDistance(event.touches[0], event.touches[1]);
+      if (pinchStartDist > 0) {
+        scale = Math.max(1, Math.min(4, pinchStartScale * (dist / pinchStartDist)));
+        if (scale <= 1.01) {
+          panX = 0;
+          panY = 0;
+        }
+        applyTransform(false);
+      }
+      return;
+    }
+    if (event.touches.length !== 1) return;
+    const t0 = event.touches[0];
+    const dx = t0.clientX - startX;
+    const dy = t0.clientY - startY;
+
+    if (touchMode === "pan") {
+      if (event.cancelable) event.preventDefault();
+      panX = startPanX + dx;
+      panY = startPanY + dy;
+      applyTransform(false);
+      return;
+    }
+
+    if (touchMode === "none" && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
+      touchMode = Math.abs(dy) > Math.abs(dx) * 1.15 && dy > 0 ? "dismiss" : "swipe";
+    }
+
+    if (touchMode === "dismiss") {
+      if (event.cancelable) event.preventDefault();
+      dragX = dx * 0.25;
+      dragY = Math.max(0, dy);
+      applyTransform(false);
+    } else if (touchMode === "swipe") {
+      if (event.cancelable) event.preventDefault();
+      dragX = dx;
+      dragY = 0;
+      applyTransform(false);
+    }
+  }
+
+  function onTouchEnd(): void {
+    if (!open) return;
+    if (touchMode === "dismiss") {
+      if (dragY >= DISMISS_DISTANCE) {
+        close();
+        return;
+      }
+      dragX = 0;
+      dragY = 0;
+      touchMode = "none";
+      applyTransform(true);
+      return;
+    }
+    if (touchMode === "swipe") {
+      const dx = dragX;
+      dragX = 0;
+      dragY = 0;
+      touchMode = "none";
+      if (dx <= -SWIPE_DISTANCE && index < items.length - 1) {
+        step(1);
+        return;
+      }
+      if (dx >= SWIPE_DISTANCE && index > 0) {
+        step(-1);
+        return;
+      }
+      applyTransform(true);
+      return;
+    }
+    if (touchMode === "pinch" && scale <= 1.05) {
+      setZoom(1, true);
+    }
+    touchMode = "none";
+  }
+
+  function buildDom(): HTMLElement {
+    const node = el("div", {
+      class: "ol-pwa-lightbox",
+      "data-open": "false",
+      "data-ol-no-gesture": "true",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-hidden": "true",
+      "aria-label": t("lb.aria"),
+      tabindex: "-1",
+    });
+    node.inert = true;
+
+    const topBar = el("div", { class: "ol-pwa-lb-bar" });
+    const meta = el("div", { class: "ol-pwa-lb-meta" });
+    titleEl = el("span", { class: "ol-pwa-lb-title" });
+    counterEl = el("span", { class: "ol-pwa-lb-counter" });
+    meta.appendChild(titleEl);
+    meta.appendChild(counterEl);
+
+    const actions = el("div", { class: "ol-pwa-lb-actions" });
+
+    zoomBtn = el("button", {
+      class: "ol-pwa-lb-btn",
+      type: "button",
+      "aria-label": t("lb.zoom"),
+      "aria-pressed": "false",
+      title: t("lb.zoom"),
+    });
+    zoomBtn.appendChild(icon("zoomIn"));
+    zoomBtn.addEventListener("click", () => setZoom(scale > 1.05 ? 1 : 2.2, true));
+
+    const nativeBtn = el("button", {
+      class: "ol-pwa-lb-btn",
+      type: "button",
+      "aria-label": t("lb.openNative"),
+      title: t("lb.openNative"),
+    });
+    nativeBtn.appendChild(icon("externalLink"));
+    nativeBtn.addEventListener("click", openNativePage);
+
+    const closeBtn = el("button", {
+      class: "ol-pwa-lb-btn",
+      type: "button",
+      "aria-label": t("lb.close"),
+      title: t("lb.close"),
+    });
+    closeBtn.appendChild(icon("close"));
+    closeBtn.addEventListener("click", close);
+
+    actions.appendChild(zoomBtn);
+    actions.appendChild(nativeBtn);
+    actions.appendChild(closeBtn);
+    topBar.appendChild(meta);
+    topBar.appendChild(actions);
+
+    stage = el("div", { class: "ol-pwa-lb-stage" });
+    spinner = el("div", { class: "ol-pwa-lb-spinner", "aria-hidden": "true" });
+
+    imgEl = el("img", {
+      class: "ol-pwa-lb-img",
+      decoding: "async",
+      draggable: "false",
+      alt: "",
+    });
+    imgEl.addEventListener("dblclick", () => setZoom(scale > 1.05 ? 1 : 2.2, true));
+
+    errorBox = el("div", { class: "ol-pwa-lb-error" });
+    errorBox.hidden = true;
+    errorBox.appendChild(el("p", { text: t("lb.failed") }));
+    const fallbackBtn = el("button", {
+      class: "ol-pwa-btn ol-pwa-btn--primary",
+      type: "button",
+      text: t("lb.openNative"),
+    });
+    fallbackBtn.addEventListener("click", openNativePage);
+    errorBox.appendChild(fallbackBtn);
+
+    stage.appendChild(spinner);
+    stage.appendChild(imgEl);
+    stage.appendChild(errorBox);
+
+    stage.addEventListener("click", (e) => {
+      if (e.target === stage) close();
+    });
+    stage.addEventListener("touchstart", onTouchStart, { passive: true });
+    stage.addEventListener("touchmove", onTouchMove, { passive: false });
+    stage.addEventListener("touchend", onTouchEnd, { passive: true });
+    stage.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
+    prevBtn = el("button", {
+      class: "ol-pwa-lb-nav ol-pwa-lb-nav--prev",
+      type: "button",
+      "aria-label": t("lb.prev"),
+    });
+    prevBtn.appendChild(icon("chevronLeft"));
+    prevBtn.addEventListener("click", () => step(-1));
+
+    nextBtn = el("button", {
+      class: "ol-pwa-lb-nav ol-pwa-lb-nav--next",
+      type: "button",
+      "aria-label": t("lb.next"),
+    });
+    nextBtn.appendChild(icon("chevronRight"));
+    nextBtn.addEventListener("click", () => step(1));
+
+    const hint = el("div", { class: "ol-pwa-lb-hint", text: t("lb.swipeHint") });
+
+    node.appendChild(topBar);
+    node.appendChild(stage);
+    node.appendChild(prevBtn);
+    node.appendChild(nextBtn);
+    node.appendChild(hint);
+    return node;
+  }
+
+  function mount(): void {
+    const pwaRoot = getPwaRoot();
+    rootNode = buildDom();
+    pwaRoot.appendChild(rootNode);
+
+    document.addEventListener("click", onDocumentClick, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    disposer.add(() => {
+      document.removeEventListener("click", onDocumentClick, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+    });
+    disposer.add(
+      bridge.onPathnameChange(() => {
+        if (open) close();
+      }),
+    );
+  }
+
+  function unmount(): void {
+    close();
+    disposer.dispose();
+    rootNode?.remove();
+    rootNode = null;
+    stage = null;
+    imgEl = null;
+    spinner = null;
+    errorBox = null;
+    titleEl = null;
+    counterEl = null;
+    prevBtn = null;
+    nextBtn = null;
+    zoomBtn = null;
+  }
+
+  return { id: "lightbox", mount, unmount };
+}

@@ -17,6 +17,11 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+}
+
+/* Only suppress native pull-to-refresh inside installed PWA standalone mode
+   so Edge / Chrome / Safari mobile browser gestures never fight the theme. */
+html[data-ol-standalone="true"] body {
   overscroll-behavior-y: none;
 }
 

@@ -17,7 +17,8 @@ export type ModuleName =
   | "gestures"
   | "shortcuts"
   | "pwa"
-  | "mediaCompat";
+  | "mediaCompat"
+  | "lightbox";
 
 export type RouteKind = "home" | "file" | "media" | "login" | "manage" | "share";
 
@@ -101,6 +102,7 @@ export const DEFAULT_CONFIG: ResolvedConfig = {
     shortcuts: true,
     pwa: true,
     mediaCompat: true,
+    lightbox: true,
   },
 };
 
@@ -128,4 +130,5 @@ export const MODULE_NAMES: readonly ModuleName[] = [
   "shortcuts",
   "pwa",
   "mediaCompat",
+  "lightbox",
 ] as const;

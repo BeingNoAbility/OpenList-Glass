@@ -42,10 +42,17 @@ export function createGestures(): ModuleLifecycle {
   }
 
   function swipeHotZone(x: number): boolean {
-    const standalone = document.documentElement.dataset.olStandalone === "true";
-    if (standalone) return x >= 0 && x <= 38;
-    // Leave 0–18px alone so iOS Safari's native back gesture wins.
-    return x >= 18 && x <= 44;
+    // Only intercept edge-swipe back in installed PWA standalone mode.
+    // In mobile browsers (Edge, Safari, Chrome), yield 100% to native browser/OS navigation.
+    if (document.documentElement.dataset.olStandalone !== "true") return false;
+    return x >= 0 && x <= 36;
+  }
+
+  function hasOpenOverlay(): boolean {
+    return (
+      document.documentElement.dataset.olLightbox === "open" ||
+      document.querySelector('.ol-pwa-drawer[data-open="true"], .ol-pwa-sheet[data-open="true"]') !== null
+    );
   }
 
   function reset(): void {
@@ -68,10 +75,13 @@ export function createGestures(): ModuleLifecycle {
   function onTouchStart(event: TouchEvent): void {
     if (refreshing) return;
     if (!gesturesEnabled()) return;
+    if (hasOpenOverlay()) return;
     if (event.touches.length !== 1) return;
     if (isInsideNoGesture(event.target)) return;
 
     const touch = event.touches[0];
+    // Yield bottom 64px to Edge/mobile browser bottom bar & our dock.
+    if (touch.clientY > window.innerHeight - 64) return;
     startX = touch.clientX;
     startY = touch.clientY;
     tracking = true;

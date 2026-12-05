@@ -47,6 +47,9 @@ export const SELECTORS = {
   musicPlayerBar: ".music-player-bar",
   videoPlayer: ".art-video-player",
   lightGallery: ".lg-outer",
+  viewerContainer: ".viewer-container",
+  videoElement: "video",
+  iframeElement: "iframe",
   monacoEditor: ".monaco-editor",
   loginCard: ".login-card",
   readme: ".readme",
@@ -68,6 +71,7 @@ export const SELECTORS = {
   pwaDrawer: ".ol-pwa-drawer",
   pwaDialogOpen: ".ol-pwa-dialog[data-open='true']",
   pwaSidebar: ".ol-pwa-sidebar",
+  pwaLightbox: ".ol-pwa-lightbox",
 } as const;
 
 /**
@@ -80,6 +84,10 @@ export const NO_GESTURE_SELECTORS: readonly string[] = [
   SELECTORS.monacoEditor,
   SELECTORS.videoPlayer,
   SELECTORS.lightGallery,
+  SELECTORS.viewerContainer,
+  SELECTORS.videoElement,
+  SELECTORS.iframeElement,
+  SELECTORS.pwaLightbox,
   "[data-ol-no-gesture]",
 ];
 

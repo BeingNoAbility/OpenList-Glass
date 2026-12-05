@@ -164,4 +164,45 @@ test.describe("chief architect hardening regressions", () => {
     await page.locator('.ol-pwa-tabbar-item[data-ol-pwa-tab="favorites"]').click();
     await expect(page.locator('.ol-pwa-fav-sheet [data-fav-path="/Documents"]')).toBeVisible();
   });
+
+  test("clicking an image opens native-style Lightbox without route jump and supports navigation & Esc close", async ({ page }) => {
+    await page.goto("/Photos");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
+
+    const beforeUrl = page.url();
+    await page.locator('.obj-box a.list-item[href*="Sunset.jpg"]').click();
+
+    const lb = page.locator(".ol-pwa-lightbox");
+    await expect(lb).toHaveAttribute("data-open", "true");
+    expect(page.url()).toBe(beforeUrl);
+
+    await expect(lb.locator(".ol-pwa-lb-title")).toContainText("Sunset.jpg");
+    await expect(lb.locator(".ol-pwa-lb-img")).toHaveCSS("opacity", "1");
+
+    // Previous image via keyboard ArrowLeft (Sunset.jpg is 2 / 2 in /Photos)
+    await page.keyboard.press("ArrowLeft");
+    await expect(lb.locator(".ol-pwa-lb-title")).toContainText("Mountains.png");
+
+    // Close via Escape
+    await page.keyboard.press("Escape");
+    await expect(lb).toHaveAttribute("data-open", "false");
+    expect(page.url()).toBe(beforeUrl);
+  });
+
+  test("list rows enable content-visibility: auto and non-standalone browser does not lock overscroll-behavior-y", async ({ page }) => {
+    await page.goto("/Photos");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
+
+    const perf = await page.evaluate(() => {
+      const row = document.querySelector(".obj-box .list-item");
+      return {
+        contentVisibility: row ? getComputedStyle(row).contentVisibility : "",
+        overscrollY: getComputedStyle(document.body).overscrollBehaviorY,
+      };
+    });
+    expect(perf.contentVisibility).toBe("auto");
+    expect(perf.overscrollY).not.toBe("none");
+  });
 });

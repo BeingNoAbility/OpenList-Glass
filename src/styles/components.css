@@ -37,6 +37,9 @@
   border-radius: var(--ol-radius-sm);
   transition: background var(--ol-duration-fast) var(--ol-ease-out),
     box-shadow var(--ol-duration-fast) var(--ol-ease-out);
+  /* Skip offscreen layout & paint in large folders (hundreds/thousands of rows). */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 48px;
   /* Kill the upstream hover scale — it blurs text on subpixel grids. */
   transform: none !important;
 }
@@ -71,6 +74,8 @@
 .grid-item {
   border-radius: var(--ol-radius-md);
   overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: 148px 168px;
   transition: background var(--ol-duration-fast) var(--ol-ease-out),
     box-shadow var(--ol-duration-fast) var(--ol-ease-out),
     border-color var(--ol-duration-fast) var(--ol-ease-out);
@@ -227,13 +232,31 @@ button {
   min-width: 0;
 }
 
-/* Video / audio / iframe preview: rounded frame, no harsh edges. */
+/* Video / audio / iframe preview: rounded frame, no harsh edges, touch-safe. */
 .obj-box video,
 .obj-box iframe,
 .obj-box .art-video-player,
 .obj-box .lg-outer {
   border-radius: var(--ol-radius-md);
   overflow: hidden;
+  touch-action: manipulation;
+}
+
+.obj-box .art-video-player {
+  box-shadow: var(--ol-shadow-card);
+  border: 1px solid var(--ol-border);
+}
+
+/* Large-directory performance guard: pause ambient backdrop animation & ease
+   compositor pressure when a folder renders 120+ items without pagination. */
+html[data-ol-large-list="true"] body::before {
+  animation: none !important;
+}
+
+html[data-ol-large-list="true"] .obj-box {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: var(--ol-surface-elevated);
 }
 
 .obj-box img {

@@ -51,8 +51,8 @@ const DICT = {
   "drawer.compact": { zh: "紧凑", en: "Compact" },
   "drawer.gestures": { zh: "手势增强", en: "Touch gestures" },
   "drawer.gesturesHint": {
-    zh: "下拉刷新与边缘侧滑返回；遇到弹窗、播放器会自动让路。",
-    en: "Pull to refresh & edge swipe back; automatically yields to modals and players.",
+    zh: "下拉刷新与 PWA 独立模式侧滑返回；浏览器模式下自动避让系统/Edge 手势。",
+    en: "Pull to refresh & standalone PWA swipe back; yields to browser & Edge gestures.",
   },
   "drawer.customDisabled": {
     zh: "站长已关闭访客外观自定义，仅保留应用安装入口。",
@@ -109,6 +109,16 @@ const DICT = {
   "shortcuts.help": { zh: "打开快捷键速查", en: "Toggle shortcuts help" },
   "shortcuts.refresh": { zh: "刷新当前目录", en: "Refresh folder" },
   "shortcuts.close": { zh: "关闭主题弹层", en: "Close theme overlay" },
+
+  // Lightbox
+  "lb.aria": { zh: "图片预览", en: "Image preview" },
+  "lb.prev": { zh: "上一张", en: "Previous image" },
+  "lb.next": { zh: "下一张", en: "Next image" },
+  "lb.zoom": { zh: "缩放图片", en: "Toggle zoom" },
+  "lb.openNative": { zh: "打开原版页面", en: "Open native preview" },
+  "lb.close": { zh: "关闭预览", en: "Close preview" },
+  "lb.failed": { zh: "无法直接加载此图片，可在原版页面中查看。", en: "Could not load image directly. Open in native preview instead." },
+  "lb.swipeHint": { zh: "下滑关闭 · 左右切图 · 双击缩放", en: "Swipe down to close · Swipe to switch · Double-tap to zoom" },
 } as const;
 
 export type I18nKey = keyof typeof DICT;

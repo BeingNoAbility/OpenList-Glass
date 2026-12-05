@@ -671,6 +671,22 @@ async function handleRequest(req, res) {
   // 2. Theme bundle + SW probe routes (always local).
   if (handleThemeAsset(req, res, pathname)) return;
 
+  // 2.5 Mock direct image downloads (/d/* and /p/*) for Lightbox & preview tests.
+  if (pathname.startsWith("/d/") || pathname.startsWith("/p/")) {
+    const label = decodeURIComponent(pathname.split("/").pop() || "image");
+    const hue = Array.from(label).reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 195);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" width="1200" height="800">` +
+      `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">` +
+      `<stop offset="0%" stop-color="hsl(${hue},72%,46%)"/><stop offset="100%" stop-color="hsl(${(hue + 55) % 360},68%,24%)"/></linearGradient></defs>` +
+      `<rect width="1200" height="800" fill="url(#g)"/>` +
+      `<circle cx="920" cy="210" r="120" fill="rgba(255,255,255,0.22)"/>` +
+      `<path d="M0 640 L340 360 L620 560 L880 310 L1200 580 L1200 800 L0 800 Z" fill="rgba(0,0,0,0.26)"/>` +
+      `<text x="600" y="720" text-anchor="middle" fill="#fff" font-family="system-ui,sans-serif" font-size="38" font-weight="600">${label.replace(/[<>&"]/g, "")}</text>` +
+      `</svg>`;
+    send(req, res, 200, { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=60" }, svg);
+    return;
+  }
+
   // 3. Mock API.
   if (pathname.startsWith("/api/") || pathname === "/api") {
     await handleApi(req, res, url);

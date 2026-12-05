@@ -31,6 +31,9 @@ const PATHS = {
   arrowUp: "M12 20V5m0 0-6 6m6-6 6 6",
   desktop: "M3.5 5.5h17v10h-17zM9 20h6M12 15.5V20",
   star: "M12 3.5l2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8-5.4 2.8 1-6-4.3-4.2 6-.9z",
+  chevronLeft: "M14.5 5.5l-6 6.5 6 6.5",
+  externalLink: "M14 4.5h5.5V10M19.5 4.5 11 13M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10",
+  zoomIn: "M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4-4M11 8v6M8 11h6",
 } as const;
 
 export type IconName = keyof typeof PATHS;

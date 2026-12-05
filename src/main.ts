@@ -5,6 +5,7 @@ import { getSiteConfig, getUserPrefs, isModuleEnabled, subscribePrefs } from "./
 import { getPwaRoot, onDomReady } from "./core/dom-root";
 import { applyPlatformAttributes, resolvePlatform, watchMedia } from "./core/platform";
 import { startRouteTracking, stopRouteTracking } from "./core/route";
+import { query, SELECTORS } from "./core/selectors";
 import {
   applyAccentColor,
   setColorMode,
@@ -22,6 +23,7 @@ import {
   unmountAllModules,
   unmountModule,
 } from "./modules/index";
+import { createLightbox } from "./modules/lightbox";
 import { createMediaCompat } from "./modules/media-compat";
 import { createPwaModule } from "./modules/pwa";
 import { createShortcuts } from "./modules/shortcuts";
@@ -35,6 +37,7 @@ const MODULE_ORDER: ModuleName[] = [
   "gestures",
   "shortcuts",
   "mediaCompat",
+  "lightbox",
 ];
 
 const FACTORIES = {
@@ -45,6 +48,7 @@ const FACTORIES = {
   gestures: createGestures,
   shortcuts: createShortcuts,
   mediaCompat: createMediaCompat,
+  lightbox: createLightbox,
 } as const;
 
 let started = false;
@@ -132,6 +136,7 @@ function start(): void {
   mediaUnsubscribes.push(
     watchMedia("(display-mode: standalone)", () => applyLook()),
   );
+  mediaUnsubscribes.push(startLargeListGuard());
 
   // 5. Modules.
   for (const name of MODULE_ORDER) {
@@ -148,6 +153,33 @@ function mountEnabledModules(): void {
     if (isModuleEnabled(name)) mountModule(name);
     else unmountModule(name);
   }
+}
+
+/** Auto-throttle heavy ambient motion/blur when a folder renders >= 120 items. */
+function startLargeListGuard(): () => void {
+  let rafId = 0;
+  const check = () => {
+    rafId = 0;
+    const box = query(SELECTORS.objBox);
+    const count = box ? box.querySelectorAll(`${SELECTORS.listItem}, ${SELECTORS.gridItem}`).length : 0;
+    if (count >= 120) {
+      document.documentElement.dataset.olLargeList = "true";
+    } else {
+      delete document.documentElement.dataset.olLargeList;
+    }
+  };
+  const schedule = () => {
+    if (!rafId) rafId = window.requestAnimationFrame(check);
+  };
+  const rootEl = query(SELECTORS.appRoot) ?? document.body;
+  const observer = new MutationObserver(schedule);
+  observer.observe(rootEl, { childList: true, subtree: true });
+  schedule();
+  return () => {
+    observer.disconnect();
+    if (rafId) window.cancelAnimationFrame(rafId);
+    delete document.documentElement.dataset.olLargeList;
+  };
 }
 
 function resolveInitialColorMode(): "system" | "light" | "dark" {
