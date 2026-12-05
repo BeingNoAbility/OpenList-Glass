@@ -132,4 +132,18 @@ test.describe("chief architect hardening regressions", () => {
     await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
     await expect(page.locator("html")).toHaveAttribute("data-ol-path", "/Documents");
   });
+
+  test("system colorMode automatically applies dark theme on initial load when OS prefers dark", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      colorScheme: "dark",
+      ignoreHTTPSErrors: true,
+    });
+    const page = await context.newPage();
+    await page.goto("http://127.0.0.1:4173/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-theme", "dark");
+    await expect(page.locator("html")).toHaveClass(/hope-ui-dark/);
+    await context.close();
+  });
 });

@@ -40,6 +40,20 @@ html[data-ol-platform="fluent"] .header {
   border-bottom: 1px solid var(--ol-border);
 }
 
+/* Windows 11 Fluent search box with subtle bottom emphasis */
+html[data-ol-platform="fluent"] .header-right > div {
+  border-radius: var(--ol-radius-sm) !important;
+  background: var(--ol-surface) !important;
+  border: 1px solid var(--ol-border) !important;
+  border-bottom: 1.5px solid var(--ol-border-strong) !important;
+}
+
+html[data-ol-platform="fluent"] .header-right > button {
+  border-radius: var(--ol-radius-sm) !important;
+  background: var(--ol-surface) !important;
+  border: 1px solid var(--ol-border) !important;
+}
+
 /* Win11 Explorer surface card */
 html[data-ol-platform="fluent"] .obj-box {
   background-color: color-mix(in srgb, var(--ol-surface) 92%, transparent) !important;

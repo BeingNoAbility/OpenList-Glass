@@ -1,10 +1,12 @@
 import { getBridge } from "../core/bridge";
+import { updateUserPrefs } from "../core/config";
 import { getPwaRoot, el } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isMobileViewport, watchMedia } from "../core/platform";
 import { getCurrentDirPath, getCurrentRoute, onRouteChange } from "../core/route";
 import { SELECTORS, query } from "../core/selectors";
+import { getCurrentTheme, onThemeChange, setColorMode } from "../core/theme-sync";
 import type { ModuleLifecycle, RouteKind } from "../types/config";
 import { getAppearanceDrawer } from "./appearance-drawer";
 import { createDisposer } from "./ui-kit";
@@ -64,12 +66,17 @@ export function createBottomNav(): ModuleLifecycle {
       });
     }
 
+    const isDark = getCurrentTheme() === "dark";
     tabs.push(
       {
-        key: "tools",
-        label: t("nav.tools"),
-        iconName: "tools",
-        onClick: () => bridge.openLocalSettings(),
+        key: "theme",
+        label: isDark ? t("nav.light") : t("nav.dark"),
+        iconName: isDark ? "sun" : "moon",
+        onClick: () => {
+          const next = getCurrentTheme() === "dark" ? "light" : "dark";
+          updateUserPrefs({ colorMode: next });
+          setColorMode(next);
+        },
         isActive: () => false,
       },
       {
@@ -139,6 +146,7 @@ export function createBottomNav(): ModuleLifecycle {
     update();
 
     unsubs.push(onRouteChange(() => update()));
+    unsubs.push(onThemeChange(() => update()));
     unsubs.push(watchMedia("(max-width: 768px)", () => update()));
     unsubs.push(
       onInstallStateChange(() => {

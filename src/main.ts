@@ -107,8 +107,13 @@ function start(): void {
   startThemeSync();
   applyLook();
 
-  const storedMode = readStoredColorMode();
-  if (storedMode !== "system") setColorMode(storedMode);
+  const initialMode = resolveInitialColorMode();
+  setColorMode(initialMode);
+  // Guard against Hope UI resetting `.hope-ui-dark` during late hydration on first paint.
+  window.requestAnimationFrame(() => {
+    const mode = resolveInitialColorMode();
+    if (mode === "system") setColorMode("system");
+  });
 
   startRouteTracking();
 
@@ -145,7 +150,9 @@ function mountEnabledModules(): void {
   }
 }
 
-function readStoredColorMode(): "system" | "light" | "dark" {
+function resolveInitialColorMode(): "system" | "light" | "dark" {
+  const pref = getUserPrefs().colorMode;
+  if (pref === "light" || pref === "dark") return pref;
   try {
     const raw = window.localStorage.getItem("hope-ui-color-mode");
     return raw === "light" || raw === "dark" ? raw : "system";

@@ -10,6 +10,8 @@ const DICT = {
   "nav.search": { zh: "搜索", en: "Search" },
   "nav.media": { zh: "媒体库", en: "Media" },
   "nav.tools": { zh: "工具", en: "Tools" },
+  "nav.dark": { zh: "深色", en: "Dark" },
+  "nav.light": { zh: "浅色", en: "Light" },
   "nav.appearance": { zh: "外观", en: "Style" },
 
   // Appearance drawer

@@ -141,6 +141,30 @@ button {
     transform var(--ol-duration-fast) var(--ol-ease-out);
 }
 
+/* ------------------------- modals & search dialog ------------------------- */
+
+.hope-modal__content {
+  background: var(--ol-chrome-bg-translucent) !important;
+  backdrop-filter: var(--ol-blur-strong);
+  -webkit-backdrop-filter: var(--ol-blur-strong);
+  border: 1px solid var(--ol-border) !important;
+  border-radius: var(--ol-radius-lg) !important;
+  color: var(--ol-text) !important;
+  box-shadow: var(--ol-shadow-float) !important;
+}
+
+.hope-modal__content .hope-input {
+  background: var(--ol-surface) !important;
+  color: var(--ol-text) !important;
+  border: 1px solid var(--ol-border-strong) !important;
+  border-radius: var(--ol-radius-md) !important;
+}
+
+.hope-modal__content .hope-input:focus {
+  border-color: var(--ol-accent) !important;
+  box-shadow: 0 0 0 2px var(--ol-accent-soft-strong) !important;
+}
+
 /* ------------------------- modals → bottom sheets ------------------------- */
 
 @media (max-width: 768px) {

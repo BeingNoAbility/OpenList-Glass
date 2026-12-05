@@ -70,6 +70,24 @@ html[data-ol-platform="apple"] .nav .nav-item:last-child .nav-link {
   padding-inline: 4px;
 }
 
+/* Apple Spotlight-style frosted search trigger */
+html[data-ol-platform="apple"] .header-right > div {
+  border-radius: var(--ol-radius-pill) !important;
+  background: color-mix(in srgb, var(--ol-surface) 64%, transparent) !important;
+  border: 0.5px solid var(--ol-border) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+html[data-ol-platform="apple"][data-ol-theme="dark"] .header-right > div {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+html[data-ol-platform="apple"] .header-right > button {
+  border-radius: var(--ol-radius-pill) !important;
+  background: color-mix(in srgb, var(--ol-surface) 64%, transparent) !important;
+  border: 0.5px solid var(--ol-border) !important;
+}
+
 /* Translucent frosted glass file container */
 html[data-ol-platform="apple"] .obj-box,
 html[data-ol-platform="apple"] .ol-pwa-card {

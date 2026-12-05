@@ -54,9 +54,43 @@ body {
   object-fit: contain;
 }
 
-/* Give the native header controls a consistent hit area. */
-.header-right > * {
-  border-radius: var(--ol-radius-sm);
+/* Harmonize native header search box & layout button with theme tokens (replace Hope UI blue tint). */
+.header-right > div {
+  background: var(--ol-surface-hover) !important;
+  border: 1px solid var(--ol-border) !important;
+  color: var(--ol-text-secondary) !important;
+  border-radius: var(--ol-radius-sm) !important;
+  transition: background var(--ol-duration-fast) var(--ol-ease-out),
+    border-color var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.header-right > div:hover {
+  background: var(--ol-surface-active) !important;
+  border-color: var(--ol-border-strong) !important;
+}
+
+.header-right > div svg {
+  color: var(--ol-text-muted) !important;
+}
+
+.header-right .hope-kbd,
+.header-right kbd {
+  background: var(--ol-surface-elevated) !important;
+  color: var(--ol-text-muted) !important;
+  border: 1px solid var(--ol-border) !important;
+  box-shadow: none !important;
+}
+
+.header-right > button {
+  background: var(--ol-surface-hover) !important;
+  color: var(--ol-text-secondary) !important;
+  border: 1px solid var(--ol-border) !important;
+  border-radius: var(--ol-radius-sm) !important;
+}
+
+.header-right > button:hover {
+  background: var(--ol-surface-active) !important;
+  color: var(--ol-text) !important;
 }
 
 /* ------------------------------- body ------------------------------------- */
