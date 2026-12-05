@@ -169,7 +169,7 @@ export function createBottomNav(): ModuleLifecycle {
 
   function buildFavSheet(): HTMLElement {
     const node = el("aside", {
-      class: "ol-pwa-drawer ol-pwa-fav-sheet",
+      class: "ol-pwa-sheet ol-pwa-fav-sheet",
       "data-form": "sheet",
       "data-open": "false",
       role: "dialog",
@@ -181,7 +181,7 @@ export function createBottomNav(): ModuleLifecycle {
     node.appendChild(el("div", { class: "ol-pwa-sheet-handle", "aria-hidden": "true" }));
 
     const head = el("div", { class: "ol-pwa-drawer-head" }, [
-      el("h2", { class: "ol-pwa-drawer-title", text: t("fav.title") }),
+      el("h2", { class: "ol-pwa-sheet-title", text: t("fav.title") }),
     ]);
     const close = el("button", {
       class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",

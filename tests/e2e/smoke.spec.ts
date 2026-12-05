@@ -314,7 +314,7 @@ test.describe("mobile layout", () => {
     expect(geometry.width).toBeGreaterThan(300);
 
     // Scrim dismisses it.
-    await page.locator(".ol-pwa-scrim").click({ position: { x: 10, y: 10 }, force: true });
+    await page.locator('.ol-pwa-scrim[data-open="true"]').click({ position: { x: 10, y: 10 }, force: true });
     await expect(drawer).toHaveAttribute("data-open", "false");
   });
 

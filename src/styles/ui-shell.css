@@ -205,7 +205,8 @@
    Appearance drawer / bottom sheet
    ========================================================================== */
 
-.ol-pwa-drawer {
+.ol-pwa-drawer,
+.ol-pwa-sheet {
   position: fixed;
   z-index: 90;
   display: flex;
@@ -218,7 +219,8 @@
 }
 
 /* Mobile: bottom sheet */
-.ol-pwa-drawer[data-form="sheet"] {
+.ol-pwa-drawer[data-form="sheet"],
+.ol-pwa-sheet[data-form="sheet"] {
   left: 0;
   right: 0;
   bottom: 0;
@@ -230,7 +232,8 @@
   transition: transform var(--ol-duration-slow) var(--ol-ease-spring);
 }
 
-.ol-pwa-drawer[data-form="sheet"][data-open="true"] {
+.ol-pwa-drawer[data-form="sheet"][data-open="true"],
+.ol-pwa-sheet[data-form="sheet"][data-open="true"] {
   transform: translateY(0);
 }
 
@@ -260,7 +263,8 @@
   flex: 0 0 auto;
 }
 
-.ol-pwa-drawer-title {
+.ol-pwa-drawer-title,
+.ol-pwa-sheet-title {
   font-size: var(--ol-font-size-lg);
   font-weight: 650;
   letter-spacing: -0.01em;
