@@ -205,4 +205,45 @@ test.describe("chief architect hardening regressions", () => {
     expect(perf.contentVisibility).toBe("auto");
     expect(perf.overscrollY).not.toBe("none");
   });
+
+  test("Lightbox strips sub-path base_path for direct URLs and centers error card on load failure", async ({ page }) => {
+    await page.route("**/openlist/d/**", (route) => route.fulfill({ status: 404, body: "not found" }));
+    await page.route("**/p/**", (route) => route.fulfill({ status: 404, body: "not found" }));
+    await page.goto("/Photos");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
+
+    const capturedSrcs: string[] = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/d/")) capturedSrcs.push(req.url());
+    });
+
+    // Simulate a sub-path OpenList instance (base_path="/openlist") with prefixed anchor href
+    await page.evaluate(() => {
+      (window as unknown as { OPENLIST_CONFIG: Record<string, string> }).OPENLIST_CONFIG = {
+        ...(window as unknown as { OPENLIST_CONFIG?: Record<string, string> }).OPENLIST_CONFIG,
+        base_path: "/openlist",
+      };
+      const a = document.querySelector<HTMLAnchorElement>('.obj-box a.list-item[href*="Sunset.jpg"]');
+      if (a) a.setAttribute("href", "/openlist/Photos/Sunset.jpg");
+    });
+
+    await page.locator('.obj-box a.list-item[href*="Sunset.jpg"]').click();
+    const lb = page.locator(".ol-pwa-lightbox");
+    await expect(lb).toHaveAttribute("data-open", "true");
+
+    // Must request /openlist/d/Photos/Sunset.jpg (never /openlist/d/openlist/...)
+    await expect.poll(() => capturedSrcs.length).toBeGreaterThan(0);
+    expect(capturedSrcs[0]).toContain("/openlist/d/Photos/Sunset.jpg");
+    expect(capturedSrcs[0]).not.toContain("/d/openlist/");
+
+    // Error card must appear and be horizontally centered
+    const errBox = lb.locator(".ol-pwa-lb-error");
+    await expect(errBox).toBeVisible();
+    const geom = await errBox.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { cx: r.left + r.width / 2, vw: window.innerWidth };
+    });
+    expect(Math.abs(geom.cx - geom.vw / 2)).toBeLessThanOrEqual(4);
+  });
 });

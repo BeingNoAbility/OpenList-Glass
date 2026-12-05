@@ -1112,18 +1112,23 @@ html[data-ol-lightbox="open"] .left-toolbar-box {
 }
 
 .ol-pwa-lb-error {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--ol-space-3);
   padding: var(--ol-space-5);
   border-radius: var(--ol-radius-lg);
-  background: rgba(24, 26, 32, 0.88);
+  background: rgba(24, 26, 32, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.14);
   text-align: center;
-  max-width: 320px;
+  width: min(320px, calc(100vw - 48px));
 }
 
+.ol-pwa-lb-img[hidden],
 .ol-pwa-lb-error[hidden],
 .ol-pwa-lb-spinner[hidden] {
   display: none;

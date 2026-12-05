@@ -1,4 +1,4 @@
-import { getBridge, normalizedBasePath } from "../core/bridge";
+import { getBridge, normalizedBasePath, stripBasePath } from "../core/bridge";
 import { el, getPwaRoot } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
@@ -43,9 +43,9 @@ function encodePathSegments(path: string): string {
     .join("/");
 }
 
-function buildDirectUrl(hrefPath: string, sign?: string): string {
+function buildDirectUrl(logicalPath: string, sign?: string): string {
   const base = normalizedBasePath();
-  const clean = stripQueryHash(hrefPath);
+  const clean = stripBasePath(stripQueryHash(logicalPath));
   const path = clean.startsWith("/") ? clean : `/${clean}`;
   const encoded = encodePathSegments(path);
   const queryStr = sign ? `?sign=${encodeURIComponent(sign)}` : "";
@@ -169,6 +169,20 @@ export function createLightbox(): ModuleLifecycle {
     }
   }
 
+  async function resolveRawUrlViaApi(logicalPath: string): Promise<string | null> {
+    const plugin = bridge.getPlugin();
+    if (!plugin?.fs?.get) return null;
+    try {
+      const res = (await plugin.fs.get(logicalPath, "")) as
+        | { raw_url?: string; data?: { raw_url?: string } }
+        | null;
+      const url = res?.raw_url || res?.data?.raw_url || "";
+      return typeof url === "string" && url.trim() ? url.trim() : null;
+    } catch {
+      return null;
+    }
+  }
+
   function renderCurrent(): void {
     if (!imgEl || !spinner || !errorBox || !titleEl || !counterEl) return;
     const item = items[index];
@@ -182,19 +196,39 @@ export function createLightbox(): ModuleLifecycle {
 
     errorBox.hidden = true;
     spinner.hidden = false;
+    imgEl.hidden = false;
     imgEl.style.opacity = "0";
     imgEl.alt = item.name;
 
     const seq = ++loadSeq;
+    let triedFsGet = false;
+
     imgEl.onload = () => {
       if (seq !== loadSeq || !imgEl || !spinner) return;
       spinner.hidden = true;
+      imgEl.hidden = false;
       imgEl.style.opacity = "1";
       preloadAdjacent(index);
     };
     imgEl.onerror = () => {
       if (seq !== loadSeq || !imgEl || !spinner || !errorBox) return;
+      if (!triedFsGet) {
+        triedFsGet = true;
+        void resolveRawUrlViaApi(item.href).then((rawUrl) => {
+          if (seq !== loadSeq || !imgEl || !spinner || !errorBox) return;
+          if (rawUrl && rawUrl !== item.rawUrl) {
+            items[index] = { ...item, rawUrl };
+            imgEl.src = rawUrl;
+            return;
+          }
+          spinner.hidden = true;
+          imgEl.hidden = true;
+          errorBox.hidden = false;
+        });
+        return;
+      }
       spinner.hidden = true;
+      imgEl.hidden = true;
       errorBox.hidden = false;
     };
     imgEl.src = item.rawUrl;
@@ -263,15 +297,15 @@ export function createLightbox(): ModuleLifecycle {
       } catch {
         /* keep hrefAttr */
       }
-      const cleanPath = stripQueryHash(pathname);
+      const logicalPath = stripBasePath(stripQueryHash(pathname));
       const nameNode = a.querySelector<HTMLElement>(".name");
-      const rawName = (nameNode?.textContent || cleanPath.split("/").pop() || "").trim();
+      const rawName = (nameNode?.textContent || logicalPath.split("/").pop() || "").trim();
       const name = decodeSegment(rawName);
       const explicitRaw = a.getAttribute("data-ol-raw");
       result.push({
         name,
-        href: cleanPath,
-        rawUrl: explicitRaw || buildDirectUrl(cleanPath),
+        href: logicalPath,
+        rawUrl: explicitRaw || buildDirectUrl(logicalPath),
       });
     }
     return result;
@@ -321,9 +355,9 @@ export function createLightbox(): ModuleLifecycle {
 
     let clickedPath = hrefAttr;
     try {
-      clickedPath = stripQueryHash(new URL(hrefAttr, window.location.origin).pathname);
+      clickedPath = stripBasePath(stripQueryHash(new URL(hrefAttr, window.location.origin).pathname));
     } catch {
-      clickedPath = stripQueryHash(hrefAttr);
+      clickedPath = stripBasePath(stripQueryHash(hrefAttr));
     }
     const startIdx = gallery.findIndex((it) => it.href === clickedPath);
     if (startIdx < 0) return;

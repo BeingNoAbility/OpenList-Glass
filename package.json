@@ -1,6 +1,6 @@
 {
   "name": "openlist-glass",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": false,
   "type": "module",
   "description": "Native-feel adaptive PWA theme for OpenList (Apple HIG / Material 3 / Fluent), zero runtime dependencies.",
