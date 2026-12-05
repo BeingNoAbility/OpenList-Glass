@@ -1091,6 +1091,14 @@ html[data-ol-lightbox="open"] .left-toolbar-box {
   padding: var(--ol-space-4);
 }
 
+.ol-pwa-lb-stage[data-zoomed="true"] {
+  cursor: grab;
+}
+
+.ol-pwa-lb-stage[data-dragging="true"] {
+  cursor: grabbing;
+}
+
 .ol-pwa-lb-img {
   max-width: 100%;
   max-height: 100%;
@@ -1193,4 +1201,13 @@ html[data-ol-lightbox="open"] .left-toolbar-box {
   .ol-pwa-lb-stage {
     padding: var(--ol-space-2);
   }
+}
+
+/* Avoid drawing a full-panel browser focus ring when dialogs/drawers receive
+   programmatic focus on open; interactive controls inside keep :focus-visible. */
+.ol-pwa-drawer:focus,
+.ol-pwa-sheet:focus,
+.ol-pwa-lightbox:focus,
+.ol-pwa-dialog:focus {
+  outline: none;
 }

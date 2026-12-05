@@ -144,6 +144,8 @@ test.describe("chief architect hardening regressions", () => {
     await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
     await expect(page.locator("html")).toHaveAttribute("data-ol-theme", "dark");
     await expect(page.locator("html")).toHaveClass(/hope-ui-dark/);
+    const hopeKey = await page.evaluate(() => localStorage.getItem("hope-ui-color-mode"));
+    expect(hopeKey).toBe("dark");
     await context.close();
   });
 
@@ -183,6 +185,12 @@ test.describe("chief architect hardening regressions", () => {
     // Previous image via keyboard ArrowLeft (Sunset.jpg is 2 / 2 in /Photos)
     await page.keyboard.press("ArrowLeft");
     await expect(lb.locator(".ol-pwa-lb-title")).toContainText("Mountains.png");
+
+    // Mouse wheel zoom + drag-to-pan
+    await lb.locator(".ol-pwa-lb-stage").dispatchEvent("wheel", { deltaY: -120 });
+    await expect(lb.locator(".ol-pwa-lb-stage")).toHaveAttribute("data-zoomed", "true");
+    await page.keyboard.press("0");
+    await expect(lb.locator(".ol-pwa-lb-stage")).toHaveAttribute("data-zoomed", "false");
 
     // Close via Escape
     await page.keyboard.press("Escape");

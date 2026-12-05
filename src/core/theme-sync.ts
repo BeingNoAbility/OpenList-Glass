@@ -1,5 +1,5 @@
 import type { ColorModePreference } from "../types/config";
-import { getSiteConfig } from "./config";
+import { getSiteConfig, getUserPrefs } from "./config";
 import { SELECTORS } from "./selectors";
 import { prefersDarkScheme } from "./platform";
 
@@ -180,17 +180,9 @@ export function syncMetaThemeColor(): void {
 /*                                Colour mode                                 */
 /* -------------------------------------------------------------------------- */
 
-function readHopeColorMode(): string | null {
+function writeHopeColorMode(resolved: "light" | "dark"): void {
   try {
-    return window.localStorage.getItem(HOPE_COLOR_MODE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function writeHopeColorMode(mode: ColorModePreference): void {
-  try {
-    window.localStorage.setItem(HOPE_COLOR_MODE_KEY, mode);
+    window.localStorage.setItem(HOPE_COLOR_MODE_KEY, resolved);
   } catch {
     // ignore
   }
@@ -212,8 +204,10 @@ function applyHopeDarkClass(dark: boolean): void {
  * theme never disagree.
  */
 export function setColorMode(mode: ColorModePreference): void {
-  writeHopeColorMode(mode);
   const dark = mode === "dark" || (mode === "system" && prefersDarkScheme());
+  // Hope UI only understands "light" | "dark" in hope-ui-color-mode; writing "system"
+  // causes Hope UI to fall back to light mode after late hydration in a fresh PWA.
+  writeHopeColorMode(dark ? "dark" : "light");
   applyHopeDarkClass(dark);
   syncTheme();
 }
@@ -237,8 +231,7 @@ export function startThemeSync(): void {
   if (typeof window.matchMedia === "function") {
     const mql = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = (): void => {
-      const pref = getStoredColorMode();
-      if (pref === "system") setColorMode("system");
+      if (getUserPrefs().colorMode === "system") setColorMode("system");
       else syncTheme();
     };
     mql.addEventListener("change", onChange);
@@ -247,11 +240,6 @@ export function startThemeSync(): void {
 
   syncMetaThemeColor();
   window.requestAnimationFrame(() => syncMetaThemeColor());
-}
-
-function getStoredColorMode(): ColorModePreference {
-  const raw = readHopeColorMode();
-  return raw === "light" || raw === "dark" || raw === "system" ? raw : "system";
 }
 
 export function stopThemeSync(): void {

@@ -232,13 +232,18 @@ button {
   min-width: 0;
 }
 
-/* Video / audio / iframe preview: rounded frame, no harsh edges, touch-safe. */
+/* Video / audio / iframe preview: rounded frame, no harsh edges. */
 .obj-box video,
 .obj-box iframe,
 .obj-box .art-video-player,
 .obj-box .lg-outer {
   border-radius: var(--ol-radius-md);
   overflow: hidden;
+}
+
+.obj-box video,
+.obj-box iframe,
+.obj-box .art-video-player {
   touch-action: manipulation;
 }
 

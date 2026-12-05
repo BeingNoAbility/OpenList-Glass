@@ -113,11 +113,15 @@ function start(): void {
 
   const initialMode = resolveInitialColorMode();
   setColorMode(initialMode);
-  // Guard against Hope UI resetting `.hope-ui-dark` during late hydration on first paint.
-  window.requestAnimationFrame(() => {
-    const mode = resolveInitialColorMode();
-    if (mode === "system") setColorMode("system");
-  });
+  // Guard against Hope UI resetting `.hope-ui-dark` during late hydration on first paint / PWA cold start.
+  const reapplySystem = () => {
+    if (getUserPrefs().colorMode === "system") setColorMode("system");
+  };
+  window.requestAnimationFrame(reapplySystem);
+  if (document.readyState !== "complete") {
+    window.addEventListener("load", reapplySystem, { once: true });
+    mediaUnsubscribes.push(() => window.removeEventListener("load", reapplySystem));
+  }
 
   startRouteTracking();
 

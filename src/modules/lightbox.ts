@@ -11,7 +11,8 @@ import { createDisposer } from "./ui-kit";
 const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|avif|bmp|svg)$/i;
 const DISMISS_DISTANCE = 96;
 const SWIPE_DISTANCE = 60;
-const DOUBLE_TAP_MS = 280;
+const DOUBLE_TAP_MS = 320;
+const DOUBLE_TAP_DIST = 44;
 
 interface GalleryItem {
   name: string;
@@ -123,13 +124,30 @@ export function createLightbox(): ModuleLifecycle {
   let startX = 0;
   let startY = 0;
   let lastTapAt = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
+  let lastTouchAt = 0;
   let dragX = 0;
   let dragY = 0;
   let startPanX = 0;
   let startPanY = 0;
   let pinchStartDist = 0;
   let pinchStartScale = 1;
+  let mouseDragging = false;
+  let mouseMoved = false;
   let previousFocus: HTMLElement | null = null;
+
+  function clampPan(nx: number, ny: number): [number, number] {
+    if (!imgEl || scale <= 1.01) return [0, 0];
+    const baseW = imgEl.offsetWidth || window.innerWidth * 0.8;
+    const baseH = imgEl.offsetHeight || window.innerHeight * 0.7;
+    const maxX = Math.max(40, (baseW * scale - window.innerWidth) / 2 + 48);
+    const maxY = Math.max(40, (baseH * scale - window.innerHeight) / 2 + 48);
+    return [
+      Math.max(-maxX, Math.min(maxX, nx)),
+      Math.max(-maxY, Math.min(maxY, ny)),
+    ];
+  }
 
   function applyTransform(animate = false): void {
     if (!imgEl) return;
@@ -159,6 +177,10 @@ export function createLightbox(): ModuleLifecycle {
     dragY = 0;
     touchMode = "none";
     applyTransform(animate);
+    if (stage) {
+      stage.dataset.zoomed = "false";
+      stage.dataset.dragging = "false";
+    }
     if (zoomBtn) zoomBtn.setAttribute("aria-pressed", "false");
   }
 
@@ -169,10 +191,13 @@ export function createLightbox(): ModuleLifecycle {
       panX = 0;
       panY = 0;
     }
+    [panX, panY] = clampPan(panX, panY);
     dragX = 0;
     dragY = 0;
     applyTransform(animate);
-    if (zoomBtn) zoomBtn.setAttribute("aria-pressed", scale > 1.01 ? "true" : "false");
+    const zoomed = scale > 1.01;
+    if (stage) stage.dataset.zoomed = zoomed ? "true" : "false";
+    if (zoomBtn) zoomBtn.setAttribute("aria-pressed", zoomed ? "true" : "false");
   }
 
   function clearPreloads(): void {
@@ -474,7 +499,9 @@ export function createLightbox(): ModuleLifecycle {
 
   function onTouchStart(event: TouchEvent): void {
     if (!open) return;
+    lastTouchAt = Date.now();
     if (event.touches.length === 2) {
+      lastTapAt = 0;
       touchMode = "pinch";
       pinchStartDist = touchDistance(event.touches[0], event.touches[1]);
       pinchStartScale = scale;
@@ -482,16 +509,21 @@ export function createLightbox(): ModuleLifecycle {
     }
     if (event.touches.length !== 1) return;
 
+    const t0 = event.touches[0];
     const now = Date.now();
-    if (now - lastTapAt < DOUBLE_TAP_MS) {
+    if (
+      now - lastTapAt < DOUBLE_TAP_MS &&
+      Math.hypot(t0.clientX - lastTapX, t0.clientY - lastTapY) < DOUBLE_TAP_DIST
+    ) {
       lastTapAt = 0;
       setZoom(scale > 1.05 ? 1 : 2.2, true);
       touchMode = "none";
       return;
     }
     lastTapAt = now;
+    lastTapX = t0.clientX;
+    lastTapY = t0.clientY;
 
-    const t0 = event.touches[0];
     startX = t0.clientX;
     startY = t0.clientY;
     dragX = 0;
@@ -520,11 +552,11 @@ export function createLightbox(): ModuleLifecycle {
     const t0 = event.touches[0];
     const dx = t0.clientX - startX;
     const dy = t0.clientY - startY;
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) lastTapAt = 0;
 
     if (touchMode === "pan") {
       if (event.cancelable) event.preventDefault();
-      panX = startPanX + dx;
-      panY = startPanY + dy;
+      [panX, panY] = clampPan(startPanX + dx, startPanY + dy);
       applyTransform(false);
       return;
     }
@@ -579,6 +611,45 @@ export function createLightbox(): ModuleLifecycle {
       setZoom(1, true);
     }
     touchMode = "none";
+  }
+
+  function onWheel(event: WheelEvent): void {
+    if (!open) return;
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.18 : 0.85;
+    setZoom(scale * factor, false);
+  }
+
+  function onMouseDown(event: MouseEvent): void {
+    if (!open || event.button !== 0 || scale <= 1.05) return;
+    event.preventDefault();
+    mouseDragging = true;
+    mouseMoved = false;
+    startX = event.clientX;
+    startY = event.clientY;
+    startPanX = panX;
+    startPanY = panY;
+    if (stage) stage.dataset.dragging = "true";
+  }
+
+  function onMouseMove(event: MouseEvent): void {
+    if (!mouseDragging) return;
+    const dx = event.clientX - startX;
+    const dy = event.clientY - startY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) mouseMoved = true;
+    [panX, panY] = clampPan(startPanX + dx, startPanY + dy);
+    applyTransform(false);
+  }
+
+  function onMouseUp(): void {
+    if (!mouseDragging) return;
+    mouseDragging = false;
+    if (stage) stage.dataset.dragging = "false";
+    if (mouseMoved) {
+      window.setTimeout(() => {
+        mouseMoved = false;
+      }, 60);
+    }
   }
 
   function buildDom(): HTMLElement {
@@ -646,7 +717,10 @@ export function createLightbox(): ModuleLifecycle {
       draggable: "false",
       alt: "",
     });
-    imgEl.addEventListener("dblclick", () => setZoom(scale > 1.05 ? 1 : 2.2, true));
+    imgEl.addEventListener("dblclick", () => {
+      if (Date.now() - lastTouchAt < 650) return;
+      setZoom(scale > 1.05 ? 1 : 2.2, true);
+    });
 
     errorBox = el("div", { class: "ol-pwa-lb-error" });
     errorBox.hidden = true;
@@ -664,8 +738,11 @@ export function createLightbox(): ModuleLifecycle {
     stage.appendChild(errorBox);
 
     stage.addEventListener("click", (e) => {
+      if (mouseMoved) return;
       if (e.target === stage) close();
     });
+    stage.addEventListener("wheel", onWheel, { passive: false });
+    stage.addEventListener("mousedown", onMouseDown);
     stage.addEventListener("touchstart", onTouchStart, { passive: true });
     stage.addEventListener("touchmove", onTouchMove, { passive: false });
     stage.addEventListener("touchend", onTouchEnd, { passive: true });
@@ -704,9 +781,13 @@ export function createLightbox(): ModuleLifecycle {
 
     document.addEventListener("click", onDocumentClick, true);
     document.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
     disposer.add(() => {
       document.removeEventListener("click", onDocumentClick, true);
       document.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
     });
     disposer.add(
       bridge.onPathnameChange(() => {
