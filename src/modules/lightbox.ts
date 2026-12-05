@@ -17,7 +17,25 @@ interface GalleryItem {
   name: string;
   href: string;
   rawUrl: string;
+  resolved?: boolean;
   size?: number;
+}
+
+function getApiBase(): string {
+  const api = (window.OPENLIST_CONFIG?.api || "").trim();
+  if (api && api !== "/") return api.endsWith("/") ? api.slice(0, -1) : api;
+  return normalizedBasePath();
+}
+
+function getAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  try {
+    const token = window.localStorage.getItem("token");
+    if (token) headers.Authorization = token;
+  } catch {
+    /* ignore */
+  }
+  return headers;
 }
 
 function stripQueryHash(url: string): string {
@@ -34,6 +52,14 @@ function decodeSegment(seg: string): string {
   } catch {
     return seg;
   }
+}
+
+function decodePath(path: string): string {
+  const decoded = path
+    .split("/")
+    .map((seg) => (seg ? decodeSegment(seg) : ""))
+    .join("/");
+  return decoded.startsWith("/") ? decoded : `/${decoded}`;
 }
 
 function encodePathSegments(path: string): string {
@@ -169,15 +195,35 @@ export function createLightbox(): ModuleLifecycle {
     }
   }
 
-  async function resolveRawUrlViaApi(logicalPath: string): Promise<string | null> {
+  async function resolveRawUrlViaApi(rawLogicalPath: string): Promise<string | null> {
+    const logicalPath = decodePath(rawLogicalPath);
+    const extract = (res: unknown): string | null => {
+      if (!res || typeof res !== "object") return null;
+      const obj = res as { raw_url?: string; sign?: string; data?: { raw_url?: string; sign?: string } };
+      const data = obj.data && typeof obj.data === "object" ? obj.data : obj;
+      if (typeof data.raw_url === "string" && data.raw_url.trim()) return data.raw_url.trim();
+      if (typeof data.sign === "string" && data.sign.trim()) return buildDirectUrl(logicalPath, data.sign.trim());
+      return null;
+    };
+
     const plugin = bridge.getPlugin();
-    if (!plugin?.fs?.get) return null;
+    if (plugin?.fs?.get) {
+      try {
+        const hit = extract(await plugin.fs.get(logicalPath, ""));
+        if (hit) return hit;
+      } catch {
+        /* fall through to direct API fetch */
+      }
+    }
+
     try {
-      const res = (await plugin.fs.get(logicalPath, "")) as
-        | { raw_url?: string; data?: { raw_url?: string } }
-        | null;
-      const url = res?.raw_url || res?.data?.raw_url || "";
-      return typeof url === "string" && url.trim() ? url.trim() : null;
+      const resp = await window.fetch(`${getApiBase()}/api/fs/get`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ path: logicalPath, password: "" }),
+      });
+      if (!resp.ok) return null;
+      return extract(await resp.json());
     } catch {
       return null;
     }
@@ -201,7 +247,7 @@ export function createLightbox(): ModuleLifecycle {
     imgEl.alt = item.name;
 
     const seq = ++loadSeq;
-    let triedFsGet = false;
+    let triedFsGet = Boolean(item.resolved);
 
     imgEl.onload = () => {
       if (seq !== loadSeq || !imgEl || !spinner) return;
@@ -216,8 +262,8 @@ export function createLightbox(): ModuleLifecycle {
         triedFsGet = true;
         void resolveRawUrlViaApi(item.href).then((rawUrl) => {
           if (seq !== loadSeq || !imgEl || !spinner || !errorBox) return;
-          if (rawUrl && rawUrl !== item.rawUrl) {
-            items[index] = { ...item, rawUrl };
+          if (rawUrl && rawUrl !== imgEl.src) {
+            items[index] = { ...item, rawUrl, resolved: true };
             imgEl.src = rawUrl;
             return;
           }
@@ -231,7 +277,18 @@ export function createLightbox(): ModuleLifecycle {
       imgEl.hidden = true;
       errorBox.hidden = false;
     };
-    imgEl.src = item.rawUrl;
+
+    if (!item.resolved) {
+      triedFsGet = true;
+      void resolveRawUrlViaApi(item.href).then((rawUrl) => {
+        if (seq !== loadSeq || !imgEl) return;
+        const targetUrl = rawUrl || item.rawUrl;
+        items[index] = { ...item, rawUrl: targetUrl, resolved: true };
+        imgEl.src = targetUrl;
+      });
+    } else {
+      imgEl.src = item.rawUrl;
+    }
   }
 
   function step(delta: number): void {
@@ -297,7 +354,7 @@ export function createLightbox(): ModuleLifecycle {
       } catch {
         /* keep hrefAttr */
       }
-      const logicalPath = stripBasePath(stripQueryHash(pathname));
+      const logicalPath = decodePath(stripBasePath(stripQueryHash(pathname)));
       const nameNode = a.querySelector<HTMLElement>(".name");
       const rawName = (nameNode?.textContent || logicalPath.split("/").pop() || "").trim();
       const name = decodeSegment(rawName);
@@ -306,16 +363,35 @@ export function createLightbox(): ModuleLifecycle {
         name,
         href: logicalPath,
         rawUrl: explicitRaw || buildDirectUrl(logicalPath),
+        resolved: Boolean(explicitRaw),
       });
     }
     return result;
   }
 
-  async function enrichWithSigns(dirPath: string, snapshotSeq: number): Promise<void> {
+  async function fetchDirItems(rawDirPath: string): Promise<OpenListObj[] | null> {
+    const dirPath = decodePath(rawDirPath);
     const res = await bridge.list(dirPath);
-    if (!res || !Array.isArray(res.content) || !open) return;
+    if (res && Array.isArray(res.content)) return res.content;
+    try {
+      const resp = await window.fetch(`${getApiBase()}/api/fs/list`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ path: dirPath, password: "", page: 1, per_page: 0, refresh: false }),
+      });
+      if (!resp.ok) return null;
+      const json = (await resp.json()) as { data?: { content?: OpenListObj[] } };
+      return Array.isArray(json?.data?.content) ? json.data.content : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function enrichWithSigns(dirPath: string, snapshotSeq: number): Promise<void> {
+    const content = await fetchDirItems(dirPath);
+    if (!content || !open) return;
     const byName = new Map<string, OpenListObj>();
-    for (const obj of res.content) {
+    for (const obj of content) {
       if (!obj.is_dir) byName.set(obj.name, obj);
     }
     let activeUpdated = false;
@@ -324,7 +400,7 @@ export function createLightbox(): ModuleLifecycle {
       if (match && match.sign) {
         const signedUrl = buildDirectUrl(items[i].href, match.sign);
         if (signedUrl !== items[i].rawUrl) {
-          items[i] = { ...items[i], rawUrl: signedUrl, size: match.size };
+          items[i] = { ...items[i], rawUrl: signedUrl, resolved: true, size: match.size };
           if (i === index) activeUpdated = true;
         }
       }
@@ -355,9 +431,9 @@ export function createLightbox(): ModuleLifecycle {
 
     let clickedPath = hrefAttr;
     try {
-      clickedPath = stripBasePath(stripQueryHash(new URL(hrefAttr, window.location.origin).pathname));
+      clickedPath = decodePath(stripBasePath(stripQueryHash(new URL(hrefAttr, window.location.origin).pathname)));
     } catch {
-      clickedPath = stripBasePath(stripQueryHash(hrefAttr));
+      clickedPath = decodePath(stripBasePath(stripQueryHash(hrefAttr)));
     }
     const startIdx = gallery.findIndex((it) => it.href === clickedPath);
     if (startIdx < 0) return;

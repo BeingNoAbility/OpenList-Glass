@@ -282,6 +282,25 @@ html[data-ol-route="login"] #root > * {
   min-height: 100vh;
 }
 
+/* Harmonize OpenList login card with active glass theme (also fixes v4.2.9/v4.2.10
+   split-theme card when system dark mode is active). */
+html[data-ol-route="login"] .hope-center > .hope-stack {
+  background: var(--ol-chrome-bg-translucent) !important;
+  backdrop-filter: var(--ol-blur-strong);
+  -webkit-backdrop-filter: var(--ol-blur-strong);
+  border: 1px solid var(--ol-border) !important;
+  box-shadow: var(--ol-shadow-float) !important;
+  border-radius: var(--ol-radius-lg) !important;
+  color: var(--ol-text) !important;
+}
+
+/* Hide bright light-mode blue SVG wave on login page in dark mode so the dark
+   ambient backdrop shines cleanly behind the glass card. */
+html[data-ol-route="login"][data-ol-theme="dark"] .hope-center > div:not(.hope-stack) {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
 html[data-ol-route="login"] .hope-stack > .hope-box,
 html[data-ol-route="login"] .hope-vstack {
   border-radius: var(--ol-radius-xl);

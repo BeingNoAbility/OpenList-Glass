@@ -212,6 +212,7 @@ test.describe("chief architect hardening regressions", () => {
     await page.goto("/Photos");
     await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
     await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
+    await page.route("**/api/fs/get", (route) => route.fulfill({ status: 500, body: "{}" }));
 
     const capturedSrcs: string[] = [];
     page.on("request", (req) => {
@@ -245,5 +246,61 @@ test.describe("chief architect hardening regressions", () => {
       return { cx: r.left + r.width / 2, vw: window.innerWidth };
     });
     expect(Math.abs(geom.cx - geom.vw / 2)).toBeLessThanOrEqual(4);
+  });
+
+  test("Lightbox falls back to direct /api/fs/get with Authorization token on 401 (v4.2.9 / sign_all NAS)", async ({ page }) => {
+    await page.route("**/d/**", (route) => {
+      if (!route.request().url().includes("sign=")) {
+        return route.fulfill({ status: 401, body: "unauthorized" });
+      }
+      return route.continue();
+    });
+    await page.goto("/Photos");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
+
+    // Simulate OpenList v4.2.9 without window.OpenListPlugin
+    await page.evaluate(() => {
+      delete (window as unknown as { OpenListPlugin?: unknown }).OpenListPlugin;
+    });
+
+    await page.locator('.obj-box a.list-item[href*="Sunset.jpg"]').click();
+    const lb = page.locator(".ol-pwa-lightbox");
+    await expect(lb).toHaveAttribute("data-open", "true");
+    // Should recover via POST /api/fs/get -> raw_url (/p/Photos/Sunset.jpg) and display image
+    await expect(lb.locator(".ol-pwa-lb-img")).toHaveCSS("opacity", "1");
+    await expect(lb.locator(".ol-pwa-lb-error")).toBeHidden();
+  });
+
+  test("Lightbox decodes percent-encoded Chinese sub-paths before calling /api/fs/get", async ({ page }) => {
+    await page.goto("/Photos");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
+
+    const requestedPaths: string[] = [];
+    await page.route("**/api/fs/get", async (route) => {
+      const body = route.request().postDataJSON() as { path?: string };
+      if (body?.path) requestedPaths.push(body.path);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ code: 200, data: { raw_url: "/p/Photos/Sunset.jpg?sign=ok123" } }),
+      });
+    });
+
+    await page.evaluate(() => {
+      (window as unknown as { OPENLIST_CONFIG: Record<string, string> }).OPENLIST_CONFIG = {
+        ...(window as unknown as { OPENLIST_CONFIG?: Record<string, string> }).OPENLIST_CONFIG,
+        base_path: "/openlist",
+      };
+      const a = document.querySelector<HTMLAnchorElement>('.obj-box a.list-item[href*="Sunset.jpg"]');
+      if (a) a.setAttribute("href", "/openlist/%E7%9B%B8%E5%86%8C/%E6%B5%8B%E8%AF%95%E7%9B%AE%E5%BD%95/sample.jpg");
+    });
+
+    await page.locator('.obj-box a.list-item[href*="sample.jpg"]').click();
+    const lb = page.locator(".ol-pwa-lightbox");
+    await expect(lb).toHaveAttribute("data-open", "true");
+    await expect(lb.locator(".ol-pwa-lb-img")).toHaveCSS("opacity", "1");
+    expect(requestedPaths).toContain("/相册/测试目录/sample.jpg");
   });
 });

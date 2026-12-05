@@ -180,11 +180,25 @@ function triggerRefresh(): void {
 
 /* ------------------------------- filesystem ------------------------------- */
 
+function decodeApiPath(raw: string): string {
+  return raw
+    .split("/")
+    .map((seg) => {
+      if (!seg) return "";
+      try {
+        return decodeURIComponent(seg);
+      } catch {
+        return seg;
+      }
+    })
+    .join("/") || "/";
+}
+
 async function listDirs(path: string): Promise<OpenListObj[] | null> {
   const plugin = await ready();
   if (!plugin) return null;
   try {
-    const res = (await plugin.fs.list(path, "", 1, 0)) as unknown as
+    const res = (await plugin.fs.list(decodeApiPath(path), "", 1, 0)) as unknown as
       | OpenListFsListResult
       | { code?: number; data?: OpenListFsListResult };
     const data = "content" in res ? res : res.data;
@@ -200,7 +214,7 @@ async function list(path: string): Promise<OpenListFsListResult | null> {
   const plugin = await ready();
   if (!plugin) return null;
   try {
-    const res = (await plugin.fs.list(path, "", 1, 0)) as unknown as
+    const res = (await plugin.fs.list(decodeApiPath(path), "", 1, 0)) as unknown as
       | OpenListFsListResult
       | { code?: number; data?: OpenListFsListResult };
     return "content" in res ? res : (res.data ?? null);
