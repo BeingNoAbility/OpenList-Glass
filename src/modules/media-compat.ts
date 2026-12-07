@@ -66,29 +66,50 @@ export function createMediaCompat(): ModuleLifecycle {
     });
   }
 
+  function startObserver(): void {
+    if (observer) return;
+    observer = new MutationObserver(() => {
+      scheduleMeasure();
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style"],
+    });
+  }
+
+  function stopObserver(): void {
+    observer?.disconnect();
+    observer = null;
+  }
+
+  function syncRouteState(): void {
+    if (document.documentElement.dataset.olRoute === "media") {
+      startObserver();
+      scheduleMeasure();
+    } else {
+      stopObserver();
+      applyOffset(0);
+    }
+  }
+
   function mount(): void {
     // Ensure our own root exists so CSS custom properties are inherited from <html>.
     getPwaRoot();
 
-    measure();
-
-    observer = new MutationObserver(() => {
-      scheduleMeasure();
-    });
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
-    disposer.add(() => observer?.disconnect());
+    syncRouteState();
+    disposer.add(() => stopObserver());
 
     unsubs.push(
       onRouteChange(() => {
-        if (document.documentElement.dataset.olRoute !== "media") {
-          applyOffset(0);
-        } else {
-          scheduleMeasure();
-        }
+        syncRouteState();
       }),
     );
 
-    const onResize = (): void => scheduleMeasure();
+    const onResize = (): void => {
+      if (document.documentElement.dataset.olRoute === "media") scheduleMeasure();
+    };
     window.addEventListener("resize", onResize);
     disposer.add(() => window.removeEventListener("resize", onResize));
   }

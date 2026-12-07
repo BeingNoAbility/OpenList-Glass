@@ -166,6 +166,11 @@ async function checkOptionalAssets() {
     ["public/optional-pwa/sw.js", "service worker"],
     ["public/optional-pwa/offline.html", "offline page"],
     ["public/optional-pwa/manifest.webmanifest", "manifest template"],
+    ["public/optional-pwa/icons/icon.svg", "SVG PWA icon"],
+    ["public/optional-pwa/icons/icon-192.png", "192px PWA icon"],
+    ["public/optional-pwa/icons/icon-512.png", "512px PWA icon"],
+    ["public/optional-pwa/icons/icon-maskable-192.png", "192px maskable PWA icon"],
+    ["public/optional-pwa/icons/icon-maskable-512.png", "512px maskable PWA icon"],
     ["deploy/nginx-pwa.conf", "nginx snippet"],
     ["deploy/caddy-pwa.conf", "caddy snippet"],
   ];

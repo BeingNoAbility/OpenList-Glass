@@ -1,12 +1,12 @@
 /* ==========================================================================
    Style entry point — import order matters:
-   tokens → OS skins → layout → components → theme's own shell
+   tokens → layout → components → theme's own shell → OS skin overrides
    ========================================================================== */
 
 @import "./tokens.css";
-@import "./themes/apple.css";
-@import "./themes/material.css";
-@import "./themes/fluent.css";
 @import "./layout.css";
 @import "./components.css";
 @import "./ui-shell.css";
+@import "./themes/apple.css";
+@import "./themes/material.css";
+@import "./themes/fluent.css";

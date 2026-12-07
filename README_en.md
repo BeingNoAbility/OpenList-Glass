@@ -6,25 +6,35 @@
 > a resizable desktop folder sidebar, and tiered PWA installation — with **zero runtime dependencies**.
 
 <p align="center">
-  <b>~25 KB gzip</b> · MIT · Zero Framework Deps · No Backend Changes · 67+ Playwright E2E Tests
+  <b>~35 KB gzip</b> · OpenList ≥ 4.2.9 · MIT · Zero Framework Deps · No Backend Changes · 100+ Playwright E2E &amp; Unit Tests
 </p>
 
 <p align="center">
   <a href="https://beingnoability.github.io/OpenList-Glass/demo/">Live Demo</a> · <a href="https://beingnoability.github.io/OpenList-Glass/">Config Generator</a> · English · <a href="./README.md">简体中文</a>
 </p>
 
+| Desktop · Apple HIG (Light) | Desktop · Fluent 2 (Dark + Drawer) |
+| :---: | :---: |
+| ![Desktop Apple HIG Light](./docs/screenshots/desktop-apple-light.png) | ![Desktop Fluent 2 Dark](./docs/screenshots/desktop-fluent-dark.png) |
+
+| Mobile · Apple HIG (Dark · Glass Dock) | Mobile · Material 3 (Light · Tonal + FAB) |
+| :---: | :---: |
+| <img src="./docs/screenshots/mobile-apple-dark.png" width="280" alt="Mobile Apple HIG Dark" /> | <img src="./docs/screenshots/mobile-material-light.png" width="280" alt="Mobile Material 3 Light" /> |
+
 ---
 
 ## Quick Start (2 Lines)
 
-Open OpenList Admin → **Settings → Global → Custom head** (`customize_head`) and paste:
+Requires **OpenList ≥ 4.2.9** (best on ≥ 4.2.10). Open OpenList Admin → **Settings → Global → Custom head** (`customize_head`) and paste (pinning an explicit version like `@1.0.8` is recommended for production):
 
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@latest/dist/openlist-pwa.min.css">
-<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@latest/dist/openlist-pwa.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.8/dist/openlist-pwa.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.8/dist/openlist-pwa.min.js"></script>
 ```
 
 Refresh the page. The theme automatically detects the visitor's OS, inherits your site's `main_color`, title, logo, and light/dark mode (bi-directionally synced with Hope UI), and mounts its own UI inside `<div id="ol-pwa-root">` as a sibling of SolidJS's `#root` — never mutating SolidJS-managed DOM nodes.
+
+> **Self-hosting (recommended for LAN / China / air-gapped NAS)**: download `openlist-pwa.min.{css,js}` from [Releases](https://github.com/BeingNoAbility/OpenList-Glass/releases), serve them from your reverse proxy (see the commented `/ol-pwa-assets/` block in [deploy/nginx-pwa.conf](./deploy/nginx-pwa.conf)), and pick **Self-hosted** in the [Config Generator](https://beingnoability.github.io/OpenList-Glass/#generator). If using **Cloudflare Rocket Loader**, add `data-cfasync="false"` to the `<script>` tag.
 
 Remove those two lines at any time for a 100% clean rollback.
 
@@ -35,12 +45,15 @@ Remove those two lines at any time for a 100% clean rollback.
 | | **A. Custom-head injection (Recommended)** | **B. `dist_dir` overlay package** |
 | :--- | :--- | :--- |
 | Install | Paste 2 lines in Admin → Custom head | Extract archive & point OpenList `dist_dir` to it |
-| First-paint FOUC | Possible brief flash on slow networks | None — stylesheet loads synchronously |
-| `/@manage` admin | Untouched by design | Lightweight color, radius & font harmonization |
+| First-paint FOUC | Optional 1-line dark pre-paint via generator | Built-in dark pre-paint + versioned same-origin `?v=` assets |
+| `/@manage` admin | Untouched by design | Light color/radius polish (shortcuts, gestures & sheet styles isolated) |
 | `index.html` meta | Patched at runtime | Baked in at build time (`viewport-fit=cover`) |
-| Upgrade | Bump CDN tag or use `@latest` | Extract newer release archive |
+| Upgrade | Bump version tag or update 2 local files | **Must update archive whenever upgrading OpenList** |
 
-Download `openlist-pwa-dist-<upstream>.tar.gz` from [Releases](https://github.com/BeingNoAbility/OpenList-Glass/releases). The build script hard-asserts all **9 Go backend placeholders** in `index.html` so a broken overlay can never ship.
+Download `openlist-pwa-dist-<upstream>.tar.gz` from [Releases](https://github.com/BeingNoAbility/OpenList-Glass/releases), extract it, set `dist_dir` in OpenList `config.json` to that folder (with `cdn: ""`; Docker users can bind-mount it read-only as `/opt/openlist/dist:ro`). The build script hard-asserts all **9 Go backend placeholders** in `index.html` so a broken overlay can never ship.
+
+> **Option B maintenance note**: setting `dist_dir` pins OpenList's frontend files to that archive's upstream version — remember to update the overlay archive when upgrading OpenList itself, or prefer **Option A (self-hosted 2 files)** for zero upgrade coupling.
+> **Versioning**: npm / jsDelivr uses the theme's SemVer (e.g. `openlist-glass@1.0.8`), while GitHub Release tags (e.g. `v4.2.10-pwa.9`) track validated builds against upstream `OpenList-Frontend` releases and ship the corresponding `dist_dir` archive.
 
 ---
 
@@ -59,16 +72,19 @@ Download `openlist-pwa-dist-<upstream>.tar.gz` from [Releases](https://github.co
 - **4 zero-config ambient backdrops**: `aurora` (default), `mesh`, `paper`, and `clean` — pure CSS with zero external requests, adapting to light and dark modes.
 - **Site-owner controls**: custom `wallpaperUrl` (protocol-validated & CSS-escaped), `wallpaperOpacity`, `glassStrength` (`off` / `subtle` / `normal` / `strong`), and opt-in GPU-composited `backdropMotion` (respects `prefers-reduced-motion`).
 
-### 3. Native Interactions & Auto i18n
+### 3. Native Interactions, Zero-Lag Lightbox & Large-Folder Guard
 
-- **Auto i18n (`en` / `zh`)**: automatically matches OpenList / browser language, or pin via `lang: "en" | "zh"`.
-- **Mobile-first ergonomics**: bottom tab bar (auto-hides on scroll down), native modals restyled as Bottom Sheets with `dvh` keyboard safety, 48px touch targets, desktop `Ctrl K` hints hidden on touch phones, damped pull-to-refresh, and non-conflicting edge swipe-back.
-- **Desktop productivity**: resizable persistent folder tree sidebar (`200–360px`, lazy-loaded, recent folders, `Ctrl/Cmd+B`), plus keyboard shortcuts (`Ctrl/Cmd+K`, `Alt+←`, `Ctrl/Cmd+,`, `Shift+?`, `R`, `Esc`).
+- **Native Image Lightbox**: tap any photo in List or Grid view to open an immersive viewer without route jumps — loads 1 active image (+1 adjacent preload), supports swipe-down dismiss, pointer/double-tap focal zoom, one-click original download, tap-to-hide chrome, Android hardware back button handling, and password-protected folders (`browser-password` cookie + `?pwd=`), while cleanly yielding to multi-select, dblclick mode, and `/@s/` share routes.
+- **Auto i18n (`en` / `zh`)**: matches OpenList / browser language (defaults to English for other locales), or pin via `lang: "en" | "zh"`.
+- **Mobile-first ergonomics**: bottom tab bar (auto-hides on scroll down, resets on route change), native modals as Bottom Sheets, **real swipe-down dismiss** on theme sheets, 48px touch targets, desktop `Ctrl K` hidden on phones, damped pull-to-refresh, and **standalone PWA-only** edge swipe-back (never fights mobile Safari/Edge gestures).
+- **Desktop & tablet productivity**: resizable persistent folder tree sidebar (`200–360px`, auto-expands current path, removable favorites with toast feedback, yields on `/@media`), a subtle bottom-left launcher on 769–1119px tablets / collapsed sidebar, large-folder `content-visibility: auto` throttling (≥120 items), and keyboard shortcuts (`Ctrl/Cmd+K`, `Alt+←`, `Ctrl/Cmd+B`, `Ctrl/Cmd+,`, `Shift+?`, `R` on folders, `Esc`) isolated away from `/@manage`.
 
 ### 4. Tiered PWA Unlock
 
-- **Works out of the box (no SW, no proxy changes)**: injects `viewport-fit=cover`, Apple PWA meta tags, live `<meta name="theme-color">` sync, Manifest health audit, and install guidance (one-click Chromium prompt / iOS Safari steps). Service Worker registration always runs a `HEAD` + `Content-Type` probe first so OpenList's `200 text/html` `noRoute` fallback never logs console errors.
-- **Full PWA (optional 3-line reverse proxy)**: serve `public/optional-pwa/{sw.js,offline.html,manifest.webmanifest}` using `deploy/nginx-pwa.conf` or `deploy/caddy-pwa.conf` for an offline shell and maskable icons / Window Controls Overlay. `sw.js` strictly bypasses `/api/*`, `/d/*`, `/p/*`, `/dav/*`, `/s3/*`, all `Range` streaming requests, and sensitive routes (`/@manage`, `/@login`, `/@s/`), and is sub-path (`base_path`) aware.
+- **Works out of the box (no SW, no proxy changes)**: injects `viewport-fit=cover`, Apple PWA meta tags, live `<meta name="theme-color">` sync, and friendly localized install guidance (one-click Chromium prompt / iOS Safari steps / Safari prompt on iOS Chrome & Edge). Service Worker probing is opt-in (`swUrl: ""` by default) so standard deployments produce zero extra requests and a 100% clean console.
+- **Full PWA (optional reverse-proxy kit)**: extract `public/optional-pwa/` (or `optional-pwa-kit.tar.gz` from Releases) into a dedicated read-only folder (e.g. `/opt/openlist/pwa-assets` — **never** `/opt/openlist/data` where `config.json` and `data.db` live), apply [deploy/nginx-pwa.conf](./deploy/nginx-pwa.conf) or [deploy/caddy-pwa.conf](./deploy/caddy-pwa.conf), and set `swUrl: "/sw.js"` (set `swUrl: "unregister"` later to cleanly remove registered SWs).
+  - The templates keep OpenList's dynamic `/manifest.json` active by default so your custom site name, logo, accent color, and sub-path stay intact; uncomment the static `/manifest.json` override only after customizing `manifest.webmanifest`.
+  - `sw.js` strictly bypasses `/api/*`, `/d/*`, `/p/*`, `/dav/*`, `/s3/*`, `/cdn-cgi/*`, all `Range` streaming requests, large editor/WASM bundles, and sensitive routes (`/@manage`, `/@login`, `/@init`, `/@s/`, `/%40s/`), keeping a single bounded cache and full sub-path (`base_path`) compatibility.
 
 ---
 
@@ -93,8 +109,9 @@ Define before the theme `<script>` tag (all fields are optional):
     enablePullToRefresh: true,
     desktopSidebarDefaultOpen: true,
     allowUserCustomization: true,  // false = lock visitor controls, keep install card only
-    swUrl: "/sw.js",               // sub-path aware (e.g. "/pan/sw.js")
+    swUrl: "",                     // opt-in: "/sw.js" (or "/pan/sw.js"), or "unregister" to roll back
     modules: {
+      lightbox: true,              // native image lightbox (yields to multi-select, dblclick & shares)
       bottomNav: true,
       appearanceDrawer: true,
       desktopSidebar: true,
@@ -124,17 +141,20 @@ You can also open `docs/index.html` for an interactive snippet generator.
 
 ## Development
 
-Requires Node.js ≥ 20:
+Requires Node.js ≥ 22 (CI runs Node 24):
 
 ```bash
 npm ci
-npm run fetch:upstream     # Download genuine OpenList-Frontend Release dist
-npm run build              # Output dist/openlist-pwa.min.{js,css}
-npm run dev:mock           # http://127.0.0.1:4173 (real upstream UI + Mock API)
-npm run typecheck
-npm run build:dist-overlay # Build dist_dir overlay & assert 9 Go placeholders
-npm run check:contract     # Size budget + placeholders + no-innerHTML + SW rules
-npm run test:e2e           # Playwright desktop + mobile E2E suite
+npm run fetch:upstream       # Download genuine OpenList-Frontend Release dist
+npm run test:unit            # Fast Node unit tests for core logic
+npm run typecheck            # Strict TypeScript check
+npm run build                # Output dist/openlist-pwa.min.{js,css}
+npm run sync:docs            # Sync docs/demo/assets and config generator version/size
+npm run dev:mock             # http://127.0.0.1:4173 (real upstream UI + Mock API)
+npm run build:dist-overlay   # Build dist_dir overlay & assert 9 Go placeholders
+npm run check:contract       # Size budget + placeholders + no-innerHTML + SW/icon rules
+npm run test:e2e             # Playwright desktop + mobile E2E suite
+npm run capture:screenshots  # Regenerate docs/screenshots/ showcase images
 ```
 
 Proxy against a live OpenList instance: `DEV_PROXY_TARGET=http://localhost:5244 npm run dev:mock`.

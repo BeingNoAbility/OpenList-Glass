@@ -28,10 +28,10 @@ export function el<K extends keyof HTMLElementTagNameMap>(
         node.textContent = String(value);
       } else if (key === "html") {
         // Explicitly unsupported: keeps the XSS guarantee honest.
-        throw new Error("[ol-pwa] raw html is not allowed in el()");
+        throw new Error("raw html disallowed");
       } else if (key.startsWith("on") && typeof value === "string") {
         // Never accept inline handler strings.
-        throw new Error("[ol-pwa] inline handler strings are not allowed in el()");
+        throw new Error("inline handlers disallowed");
       } else if (key === "style" && typeof value === "string") {
         node.setAttribute("style", value);
       } else {

@@ -1,4 +1,4 @@
-import { getBridge, normalizedBasePath, stripBasePath } from "../core/bridge";
+import { decodeApiPath, getBridge, getFolderPassword, normalizedBasePath, stripBasePath } from "../core/bridge";
 import { el, getPwaRoot } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
@@ -6,7 +6,7 @@ import { getCurrentRoute } from "../core/route";
 import { query, queryAll, SELECTORS } from "../core/selectors";
 import type { ModuleLifecycle } from "../types/config";
 import type { OpenListObj } from "../types/openlist";
-import { createDisposer } from "./ui-kit";
+import { activateFocusTrap, createDisposer, type Disposer } from "./ui-kit";
 
 const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|avif|bmp|svg)$/i;
 const DISMISS_DISTANCE = 96;
@@ -55,14 +55,6 @@ function decodeSegment(seg: string): string {
   }
 }
 
-function decodePath(path: string): string {
-  const decoded = path
-    .split("/")
-    .map((seg) => (seg ? decodeSegment(seg) : ""))
-    .join("/");
-  return decoded.startsWith("/") ? decoded : `/${decoded}`;
-}
-
 function encodePathSegments(path: string): string {
   return path
     .split("/")
@@ -77,6 +69,30 @@ function buildDirectUrl(logicalPath: string, sign?: string): string {
   const encoded = encodePathSegments(path);
   const queryStr = sign ? `?sign=${encodeURIComponent(sign)}` : "";
   return `${base}/d${encoded}${queryStr}`;
+}
+
+function formatBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0 || !Number.isFinite(bytes)) return "";
+  const units = ["B", "KB", "MB", "GB"];
+  let value = bytes;
+  let u = 0;
+  while (value >= 1024 && u < units.length - 1) {
+    value /= 1024;
+    u += 1;
+  }
+  return `${value >= 10 || u === 0 ? Math.round(value) : value.toFixed(1)} ${units[u]}`;
+}
+
+function isMultiSelectActive(box: Element): boolean {
+  return box.querySelector(SELECTORS.hopeCheckbox) !== null;
+}
+
+function isDoubleClickOpenMode(): boolean {
+  try {
+    return window.localStorage.getItem("open_item_on_checkbox") === "dblclick";
+  } catch {
+    return false;
+  }
 }
 
 function isInteractiveChild(target: EventTarget | null, anchor: Element): boolean {
@@ -107,12 +123,17 @@ export function createLightbox(): ModuleLifecycle {
   let prevBtn: HTMLButtonElement | null = null;
   let nextBtn: HTMLButtonElement | null = null;
   let zoomBtn: HTMLButtonElement | null = null;
+  let downloadLink: HTMLAnchorElement | null = null;
 
   let items: GalleryItem[] = [];
   let index = 0;
   let open = false;
   let loadSeq = 0;
   let preloadImgs: HTMLImageElement[] = [];
+  let releaseTrap: Disposer | null = null;
+  let historyPushed = false;
+  let closingFromPopstate = false;
+  let tapTimer = 0;
 
   // Transform state (zoom & pan)
   let scale = 1;
@@ -169,6 +190,15 @@ export function createLightbox(): ModuleLifecycle {
     }
   }
 
+  function syncZoomButton(zoomed: boolean): void {
+    if (!zoomBtn) return;
+    zoomBtn.setAttribute("aria-pressed", zoomed ? "true" : "false");
+    const label = zoomed ? t("lb.zoomOut") : t("lb.zoom");
+    zoomBtn.setAttribute("aria-label", label);
+    zoomBtn.title = label;
+    zoomBtn.replaceChildren(icon(zoomed ? "zoomOut" : "zoomIn"));
+  }
+
   function resetTransform(animate = false): void {
     scale = 1;
     panX = 0;
@@ -181,15 +211,23 @@ export function createLightbox(): ModuleLifecycle {
       stage.dataset.zoomed = "false";
       stage.dataset.dragging = "false";
     }
-    if (zoomBtn) zoomBtn.setAttribute("aria-pressed", "false");
+    syncZoomButton(false);
   }
 
-  function setZoom(nextScale: number, animate = true): void {
+  function setZoom(nextScale: number, animate = true, focalX?: number, focalY?: number): void {
+    const prevScale = scale;
     scale = Math.max(1, Math.min(4, nextScale));
     if (scale <= 1.01) {
       scale = 1;
       panX = 0;
       panY = 0;
+    } else if (focalX !== undefined && focalY !== undefined && prevScale > 0) {
+      // Shift pan toward pointer/tap focal point relative to viewport center.
+      const ratio = scale / prevScale;
+      const ox = focalX - window.innerWidth / 2;
+      const oy = focalY - window.innerHeight / 2;
+      panX = ox - (ox - panX) * ratio;
+      panY = oy - (oy - panY) * ratio;
     }
     [panX, panY] = clampPan(panX, panY);
     dragX = 0;
@@ -197,7 +235,7 @@ export function createLightbox(): ModuleLifecycle {
     applyTransform(animate);
     const zoomed = scale > 1.01;
     if (stage) stage.dataset.zoomed = zoomed ? "true" : "false";
-    if (zoomBtn) zoomBtn.setAttribute("aria-pressed", zoomed ? "true" : "false");
+    syncZoomButton(zoomed);
   }
 
   function clearPreloads(): void {
@@ -210,7 +248,7 @@ export function createLightbox(): ModuleLifecycle {
   function preloadAdjacent(currentIdx: number): void {
     clearPreloads();
     const targets = [currentIdx + 1, currentIdx - 1].filter(
-      (i) => i >= 0 && i < items.length && i !== currentIdx,
+      (i) => i >= 0 && i < items.length && i !== currentIdx && items[i].resolved,
     );
     for (const i of targets) {
       const im = new Image();
@@ -221,7 +259,8 @@ export function createLightbox(): ModuleLifecycle {
   }
 
   async function resolveRawUrlViaApi(rawLogicalPath: string): Promise<string | null> {
-    const logicalPath = decodePath(rawLogicalPath);
+    const logicalPath = decodeApiPath(rawLogicalPath);
+    const pwd = getFolderPassword();
     const extract = (res: unknown): string | null => {
       if (!res || typeof res !== "object") return null;
       const obj = res as { raw_url?: string; sign?: string; data?: { raw_url?: string; sign?: string } };
@@ -234,7 +273,7 @@ export function createLightbox(): ModuleLifecycle {
     const plugin = bridge.getPlugin();
     if (plugin?.fs?.get) {
       try {
-        const hit = extract(await plugin.fs.get(logicalPath, ""));
+        const hit = extract(await plugin.fs.get(logicalPath, pwd));
         if (hit) return hit;
       } catch {
         /* fall through to direct API fetch */
@@ -245,12 +284,24 @@ export function createLightbox(): ModuleLifecycle {
       const resp = await window.fetch(`${getApiBase()}/api/fs/get`, {
         method: "POST",
         headers: getAuthHeaders(),
-        body: JSON.stringify({ path: logicalPath, password: "" }),
+        body: JSON.stringify({ path: logicalPath, password: pwd }),
       });
       if (!resp.ok) return null;
       return extract(await resp.json());
     } catch {
       return null;
+    }
+  }
+
+  function syncMeta(): void {
+    const item = items[index];
+    if (!item || !titleEl || !counterEl) return;
+    titleEl.textContent = item.name;
+    const sizeText = formatBytes(item.size);
+    counterEl.textContent = sizeText ? `${index + 1} / ${items.length} · ${sizeText}` : `${index + 1} / ${items.length}`;
+    if (downloadLink) {
+      downloadLink.href = item.rawUrl;
+      downloadLink.download = item.name;
     }
   }
 
@@ -260,8 +311,7 @@ export function createLightbox(): ModuleLifecycle {
     if (!item) return;
 
     resetTransform(false);
-    titleEl.textContent = item.name;
-    counterEl.textContent = `${index + 1} / ${items.length}`;
+    syncMeta();
     if (prevBtn) prevBtn.disabled = index <= 0;
     if (nextBtn) nextBtn.disabled = index >= items.length - 1;
 
@@ -289,6 +339,7 @@ export function createLightbox(): ModuleLifecycle {
           if (seq !== loadSeq || !imgEl || !spinner || !errorBox) return;
           if (rawUrl && rawUrl !== imgEl.src) {
             items[index] = { ...item, rawUrl, resolved: true };
+            syncMeta();
             imgEl.src = rawUrl;
             return;
           }
@@ -309,6 +360,7 @@ export function createLightbox(): ModuleLifecycle {
         if (seq !== loadSeq || !imgEl) return;
         const targetUrl = rawUrl || item.rawUrl;
         items[index] = { ...item, rawUrl: targetUrl, resolved: true };
+        syncMeta();
         imgEl.src = targetUrl;
       });
     } else {
@@ -327,6 +379,8 @@ export function createLightbox(): ModuleLifecycle {
     const item = items[index];
     if (!item) return;
     const target = item.href;
+    // Prevent close() from calling history.back() while we navigate to the file route.
+    historyPushed = false;
     close();
     bridge.navigate(target);
   }
@@ -339,17 +393,26 @@ export function createLightbox(): ModuleLifecycle {
     previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     rootNode.dataset.open = "true";
+    delete rootNode.dataset.chromeHidden;
     rootNode.setAttribute("aria-hidden", "false");
     rootNode.inert = false;
     document.documentElement.dataset.olLightbox = "open";
     renderCurrent();
-    rootNode.focus();
+    releaseTrap?.();
+    releaseTrap = activateFocusTrap(rootNode);
+    try {
+      window.history.pushState({ olPwaLb: true }, "");
+      historyPushed = true;
+    } catch {
+      historyPushed = false;
+    }
   }
 
   function close(): void {
     if (!open || !rootNode) return;
     open = false;
     loadSeq += 1;
+    window.clearTimeout(tapTimer);
     clearPreloads();
     if (imgEl) {
       imgEl.onload = null;
@@ -357,12 +420,27 @@ export function createLightbox(): ModuleLifecycle {
       imgEl.src = "";
     }
     resetTransform(false);
+    releaseTrap?.();
+    releaseTrap = null;
     rootNode.dataset.open = "false";
+    delete rootNode.dataset.chromeHidden;
     rootNode.setAttribute("aria-hidden", "true");
     rootNode.inert = true;
     delete document.documentElement.dataset.olLightbox;
     previousFocus?.focus?.();
     previousFocus = null;
+    if (historyPushed && !closingFromPopstate) {
+      historyPushed = false;
+      try {
+        if ((window.history.state as { olPwaLb?: boolean } | null)?.olPwaLb) {
+          window.history.back();
+        }
+      } catch {
+        /* ignore */
+      }
+    } else {
+      historyPushed = false;
+    }
   }
 
   function collectDomImages(): GalleryItem[] {
@@ -379,7 +457,7 @@ export function createLightbox(): ModuleLifecycle {
       } catch {
         /* keep hrefAttr */
       }
-      const logicalPath = decodePath(stripBasePath(stripQueryHash(pathname)));
+      const logicalPath = decodeApiPath(stripBasePath(stripQueryHash(pathname)));
       const nameNode = a.querySelector<HTMLElement>(".name");
       const rawName = (nameNode?.textContent || logicalPath.split("/").pop() || "").trim();
       const name = decodeSegment(rawName);
@@ -395,14 +473,17 @@ export function createLightbox(): ModuleLifecycle {
   }
 
   async function fetchDirItems(rawDirPath: string): Promise<OpenListObj[] | null> {
-    const dirPath = decodePath(rawDirPath);
-    const res = await bridge.list(dirPath);
-    if (res && Array.isArray(res.content)) return res.content;
+    const dirPath = decodeApiPath(rawDirPath);
+    const pwd = getFolderPassword();
+    if (!pwd) {
+      const res = await bridge.list(dirPath);
+      if (res && Array.isArray(res.content)) return res.content;
+    }
     try {
       const resp = await window.fetch(`${getApiBase()}/api/fs/list`, {
         method: "POST",
         headers: getAuthHeaders(),
-        body: JSON.stringify({ path: dirPath, password: "", page: 1, per_page: 0, refresh: false }),
+        body: JSON.stringify({ path: dirPath, password: pwd, page: 1, per_page: 0, refresh: false }),
       });
       if (!resp.ok) return null;
       const json = (await resp.json()) as { data?: { content?: OpenListObj[] } };
@@ -412,35 +493,47 @@ export function createLightbox(): ModuleLifecycle {
     }
   }
 
-  async function enrichWithSigns(dirPath: string, snapshotSeq: number): Promise<void> {
+  async function enrichNeighborsWithSigns(dirPath: string): Promise<void> {
+    if (items.length <= 1) return;
+    // Only fetch directory signs if at least one neighbor still lacks a resolved URL.
+    const needsEnrich = items.some((it, idx) => idx !== index && !it.resolved);
+    if (!needsEnrich) return;
     const content = await fetchDirItems(dirPath);
     if (!content || !open) return;
     const byName = new Map<string, OpenListObj>();
     for (const obj of content) {
       if (!obj.is_dir) byName.set(obj.name, obj);
     }
-    let activeUpdated = false;
+    let updatedNeighbors = false;
     for (let i = 0; i < items.length; i++) {
       const match = byName.get(items[i].name);
+      if (match && match.size && !items[i].size) {
+        items[i] = { ...items[i], size: match.size };
+        if (i === index) syncMeta();
+      }
+      if (i === index || items[i].resolved) continue;
       if (match && match.sign) {
-        const signedUrl = buildDirectUrl(items[i].href, match.sign);
-        if (signedUrl !== items[i].rawUrl) {
-          items[i] = { ...items[i], rawUrl: signedUrl, resolved: true, size: match.size };
-          if (i === index) activeUpdated = true;
-        }
+        items[i] = { ...items[i], rawUrl: buildDirectUrl(items[i].href, match.sign), resolved: true, size: match.size };
+        updatedNeighbors = true;
       }
     }
-    if (activeUpdated && open && loadSeq === snapshotSeq) {
-      renderCurrent();
+    if (updatedNeighbors && open) {
+      preloadAdjacent(index);
     }
   }
 
   function onDocumentClick(event: MouseEvent): void {
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    // Never hijack share routes (/@s/<sid> uses /sd/<sid>/ and share tokens) or manage/media/login.
     const route = getCurrentRoute();
-    if (route !== "home" && route !== "file" && route !== "share") return;
+    if (route !== "home" && route !== "file") return;
     if (!(event.target instanceof Element)) return;
+
+    const box = query(SELECTORS.objBox);
+    if (!box) return;
+    // Respect OpenList native multi-select checkboxes and double-click open mode.
+    if (isMultiSelectActive(box) || isDoubleClickOpenMode()) return;
 
     const anchor = event.target.closest<HTMLAnchorElement>(
       `${SELECTORS.objBox} ${SELECTORS.listItem}, ${SELECTORS.objBox} ${SELECTORS.gridItem}`,
@@ -456,9 +549,9 @@ export function createLightbox(): ModuleLifecycle {
 
     let clickedPath = hrefAttr;
     try {
-      clickedPath = decodePath(stripBasePath(stripQueryHash(new URL(hrefAttr, window.location.origin).pathname)));
+      clickedPath = decodeApiPath(stripBasePath(stripQueryHash(new URL(hrefAttr, window.location.origin).pathname)));
     } catch {
-      clickedPath = decodePath(stripBasePath(stripQueryHash(hrefAttr)));
+      clickedPath = decodeApiPath(stripBasePath(stripQueryHash(hrefAttr)));
     }
     const startIdx = gallery.findIndex((it) => it.href === clickedPath);
     if (startIdx < 0) return;
@@ -466,7 +559,8 @@ export function createLightbox(): ModuleLifecycle {
     event.preventDefault();
     event.stopPropagation();
     openGallery(gallery, startIdx);
-    void enrichWithSigns(bridge.currentPath(), loadSeq);
+    // Lazily enrich neighbor signs only after active image load settles (avoids dual concurrent API spikes).
+    void enrichNeighborsWithSigns(bridge.currentPath());
   }
 
   function onKeyDown(event: KeyboardEvent): void {
@@ -516,7 +610,8 @@ export function createLightbox(): ModuleLifecycle {
       Math.hypot(t0.clientX - lastTapX, t0.clientY - lastTapY) < DOUBLE_TAP_DIST
     ) {
       lastTapAt = 0;
-      setZoom(scale > 1.05 ? 1 : 2.2, true);
+      window.clearTimeout(tapTimer);
+      setZoom(scale > 1.05 ? 1 : 2.2, true, t0.clientX, t0.clientY);
       touchMode = "none";
       return;
     }
@@ -617,7 +712,7 @@ export function createLightbox(): ModuleLifecycle {
     if (!open) return;
     event.preventDefault();
     const factor = event.deltaY < 0 ? 1.18 : 0.85;
-    setZoom(scale * factor, false);
+    setZoom(scale * factor, false, event.clientX, event.clientY);
   }
 
   function onMouseDown(event: MouseEvent): void {
@@ -674,37 +769,35 @@ export function createLightbox(): ModuleLifecycle {
 
     const actions = el("div", { class: "ol-pwa-lb-actions" });
 
-    zoomBtn = el("button", {
-      class: "ol-pwa-lb-btn",
-      type: "button",
-      "aria-label": t("lb.zoom"),
-      "aria-pressed": "false",
-      title: t("lb.zoom"),
-    });
-    zoomBtn.appendChild(icon("zoomIn"));
-    zoomBtn.addEventListener("click", () => setZoom(scale > 1.05 ? 1 : 2.2, true));
+    const makeBtn = (
+      iconName: Parameters<typeof icon>[0],
+      label: string,
+      onClick: () => void,
+      extra?: Record<string, string>,
+    ): HTMLButtonElement => {
+      const btn = el("button", { class: "ol-pwa-lb-btn", type: "button", "aria-label": label, title: label, ...extra });
+      btn.appendChild(icon(iconName));
+      btn.addEventListener("click", onClick);
+      return btn;
+    };
 
-    const nativeBtn = el("button", {
-      class: "ol-pwa-lb-btn",
-      type: "button",
-      "aria-label": t("lb.openNative"),
-      title: t("lb.openNative"),
-    });
-    nativeBtn.appendChild(icon("externalLink"));
-    nativeBtn.addEventListener("click", openNativePage);
+    zoomBtn = makeBtn("zoomIn", t("lb.zoom"), () => setZoom(scale > 1.05 ? 1 : 2.2, true), { "aria-pressed": "false" });
 
-    const closeBtn = el("button", {
+    downloadLink = el("a", {
       class: "ol-pwa-lb-btn",
-      type: "button",
-      "aria-label": t("lb.close"),
-      title: t("lb.close"),
+      href: "#",
+      download: "",
+      "aria-label": t("lb.download"),
+      title: t("lb.download"),
     });
-    closeBtn.appendChild(icon("close"));
-    closeBtn.addEventListener("click", close);
+    downloadLink.appendChild(icon("download"));
 
-    actions.appendChild(zoomBtn);
-    actions.appendChild(nativeBtn);
-    actions.appendChild(closeBtn);
+    actions.append(
+      zoomBtn,
+      downloadLink,
+      makeBtn("externalLink", t("lb.openNative"), openNativePage),
+      makeBtn("close", t("lb.close"), close),
+    );
     topBar.appendChild(meta);
     topBar.appendChild(actions);
 
@@ -717,9 +810,19 @@ export function createLightbox(): ModuleLifecycle {
       draggable: "false",
       alt: "",
     });
-    imgEl.addEventListener("dblclick", () => {
+    imgEl.addEventListener("click", () => {
+      if (mouseMoved || !rootNode) return;
+      window.clearTimeout(tapTimer);
+      tapTimer = window.setTimeout(() => {
+        if (!open || !rootNode) return;
+        if (rootNode.dataset.chromeHidden === "true") delete rootNode.dataset.chromeHidden;
+        else rootNode.dataset.chromeHidden = "true";
+      }, DOUBLE_TAP_MS);
+    });
+    imgEl.addEventListener("dblclick", (event) => {
+      window.clearTimeout(tapTimer);
       if (Date.now() - lastTouchAt < 650) return;
-      setZoom(scale > 1.05 ? 1 : 2.2, true);
+      setZoom(scale > 1.05 ? 1 : 2.2, true, event.clientX, event.clientY);
     });
 
     errorBox = el("div", { class: "ol-pwa-lb-error" });
@@ -779,24 +882,38 @@ export function createLightbox(): ModuleLifecycle {
     rootNode = buildDom();
     pwaRoot.appendChild(rootNode);
 
+    const onPopState = (): void => {
+      if (!open) return;
+      closingFromPopstate = true;
+      close();
+      closingFromPopstate = false;
+    };
+
+    const winBindings: Array<[string, EventListener]> = [
+      ["mousemove", onMouseMove as EventListener],
+      ["mouseup", onMouseUp as EventListener],
+      ["popstate", onPopState as EventListener],
+    ];
     document.addEventListener("click", onDocumentClick, true);
     document.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
+    for (const [ev, fn] of winBindings) window.addEventListener(ev, fn);
     disposer.add(() => {
       document.removeEventListener("click", onDocumentClick, true);
       document.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
+      for (const [ev, fn] of winBindings) window.removeEventListener(ev, fn);
     });
     disposer.add(
       bridge.onPathnameChange(() => {
-        if (open) close();
+        if (open) {
+          historyPushed = false;
+          close();
+        }
       }),
     );
   }
 
   function unmount(): void {
+    historyPushed = false;
     close();
     disposer.dispose();
     rootNode?.remove();
@@ -810,6 +927,7 @@ export function createLightbox(): ModuleLifecycle {
     prevBtn = null;
     nextBtn = null;
     zoomBtn = null;
+    downloadLink = null;
   }
 
   return { id: "lightbox", mount, unmount };

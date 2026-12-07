@@ -17,8 +17,7 @@
   margin-bottom: 2px;
 }
 
-.obj-box .list-item .name-box > svg,
-.list .list-item .name-box > svg {
+:is(.obj-box, .list) .list-item .name-box > svg {
   width: 28px;
   height: 28px;
   padding: 4px;
@@ -30,8 +29,7 @@
 
 /* Specificity note: Hope UI emits single-class atomic rules that load after us.
    We anchor on the upstream container to win without !important everywhere. */
-.obj-box .list-item,
-.list .list-item {
+:is(.obj-box, .list) .list-item {
   min-height: 44px;
   padding-block: var(--ol-row-py);
   border-radius: var(--ol-radius-sm);
@@ -44,26 +42,20 @@
   transform: none !important;
 }
 
-.obj-box .list-item:hover,
-.list .list-item:hover {
+:is(.obj-box, .list) .list-item:hover {
   background: var(--ol-surface-hover);
 }
 
-.obj-box .list-item.selected,
-.list .list-item.selected {
+:is(.obj-box, .list) .list-item.selected {
   background: var(--ol-accent-soft);
 }
 
-.obj-box .list-item .name,
-.list .list-item .name {
+:is(.obj-box, .list) .list-item .name {
   font-weight: 500;
   letter-spacing: -0.005em;
 }
 
-.obj-box .list-item .size,
-.obj-box .list-item .modified,
-.list .list-item .size,
-.list .list-item .modified {
+:is(.obj-box, .list) .list-item :is(.size, .modified) {
   color: var(--ol-text-muted);
   font-size: var(--ol-font-size-sm);
   font-variant-numeric: tabular-nums;
@@ -102,6 +94,8 @@
 .left-toolbar-box .toolbar-toggle {
   width: 46px;
   height: 46px;
+  padding: 11px;
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -112,6 +106,12 @@
   color: var(--ol-text-secondary);
   transition: transform var(--ol-duration-fast) var(--ol-ease-spring),
     box-shadow var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+/* Strip CgMoreO's heavy outer SVG ring so only the three clean dots appear inside
+   our platform-styled orb / Material 3 Squircle FAB (zero DOM mutation). */
+.left-toolbar-box .toolbar-toggle path[fill-rule="evenodd"] {
+  display: none;
 }
 
 .left-toolbar-box .toolbar-toggle:active {
@@ -179,7 +179,7 @@ button {
     height: auto !important;
   }
 
-  .hope-modal__content {
+  html:not([data-ol-route="manage"]) .hope-modal__content {
     position: fixed !important;
     inset: auto 0 0 0 !important;
     margin: 0 !important;
@@ -193,7 +193,7 @@ button {
     animation: ol-pwa-sheet-in var(--ol-duration-slow) var(--ol-ease-spring) both;
   }
 
-  .hope-modal__content::before {
+  html:not([data-ol-route="manage"]) .hope-modal__content::before {
     content: "";
     display: block;
     width: 36px;
@@ -204,7 +204,7 @@ button {
     flex: 0 0 auto;
   }
 
-  .hope-drawer__content {
+  html:not([data-ol-route="manage"]) .hope-drawer__content {
     max-height: 86vh;
     max-height: 86dvh;
     border-radius: var(--ol-radius-sheet) var(--ol-radius-sheet) 0 0;
@@ -252,8 +252,9 @@ button {
   border: 1px solid var(--ol-border);
 }
 
-/* Large-directory performance guard: pause ambient backdrop animation & ease
-   compositor pressure when a folder renders 120+ items without pagination. */
+/* Large-directory performance guard: pause ambient backdrop animation (on html::before)
+   & ease compositor pressure when a folder renders 120+ items without pagination. */
+html[data-ol-large-list="true"]::before,
 html[data-ol-large-list="true"] body::before {
   animation: none !important;
 }
@@ -297,7 +298,7 @@ html[data-ol-route="login"] .hope-center > .hope-stack {
   -webkit-backdrop-filter: var(--ol-blur-strong);
   border: 1px solid var(--ol-border) !important;
   box-shadow: var(--ol-shadow-float) !important;
-  border-radius: var(--ol-radius-lg) !important;
+  border-radius: var(--ol-radius-xl) !important;
   color: var(--ol-text) !important;
 }
 
@@ -311,16 +312,6 @@ html[data-ol-route="login"][data-ol-theme="dark"] .hope-center > div:not(.hope-s
 html[data-ol-route="login"] .hope-stack > .hope-box,
 html[data-ol-route="login"] .hope-vstack {
   border-radius: var(--ol-radius-xl);
-}
-
-/* The login card is a direct VStack child of a centred Center. */
-html[data-ol-route="login"] .hope-center > .hope-stack {
-  border-radius: var(--ol-radius-xl);
-  background: color-mix(in srgb, var(--ol-surface) 88%, transparent);
-  backdrop-filter: var(--ol-blur);
-  -webkit-backdrop-filter: var(--ol-blur);
-  box-shadow: var(--ol-shadow-card);
-  border: 1px solid var(--ol-border);
 }
 
 /* ------------------------------ /@media ----------------------------------- */

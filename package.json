@@ -1,6 +1,6 @@
 {
   "name": "openlist-glass",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": false,
   "type": "module",
   "description": "Native-feel adaptive PWA theme for OpenList (Apple HIG / Material 3 / Fluent), zero runtime dependencies.",
@@ -26,7 +26,7 @@
     "public/optional-pwa",
     "deploy",
     "README.md",
-    "README.zh-CN.md",
+    "README_en.md",
     "LICENSE"
   ],
   "dependencies": {},
@@ -38,7 +38,10 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "test:unit": "node --import ./tests/unit/ts-loader.mjs --test tests/unit/*.test.ts",
     "build": "vite build",
+    "sync:docs": "node scripts/sync-docs.mjs",
+    "capture:screenshots": "node scripts/capture-screenshots.mjs",
     "fetch:upstream": "node scripts/fetch-upstream.mjs",
     "dev:mock": "node dev/mock-server.mjs",
     "build:dist-overlay": "npm run build && node scripts/build-dist-overlay.mjs",

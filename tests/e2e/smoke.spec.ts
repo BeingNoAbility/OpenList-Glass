@@ -61,7 +61,7 @@ test.describe("theme smoke", () => {
       .poll(async () => page.getAttribute("html", "data-ol-manifest-ok"), { timeout: 10_000 })
       .not.toBeNull();
     const swState = await page.getAttribute("html", "data-ol-sw");
-    expect([null, "unavailable", "registered"]).toContain(swState);
+    expect([null, "disabled", "unavailable", "registered"]).toContain(swState);
   });
 
   test("viewport meta carries viewport-fit=cover", async ({ page }) => {
@@ -372,14 +372,29 @@ test.describe("theme teardown", () => {
     await page.goto("/");
     await waitForTheme(page);
 
-    const leftovers = await page.evaluate(() => {
+    const before = await page.evaluate(() => ({
+      children: document.getElementById("ol-pwa-root")?.children.length ?? -1,
+      ready: document.documentElement.dataset.olReady,
+      active: document.documentElement.classList.contains("ol-pwa-active"),
+    }));
+    expect(before.children).toBeGreaterThan(0);
+    expect(before.ready).toBe("true");
+    expect(before.active).toBe(true);
+
+    const after = await page.evaluate(() => {
+      (window as unknown as { OpenListPWA?: { destroy: () => void } }).OpenListPWA?.destroy();
       const root = document.getElementById("ol-pwa-root");
+      const ds = document.documentElement.dataset;
       return {
-        children: root ? root.children.length : -1,
-        ready: document.documentElement.dataset.olReady,
+        children: root ? root.children.length : 0,
+        active: document.documentElement.classList.contains("ol-pwa-active"),
+        loaded: Boolean(window.__OPENLIST_PWA_LOADED__),
+        remainingOlKeys: Object.keys(ds).filter((k) => k.startsWith("ol")),
       };
     });
-    expect(leftovers.children).toBeGreaterThan(0);
-    expect(leftovers.ready).toBe("true");
+    expect(after.children).toBe(0);
+    expect(after.active).toBe(false);
+    expect(after.loaded).toBe(false);
+    expect(after.remainingOlKeys).toEqual([]);
   });
 });

@@ -51,7 +51,7 @@ export interface OpenListPwaConfig {
   desktopSidebarDefaultOpen?: boolean;
   /** 是否允许访客端打开外观切换抽屉，默认 true */
   allowUserCustomization?: boolean;
-  /** 可选：自定义同源 Service Worker 地址（默认 "/sw.js"，仅在 HEAD 探测为 JS 时注册） */
+  /** 可选：自定义同源 Service Worker 地址（默认 "" 关闭；设为 "/sw.js" 按需开启，"unregister" 可卸载已注册 SW） */
   swUrl?: string;
   /** 细粒度模块开关，设为 false 可彻底禁用某模块 */
   modules?: Partial<Record<ModuleName, boolean>>;
@@ -93,7 +93,7 @@ export const DEFAULT_CONFIG: ResolvedConfig = {
   enablePullToRefresh: true,
   desktopSidebarDefaultOpen: true,
   allowUserCustomization: true,
-  swUrl: "/sw.js",
+  swUrl: "",
   modules: {
     bottomNav: true,
     appearanceDrawer: true,

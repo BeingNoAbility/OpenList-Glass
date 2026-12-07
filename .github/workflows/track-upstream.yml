@@ -1,8 +1,10 @@
 name: Track upstream OpenList-Frontend
 
 # Polls the upstream project for a new stable release, rebuilds the overlay,
-# runs the full contract + Playwright gate, and only then pushes a tag.
-# On failure the release is blocked and an issue is filed (deduplicated).
+# runs the full contract + Playwright gate, pushes a tag, and invokes release.yml
+# via workflow_call (because tags pushed with GITHUB_TOKEN do not trigger on:push).
+# On any failure (including upstream layout/API errors), the release is blocked
+# and a deduplicated circuit-breaker issue is filed.
 
 on:
   schedule:
@@ -31,6 +33,7 @@ jobs:
     outputs:
       changed: ${{ steps.detect.outputs.changed }}
       tag: ${{ steps.detect.outputs.tag }}
+      release_tag: ${{ steps.push_tag.outputs.release_tag }}
 
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +42,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
@@ -73,12 +76,14 @@ jobs:
         run: |
           set -euo pipefail
           npm run typecheck
+          npm run test:unit
           npm run build:dist-overlay
           npm run check:contract
           npx playwright install --with-deps chromium
           npm run test:e2e
 
       - name: Push release tag
+        id: push_tag
         if: steps.detect.outputs.changed == 'true' && success()
         env:
           TAG: ${{ steps.detect.outputs.tag }}
@@ -95,6 +100,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "${RELEASE_TAG}" -m "OpenList-Glass for OpenList-Frontend ${TAG}"
           git push origin "${RELEASE_TAG}"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
           echo "Pushed ${RELEASE_TAG}"
 
       - name: Upload failure artifacts
@@ -109,14 +115,15 @@ jobs:
           retention-days: 14
 
       - name: Open (or update) a blocking issue
-        if: failure() && steps.detect.outputs.changed == 'true'
+        if: failure()
         uses: actions/github-script@v7
         env:
           TAG: ${{ steps.detect.outputs.tag }}
+          FORCED_VERSION: ${{ inputs.upstream_version }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         with:
           script: |
-            const tag = process.env.TAG || 'unknown';
+            const tag = process.env.TAG || process.env.FORCED_VERSION || 'latest';
             const runUrl = process.env.RUN_URL;
             const title = `Upstream gate failed for OpenList-Frontend ${tag}`;
             const body = [
@@ -126,13 +133,14 @@ jobs:
               `- Artifacts: \`upstream-gate-report\` (Playwright report, test results, generated \`index.html\`)`,
               '',
               '### Likely causes',
+              '- Upstream archive naming/layout or GitHub API fetch failed.',
               '- One of the 9 Go `index.html` placeholders was renamed/removed upstream.',
               '- A DOM selector in `src/core/selectors.ts` no longer exists.',
-              '- The gzip budget was exceeded.',
+              '- The gzip budget or Playwright E2E gate failed.',
               '',
               '### Next steps',
-              '1. Download the artifacts and read the failing assertion.',
-              '2. Update `src/core/selectors.ts` and/or `scripts/build-dist-overlay.mjs`.',
+              '1. Download the artifacts and inspect the failing step/assertion.',
+              '2. Update `src/core/selectors.ts`, `scripts/fetch-upstream.mjs`, or `scripts/build-dist-overlay.mjs`.',
               '3. Re-run this workflow from the Actions tab.',
             ].join('\n');
 
@@ -190,3 +198,17 @@ jobs:
                 state: 'closed',
               });
             }
+
+  publish:
+    name: Publish release artifacts & Pages
+    needs: track
+    if: needs.track.outputs.changed == 'true' && needs.track.outputs.release_tag != ''
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/release.yml
+    with:
+      release_tag: ${{ needs.track.outputs.release_tag }}
+      publish_npm: false
+    secrets: inherit

@@ -7,35 +7,16 @@
 
 export const SELECTORS = {
   appRoot: "#root",
-  header: ".header",
-  headerLeft: ".header-left",
   headerRight: ".header-right",
-  body: ".body",
-  nav: ".nav",
-  navItem: ".nav-item",
-  navLink: ".nav-link",
-  breadcrumb: ".hope-breadcrumb__list",
   objBox: ".obj-box",
   list: ".list",
   listItem: ".list-item",
-  listItemSelected: ".list-item.selected",
   viselectContainer: ".viselect-container",
   gridItem: ".grid-item",
-  gridItemSelected: ".grid-item.selected",
-  leftToolbarBox: ".left-toolbar-box",
-  leftToolbar: ".left-toolbar",
-  leftToolbarIn: ".left-toolbar-in",
-  toolbarToggle: ".toolbar-toggle",
-  centerToolbar: ".center-toolbar",
-  footer: ".footer",
   hopeModalContent: ".hope-modal__content",
-  hopeModalOverlay: ".hope-modal__overlay",
   hopeDrawerContent: ".hope-drawer__content",
-  hopeMenuContent: ".hope-menu__content",
-  searchInput: ".hope-input",
+  hopeCheckbox: ".hope-checkbox",
   refreshTip: '[tips="refresh"]',
-  layoutSwitchButton: '[aria-label="switch layout"]',
-  searchButton: '[aria-label="search"]',
   mediaSidebar: ".media-sidebar",
   mediaSidebarFallback: "[class*='media-sidebar']",
   /**
@@ -44,16 +25,12 @@ export const SELECTORS = {
    * the media library is enabled, so the theme's own sidebar must yield to it.
    */
   nativeSidebar: "#root aside",
-  musicPlayerBar: ".music-player-bar",
   videoPlayer: ".art-video-player",
   lightGallery: ".lg-outer",
   viewerContainer: ".viewer-container",
   videoElement: "video",
   iframeElement: "iframe",
   monacoEditor: ".monaco-editor",
-  loginCard: ".login-card",
-  readme: ".readme",
-  markdownBody: ".markdown-body",
 
   /* ---- document <head> hooks (PWA module) -------------------------------- */
   metaViewport: 'meta[name="viewport"]',
@@ -63,14 +40,11 @@ export const SELECTORS = {
   linkShortcutIcon: 'link[rel="shortcut icon"]',
 
   /* ---- native control fallbacks (bridge DOM degradation) ----------------- */
-  /** Any clickable role/control inside `.header-right` (search entry point). */
   clickableControl: "[role='button'], .hope-kbd",
 
   /* ---- theme-owned nodes (used by modules to query their own UI) --------- */
   pwaTabbar: ".ol-pwa-tabbar",
-  pwaDrawer: ".ol-pwa-drawer",
   pwaDialogOpen: ".ol-pwa-dialog[data-open='true']",
-  pwaSidebar: ".ol-pwa-sidebar",
   pwaLightbox: ".ol-pwa-lightbox",
 } as const;
 

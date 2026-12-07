@@ -2,124 +2,106 @@ import { getSiteConfig } from "./config";
 
 export type ResolvedLang = "zh" | "en";
 
+// Compact [zh, en] tuples keep the bundle lean while remaining strongly typed.
 const DICT = {
-  // Bottom nav
-  "nav.aria": { zh: "主题导航", en: "Theme navigation" },
-  "nav.back": { zh: "返回", en: "Back" },
-  "nav.files": { zh: "文件", en: "Files" },
-  "nav.search": { zh: "搜索", en: "Search" },
-  "nav.media": { zh: "媒体库", en: "Media" },
-  "nav.tools": { zh: "工具", en: "Tools" },
-  "nav.favorites": { zh: "收藏", en: "Favorites" },
-  "fav.title": { zh: "收藏与最近", en: "Favorites & Recent" },
-  "fav.tabFavorites": { zh: "我的收藏", en: "Favorites" },
-  "fav.tabRecent": { zh: "最近访问", en: "Recent" },
-  "fav.addCurrent": { zh: "收藏当前位置", en: "Star current folder" },
-  "fav.addedCurrent": { zh: "已收藏当前位置 ✓（点击取消）", en: "Starred ✓ (tap to remove)" },
-  "fav.emptyFavorites": { zh: "还没有收藏目录，点击上方按钮收藏常用路径。", en: "No favorites yet. Tap above to star this folder." },
-  "fav.emptyRecent": { zh: "暂无最近访问记录。", en: "No recent folders yet." },
-  "fav.remove": { zh: "取消收藏", en: "Remove favorite" },
-  "sidebar.favorites": { zh: "收藏", en: "Favorites" },
-  "nav.appearance": { zh: "外观", en: "Style" },
+  "nav.aria": ["主题导航", "Theme navigation"],
+  "nav.back": ["返回", "Back"],
+  "nav.files": ["文件", "Files"],
+  "nav.search": ["搜索", "Search"],
+  "nav.media": ["媒体库", "Media"],
+  "nav.favorites": ["收藏", "Favorites"],
+  "nav.appearance": ["外观", "Style"],
 
-  // Appearance drawer
-  "drawer.aria": { zh: "外观设置", en: "Appearance settings" },
-  "drawer.title": { zh: "外观与体验", en: "Appearance" },
-  "drawer.close": { zh: "关闭", en: "Close" },
-  "drawer.platform": { zh: "平台风格", en: "Platform style" },
-  "drawer.platformHint": {
-    zh: "自动模式会按当前操作系统选择 Apple HIG / Material 3 / Fluent。",
-    en: "Auto matches your OS with Apple HIG, Material 3, or Fluent.",
-  },
-  "drawer.auto": { zh: "自动", en: "Auto" },
-  "drawer.colorMode": { zh: "色彩模式", en: "Color mode" },
-  "drawer.system": { zh: "跟随系统", en: "System" },
-  "drawer.light": { zh: "浅色", en: "Light" },
-  "drawer.dark": { zh: "深色", en: "Dark" },
-  "drawer.currentThemePrefix": { zh: "当前实际渲染：", en: "Active theme: " },
-  "drawer.backdrop": { zh: "背景氛围", en: "Ambient backdrop" },
-  "drawer.backdropHint": {
-    zh: "零配置内置环境光背景，搭配三套 OS 皮肤呈现毛玻璃/Mica 层次。",
-    en: "Built-in ambient backdrops that pair with glass & Mica surfaces.",
-  },
-  "drawer.backdropAurora": { zh: "极光", en: "Aurora" },
-  "drawer.backdropMesh": { zh: "柔雾", en: "Mesh" },
-  "drawer.backdropPaper": { zh: "暖纸", en: "Paper" },
-  "drawer.backdropClean": { zh: "纯色", en: "Clean" },
-  "drawer.density": { zh: "列表密度", en: "List density" },
-  "drawer.comfortable": { zh: "舒适", en: "Comfortable" },
-  "drawer.compact": { zh: "紧凑", en: "Compact" },
-  "drawer.gestures": { zh: "手势增强", en: "Touch gestures" },
-  "drawer.gesturesHint": {
-    zh: "下拉刷新与 PWA 独立模式侧滑返回；浏览器模式下自动避让系统/Edge 手势。",
-    en: "Pull to refresh & standalone PWA swipe back; yields to browser & Edge gestures.",
-  },
-  "drawer.customDisabled": {
-    zh: "站长已关闭访客外观自定义，仅保留应用安装入口。",
-    en: "Appearance customization is disabled by the site administrator.",
-  },
-  "drawer.reset": { zh: "恢复默认外观", en: "Reset to defaults" },
+  "fav.title": ["收藏与最近", "Favorites & Recent"],
+  "fav.tabFavorites": ["我的收藏", "Favorites"],
+  "fav.tabRecent": ["最近访问", "Recent"],
+  "fav.addCurrent": ["收藏当前位置", "Star current folder"],
+  "fav.addedCurrent": ["已收藏当前位置 ✓（点击取消）", "Starred ✓ (tap to remove)"],
+  "fav.emptyFavorites": ["还没有收藏目录，点击上方按钮即可收藏。", "No favorites yet. Tap above to star this folder."],
+  "fav.emptyRecent": ["暂无最近访问记录。", "No recent folders yet."],
+  "fav.remove": ["取消收藏", "Remove favorite"],
+  "fav.home": ["根目录", "Home"],
+  "fav.toastAdded": ["已添加到收藏", "Added to favorites"],
+  "fav.toastRemoved": ["已取消收藏", "Removed from favorites"],
 
-  // PWA install card
-  "pwa.standaloneTitle": { zh: "已作为独立应用运行 ✓", en: "Running as installed app ✓" },
-  "pwa.standaloneDesc": {
-    zh: "当前窗口由 PWA 独立模式打开，状态栏与安全区已自动适配。",
-    en: "Opened in standalone PWA mode with status bar and safe areas adapted.",
-  },
-  "pwa.installTitle": { zh: "安装为应用", en: "Install as app" },
-  "pwa.installDesc": {
-    zh: "安装后可获得独立窗口、桌面图标与更接近原生的体验。",
-    en: "Get a standalone window, home-screen icon, and native-like navigation.",
-  },
-  "pwa.installBtn": { zh: "安装到桌面 / 主屏幕", en: "Install to device" },
-  "pwa.iosTitle": { zh: "添加到主屏幕", en: "Add to Home Screen" },
-  "pwa.iosStep1": { zh: "点击 Safari 底部的「分享」按钮", en: 'Tap the "Share" button in Safari' },
-  "pwa.iosStep2": { zh: "选择「添加到主屏幕」", en: 'Choose "Add to Home Screen"' },
-  "pwa.iosStep3": { zh: "确认后即可全屏打开", en: "Confirm to launch full-screen" },
-  "pwa.unavailable": { zh: "当前浏览器暂未提供安装入口。", en: "Install prompt is not available in this browser." },
-  "pwa.httpsHint": {
-    zh: "提示：使用 HTTPS 访问并在 Chrome / Edge / Safari 中打开可获得安装入口。",
-    en: "Tip: Open over HTTPS in Chrome, Edge, or Safari to enable app installation.",
-  },
-  "pwa.updateReady": { zh: "发现新版本，刷新后生效", en: "New version available — refresh to update" },
-  "pwa.installedToast": { zh: "已安装为独立应用", en: "Installed as standalone app" },
+  "drawer.aria": ["外观设置", "Appearance settings"],
+  "drawer.title": ["外观与体验", "Appearance"],
+  "drawer.close": ["关闭", "Close"],
+  "drawer.platform": ["界面风格", "Interface style"],
+  "drawer.platformHint": ["自动模式按设备切换苹果、安卓或 Windows 视觉风格。", "Auto matches your device with Apple, Material, or Fluent styling."],
+  "drawer.auto": ["自动", "Auto"],
+  "drawer.colorMode": ["色彩模式", "Color mode"],
+  "drawer.system": ["跟随系统", "System"],
+  "drawer.light": ["浅色", "Light"],
+  "drawer.dark": ["深色", "Dark"],
+  "drawer.currentThemePrefix": ["当前外观：", "Active: "],
+  "drawer.backdrop": ["背景氛围", "Ambient backdrop"],
+  "drawer.backdropHint": ["柔和的背景光影，搭配半透明卡片更具层次感。", "Subtle ambient backdrops paired with translucent surfaces."],
+  "drawer.backdropAurora": ["极光", "Aurora"],
+  "drawer.backdropMesh": ["柔雾", "Mesh"],
+  "drawer.backdropPaper": ["暖纸", "Paper"],
+  "drawer.backdropClean": ["纯色", "Clean"],
+  "drawer.density": ["列表密度", "List density"],
+  "drawer.comfortable": ["舒适", "Comfortable"],
+  "drawer.compact": ["紧凑", "Compact"],
+  "drawer.gestures": ["手势操作", "Touch gestures"],
+  "drawer.gesturesHint": ["顶部下拉刷新；安装为应用后支持左边缘右滑返回。", "Pull down to refresh; edge swipe back in app mode."],
+  "drawer.customDisabled": ["站点已锁定默认外观，仅保留应用安装入口。", "Appearance customization is locked by the site admin."],
+  "drawer.reset": ["恢复默认外观", "Reset to defaults"],
 
-  // Desktop sidebar
-  "sidebar.aria": { zh: "目录侧栏", en: "Directory sidebar" },
-  "sidebar.quick": { zh: "快捷入口", en: "Quick access" },
-  "sidebar.root": { zh: "根目录", en: "Home" },
-  "sidebar.media": { zh: "媒体库", en: "Media" },
-  "sidebar.recent": { zh: "最近访问", en: "Recent" },
-  "sidebar.dirs": { zh: "目录", en: "Folders" },
-  "sidebar.empty": { zh: "暂无子目录", en: "No subfolders" },
-  "sidebar.collapse": { zh: "折叠侧栏", en: "Collapse sidebar" },
-  "sidebar.expand": { zh: "展开侧栏", en: "Expand sidebar" },
-  "sidebar.resize": { zh: "调整侧栏宽度", en: "Resize sidebar" },
-  "sidebar.refresh": { zh: "刷新", en: "Refresh" },
-  "sidebar.expandFolder": { zh: "展开", en: "Expand" },
-  "sidebar.collapseFolder": { zh: "折叠", en: "Collapse" },
+  "pwa.standaloneTitle": ["已作为应用运行 ✓", "Running as installed app ✓"],
+  "pwa.standaloneDesc": ["当前窗口已全屏独立运行，状态栏与安全区已适配。", "Running in standalone app mode with safe areas adapted."],
+  "pwa.installTitle": ["安装为应用", "Install as app"],
+  "pwa.installDesc": ["安装后可获得独立窗口、桌面图标与顺手浏览体验。", "Get a standalone window, app icon, and smooth navigation."],
+  "pwa.installBtn": ["安装到桌面 / 主屏幕", "Install to device"],
+  "pwa.iosTitle": ["添加到主屏幕", "Add to Home Screen"],
+  "pwa.iosStep1": ["点击 Safari 底部的「分享」按钮", 'Tap "Share" in Safari'],
+  "pwa.iosStep2": ["选择「添加到主屏幕」", 'Choose "Add to Home Screen"'],
+  "pwa.iosStep3": ["确认后即可全屏打开", "Confirm to launch full-screen"],
+  "pwa.iosOtherTitle": ["在 Safari 中安装", "Install via Safari"],
+  "pwa.iosOtherDesc": ["请使用 iOS Safari 打开本页，再点「分享 → 添加到主屏幕」。", 'Open this page in Safari and tap "Share → Add to Home Screen".'],
+  "pwa.httpDesc": ["当前连接未使用 HTTPS，浏览器无法安装应用。", "App installation requires an HTTPS connection."],
+  "pwa.browserHint": ["点击浏览器地址栏安装图标，或在菜单中选择「安装应用 / 添加到主屏幕」。", 'Use the address bar install icon or browser menu to install.'],
+  "pwa.httpsHint": ["建议使用 HTTPS 并在 Chrome / Edge / Safari 中打开。", "Best experience over HTTPS in Chrome, Edge, or Safari."],
+  "pwa.updateReady": ["发现新版本，刷新后生效", "New version ready — refresh to update"],
+  "pwa.installedToast": ["已安装为应用", "Installed as app"],
 
-  // Shortcuts dialog
-  "shortcuts.aria": { zh: "快捷键速查", en: "Keyboard shortcuts" },
-  "shortcuts.title": { zh: "快捷键", en: "Shortcuts" },
-  "shortcuts.search": { zh: "打开原生搜索", en: "Open search" },
-  "shortcuts.parent": { zh: "返回上级目录", en: "Go to parent folder" },
-  "shortcuts.sidebar": { zh: "切换目录侧栏", en: "Toggle sidebar" },
-  "shortcuts.appearance": { zh: "打开外观设置", en: "Open appearance settings" },
-  "shortcuts.help": { zh: "打开快捷键速查", en: "Toggle shortcuts help" },
-  "shortcuts.refresh": { zh: "刷新当前目录", en: "Refresh folder" },
-  "shortcuts.close": { zh: "关闭主题弹层", en: "Close theme overlay" },
+  "sidebar.aria": ["目录侧栏", "Directory sidebar"],
+  "sidebar.quick": ["快捷入口", "Quick access"],
+  "sidebar.root": ["根目录", "Home"],
+  "sidebar.media": ["媒体库", "Media"],
+  "sidebar.favorites": ["收藏", "Favorites"],
+  "sidebar.recent": ["最近访问", "Recent"],
+  "sidebar.dirs": ["目录", "Folders"],
+  "sidebar.empty": ["暂无子目录", "No subfolders"],
+  "sidebar.collapse": ["折叠侧栏", "Collapse sidebar"],
+  "sidebar.expand": ["展开侧栏", "Expand sidebar"],
+  "sidebar.resize": ["调整侧栏宽度", "Resize sidebar"],
+  "sidebar.refresh": ["刷新", "Refresh"],
+  "sidebar.expandFolder": ["展开", "Expand"],
+  "sidebar.collapseFolder": ["折叠", "Collapse"],
 
-  // Lightbox
-  "lb.aria": { zh: "图片预览", en: "Image preview" },
-  "lb.prev": { zh: "上一张", en: "Previous image" },
-  "lb.next": { zh: "下一张", en: "Next image" },
-  "lb.zoom": { zh: "缩放图片", en: "Toggle zoom" },
-  "lb.openNative": { zh: "打开原版页面", en: "Open native preview" },
-  "lb.close": { zh: "关闭预览", en: "Close preview" },
-  "lb.failed": { zh: "无法直接加载此图片，可在原版页面中查看。", en: "Could not load image directly. Open in native preview instead." },
-  "lb.swipeHint": { zh: "下滑关闭 · 左右切图 · 双击缩放", en: "Swipe down to close · Swipe to switch · Double-tap to zoom" },
-} as const;
+  "shortcuts.aria": ["快捷键速查", "Keyboard shortcuts"],
+  "shortcuts.title": ["快捷键", "Shortcuts"],
+  "shortcuts.search": ["打开搜索", "Open search"],
+  "shortcuts.parent": ["返回上级目录", "Go to parent folder"],
+  "shortcuts.sidebar": ["切换目录侧栏", "Toggle sidebar"],
+  "shortcuts.appearance": ["打开外观设置", "Open appearance settings"],
+  "shortcuts.help": ["打开快捷键速查", "Toggle shortcuts help"],
+  "shortcuts.refresh": ["刷新当前目录", "Refresh folder"],
+  "shortcuts.close": ["关闭弹窗或面板", "Close panel or dialog"],
+
+  "lb.aria": ["图片预览", "Image preview"],
+  "lb.prev": ["上一张", "Previous image"],
+  "lb.next": ["下一张", "Next image"],
+  "lb.zoom": ["放大图片", "Zoom in"],
+  "lb.zoomOut": ["还原大小", "Reset zoom"],
+  "lb.download": ["下载原图", "Download original"],
+  "lb.openNative": ["查看详情页", "Open file details"],
+  "lb.close": ["关闭预览", "Close preview"],
+  "lb.failed": ["无法直接加载此图片，可在详情页中查看。", "Could not load image directly. Open file details instead."],
+  "lb.swipeHint": ["下滑关闭 · 左右切图 · 双击缩放 · 点图藏栏", "Swipe down to close · Swipe to switch · Double-tap to zoom"],
+} as const satisfies Record<string, readonly [string, string]>;
 
 export type I18nKey = keyof typeof DICT;
 
@@ -128,25 +110,27 @@ export function resolveLang(): ResolvedLang {
   if (configured === "zh" || configured === "en") return configured;
 
   const candidates: string[] = [];
+  // Prioritize OpenList's explicit localStorage setting, then browser locale
+  // (before documentElement.lang, because OpenList's index.html hardcodes lang="en").
   try {
     const olLang = window.localStorage.getItem("lang");
     if (olLang) candidates.push(olLang);
   } catch {
     /* ignore */
   }
-  if (document.documentElement.lang) candidates.push(document.documentElement.lang);
   if (navigator.language) candidates.push(navigator.language);
+  if (document.documentElement.lang) candidates.push(document.documentElement.lang);
 
   for (const raw of candidates) {
     const lower = raw.toLowerCase();
     if (lower.startsWith("zh")) return "zh";
     if (lower.startsWith("en")) return "en";
   }
-  return "zh";
+  return "en";
 }
 
 export function t(key: I18nKey): string {
-  return DICT[key][resolveLang()];
+  return DICT[key][resolveLang() === "zh" ? 0 : 1];
 }
 
 export function formatTruncated(shown: number, total: number): string {

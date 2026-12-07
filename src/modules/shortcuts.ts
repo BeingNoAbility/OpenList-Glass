@@ -3,6 +3,7 @@ import { getUserPrefs, updateUserPrefs } from "../core/config";
 import { el, getPwaRoot } from "../core/dom-root";
 import { t, type I18nKey } from "../core/i18n";
 import { icon } from "../core/icons";
+import { getCurrentRoute } from "../core/route";
 import type { ModuleLifecycle } from "../types/config";
 import { SELECTORS } from "../core/selectors";
 import { getAppearanceDrawer } from "./appearance-drawer";
@@ -80,7 +81,7 @@ export function createShortcuts(): ModuleLifecycle {
       row.appendChild(el("span", { text: t(shortcut.labelKey) }));
       const keys = el("span", { class: "ol-pwa-kbd-group" });
       for (const key of shortcut.keys) {
-        const display = key === "Cmd/Ctrl" ? (mac ? "⌘" : "Ctrl") : key;
+        const display = key === "Cmd/Ctrl" ? (mac ? "⌘" : "Ctrl") : key === "Alt" ? (mac ? "⌥" : "Alt") : key;
         keys.appendChild(el("kbd", { class: "ol-pwa-kbd", text: display }));
       }
       row.appendChild(keys);
@@ -113,6 +114,10 @@ export function createShortcuts(): ModuleLifecycle {
     }
 
     if (isTypingTarget(event.target)) return;
+
+    // Never hijack admin/login routes (dist_dir overlay loads on /@manage too).
+    const route = getCurrentRoute();
+    if (route === "manage" || route === "login") return;
 
     const mod = event.metaKey || event.ctrlKey;
 
@@ -149,16 +154,7 @@ export function createShortcuts(): ModuleLifecycle {
       return;
     }
 
-    if (key === "Backspace") {
-      // Only when nothing focusable would be affected and the folder is nested.
-      if (bridge.parentPath()) {
-        event.preventDefault();
-        bridge.navigateParent();
-      }
-      return;
-    }
-
-    if (key === "r" || key === "R") {
+    if ((key === "r" || key === "R") && route === "home") {
       if (event.shiftKey || event.altKey) return;
       event.preventDefault();
       bridge.triggerRefresh();

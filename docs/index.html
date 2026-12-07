@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="description" content="OpenList-Glass — Native-feeling adaptive PWA theme for OpenList: Apple HIG / Material 3 / Fluent 2 skins, Native Lightbox, Favorites Dock, ~32 KB gzip, zero runtime dependencies." />
+    <meta name="description" content="OpenList-Glass — Native-feeling adaptive PWA theme for OpenList: Apple HIG / Material 3 / Fluent 2 skins, Native Lightbox, Favorites Dock, ~35 KB gzip, zero runtime dependencies." />
     <title>OpenList-Glass · Native-Feeling PWA Theme for OpenList</title>
     <style>
       :root {
@@ -271,7 +271,7 @@
           </div>
 
           <div class="stats">
-            <div class="stat"><b>~32 KB</b><span data-i18n="stat.size">合计 gzip</span></div>
+            <div class="stat"><b>~35 KB</b><span data-i18n="stat.size">合计 gzip</span></div>
             <div class="stat"><b>3</b><span data-i18n="stat.skins">套 OS 皮肤</span></div>
             <div class="stat"><b>0</b><span data-i18n="stat.deps">运行时依赖</span></div>
             <div class="stat"><b>0</b><span data-i18n="stat.backend">后端改动</span></div>
@@ -359,7 +359,7 @@
         <div class="steps">
           <div class="step"><div><b data-i18n="install.s1t">粘贴注入代码</b><span data-i18n="install.s1d">用下方的生成器按需定制后一键复制。</span></div></div>
           <div class="step"><div><b data-i18n="install.s2t">刷新页面</b><span data-i18n="install.s2d">主题会自动识别操作系统、继承主色与亮暗模式。</span></div></div>
-          <div class="step"><div><b data-i18n="install.s3t">（可选）解锁满血 PWA</b><span id="install-s3d">按 <code>deploy/nginx-pwa.conf</code> 或 <code>deploy/caddy-pwa.conf</code> 加 3 行反代配置。</span></div></div>
+          <div class="step"><div><b data-i18n="install.s3t">（可选）解锁满血 PWA</b><span id="install-s3d">按 <code>deploy/nginx-pwa.conf</code> 或 <code>deploy/caddy-pwa.conf</code> 托管静态 PWA 资产并按需开启 <code>swUrl</code>。</span></div></div>
         </div>
       </div>
     </section>
@@ -420,6 +420,10 @@
               <label for="wallpaper" data-i18n="gen.wallpaper">背景壁纸 URL（可选）</label>
               <input id="wallpaper" type="text" placeholder="https://example.com/wallpaper.jpg" />
             </div>
+            <div class="field" id="wallpaper-opacity-field" style="display:none">
+              <label for="wallpaper-opacity" data-i18n="gen.wallpaperOpacity">壁纸遮罩透明度（0.05 ~ 0.9，越小越清晰）</label>
+              <input id="wallpaper-opacity" type="text" value="0.55" placeholder="0.55" />
+            </div>
             <div class="field">
               <label data-i18n="gen.modules">模块开关</label>
               <div class="checks">
@@ -442,13 +446,32 @@
                 <label class="check"><input type="checkbox" id="b-custom" checked /> <span data-i18n="gen.bCustom">允许访客自定义</span></label>
                 <label class="check"><input type="checkbox" id="b-sidebar" checked /> <span data-i18n="gen.bSidebar">侧栏默认展开</span></label>
                 <label class="check"><input type="checkbox" id="b-motion" /> <span data-i18n="gen.bMotion">背景呼吸动画</span></label>
+                <label class="check"><input type="checkbox" id="b-antifouc" checked /> <span data-i18n="gen.bAntiFouc">防暗色首屏闪白</span></label>
+                <label class="check"><input type="checkbox" id="b-sw" /> <span data-i18n="gen.bSw">启用可选 SW（需反代）</span></label>
               </div>
             </div>
+            <div class="field" id="sw-url-field" style="display:none">
+              <label for="sw-url" data-i18n="gen.swUrl">Service Worker 路径（子路径填 /pan/sw.js；回滚填 unregister）</label>
+              <input id="sw-url" type="text" value="/sw.js" placeholder="/sw.js" />
+            </div>
             <div class="field">
-              <label for="version" data-i18n="gen.version">版本标签</label>
+              <label for="cdn-source" data-i18n="gen.cdnSource">资源托管源</label>
+              <select id="cdn-source">
+                <option value="jsdelivr">jsDelivr CDN (cdn.jsdelivr.net)</option>
+                <option value="fastly">jsDelivr Fastly (fastly.jsdelivr.net)</option>
+                <option value="unpkg">unpkg CDN (unpkg.com)</option>
+                <option value="custom" data-i18n="gen.cdnCustom">自托管 / 本地反代（国内/内网推荐）</option>
+              </select>
+            </div>
+            <div class="field" id="custom-base-field" style="display:none">
+              <label for="custom-base" data-i18n="gen.customBase">自托管目录前缀（放置 openlist-pwa.min.css/js）</label>
+              <input id="custom-base" type="text" value="/ol-pwa-assets" placeholder="/ol-pwa-assets" />
+            </div>
+            <div class="field">
+              <label for="version" data-i18n="gen.version">版本策略</label>
               <select id="version">
-                <option value="latest" data-i18n="gen.versionLatest">@latest（跟随最新）</option>
-                <option value="pinned" data-i18n="gen.versionPinned">固定版本 v1.0.7（更稳妥）</option>
+                <option value="pinned" selected data-i18n="gen.versionPinned">固定版本 v1.0.8（推荐，更稳妥）</option>
+                <option value="latest" data-i18n="gen.versionLatest">@latest（始终跟随最新）</option>
               </select>
             </div>
           </form>
@@ -479,8 +502,12 @@
       (function () {
         "use strict";
 
-        var CDN = "https://cdn.jsdelivr.net/npm/openlist-glass@";
-        var VERSION_PIN = "1.0.7";
+        var CDN_BASES = {
+          jsdelivr: "https://cdn.jsdelivr.net/npm/openlist-glass@",
+          fastly: "https://fastly.jsdelivr.net/npm/openlist-glass@",
+          unpkg: "https://unpkg.com/openlist-glass@",
+        };
+        var VERSION_PIN = "1.0.8";
         var LANG_KEY = "ol_glass_docs_lang";
         var MODULE_KEYS = [
           "lightbox",
@@ -530,7 +557,7 @@
             "install.s2t": "刷新页面",
             "install.s2d": "主题会自动识别操作系统、继承主色与亮暗模式。",
             "install.s3t": "（可选）解锁满血 PWA",
-            "install.s3d": "按 deploy/nginx-pwa.conf 或 deploy/caddy-pwa.conf 加 3 行反代配置。",
+            "install.s3d": "按 deploy/nginx-pwa.conf 或 deploy/caddy-pwa.conf 托管静态 PWA 资产并按需开启 swUrl。",
             "gen.heading": "自定义头部配置生成器",
             "gen.sub": "选择选项，实时生成可直接粘贴到 OpenList 自定义头部（customize_head）的代码。",
             "gen.platform": "默认平台风格",
@@ -552,6 +579,7 @@
             "gen.langAuto": "自动跟随浏览器 / OpenList",
             "gen.accent": "主色覆盖（留空则继承站点主色）",
             "gen.wallpaper": "背景壁纸 URL（可选）",
+            "gen.wallpaperOpacity": "壁纸遮罩透明度（0.05 ~ 0.9，越小越清晰）",
             "gen.modules": "模块开关",
             "gen.mLightbox": "原生相册灯箱",
             "gen.mBottomNav": "底部 Tab 栏",
@@ -568,11 +596,18 @@
             "gen.bCustom": "允许访客自定义",
             "gen.bSidebar": "侧栏默认展开",
             "gen.bMotion": "背景呼吸动画",
-            "gen.version": "版本标签",
-            "gen.versionLatest": "@latest（跟随最新）",
-            "gen.versionPinned": "固定版本 v" + VERSION_PIN + "（更稳妥）",
+            "gen.bAntiFouc": "防暗色首屏闪白",
+            "gen.bSw": "启用可选 SW（需反代）",
+            "gen.swUrl": "Service Worker 路径（子路径填 /pan/sw.js；回滚填 unregister）",
+            "gen.cdnSource": "资源托管源",
+            "gen.cdnCustom": "自托管 / 本地反代（国内/内网推荐）",
+            "gen.customBase": "自托管目录前缀（放置 openlist-pwa.min.css/js）",
+            "gen.version": "版本策略",
+            "gen.versionLatest": "@latest（始终跟随最新）",
+            "gen.versionPinned": "固定版本 v" + VERSION_PIN + "（推荐，更稳妥）",
             "gen.copy": "复制",
             "gen.copied": "已复制 ✓",
+            "code.prePaintComment": "<!-- 可选：暗色模式首屏防闪白脚本 -->",
             "code.cfgComment": "<!-- OpenList-Glass 配置（必须放在主题脚本之前） -->",
             "code.themeComment": "<!-- OpenList-Glass 主题 -->",
             "footer.built": "基于",
@@ -615,7 +650,7 @@
             "install.s2t": "Reload OpenList",
             "install.s2d": "The theme auto-detects OS style, site accent color, and light/dark mode.",
             "install.s3t": "(Optional) Full PWA offline shell",
-            "install.s3d": "Add 3 lines from deploy/nginx-pwa.conf or deploy/caddy-pwa.conf to your reverse proxy.",
+            "install.s3d": "Serve the optional PWA static kit via deploy/nginx-pwa.conf or deploy/caddy-pwa.conf and set swUrl.",
             "gen.heading": "Custom Head Config Generator",
             "gen.sub": "Toggle options to generate a ready-to-paste snippet for OpenList's customize_head setting.",
             "gen.platform": "Default platform skin",
@@ -637,6 +672,7 @@
             "gen.langAuto": "Auto (follow browser / OpenList)",
             "gen.accent": "Accent color override (leave blank to inherit site color)",
             "gen.wallpaper": "Custom wallpaper URL (optional)",
+            "gen.wallpaperOpacity": "Wallpaper scrim opacity (0.05 ~ 0.9; lower = clearer)",
             "gen.modules": "Modules",
             "gen.mLightbox": "Native Lightbox",
             "gen.mBottomNav": "Mobile bottom dock",
@@ -653,11 +689,18 @@
             "gen.bCustom": "Allow visitor customization",
             "gen.bSidebar": "Sidebar open by default",
             "gen.bMotion": "Ambient backdrop motion",
-            "gen.version": "Version tag",
+            "gen.bAntiFouc": "Anti-FOUC dark pre-paint",
+            "gen.bSw": "Enable optional SW (needs proxy)",
+            "gen.swUrl": "Service Worker URL (sub-path e.g. /pan/sw.js, or unregister)",
+            "gen.cdnSource": "Asset hosting source",
+            "gen.cdnCustom": "Self-hosted / local reverse proxy",
+            "gen.customBase": "Self-hosted path prefix (hosts openlist-pwa.min.css/js)",
+            "gen.version": "Version policy",
             "gen.versionLatest": "@latest (always latest)",
-            "gen.versionPinned": "Pinned v" + VERSION_PIN + " (stable)",
+            "gen.versionPinned": "Pinned v" + VERSION_PIN + " (recommended)",
             "gen.copy": "Copy",
             "gen.copied": "Copied ✓",
+            "code.prePaintComment": "<!-- Optional: dark-mode anti-FOUC pre-paint -->",
             "code.cfgComment": "<!-- OpenList-Glass config (must appear before the theme script) -->",
             "code.themeComment": "<!-- OpenList-Glass theme -->",
             "footer.built": "Built for",
@@ -730,12 +773,18 @@
             lang: $("lang").value,
             accent: $("accent").value.trim(),
             wallpaper: $("wallpaper").value.trim(),
+            wallpaperOpacity: $("wallpaper-opacity").value.trim(),
             hideFooter: $("m-hideFooter").checked,
             swipe: $("b-swipe").checked,
             pull: $("b-pull").checked,
             custom: $("b-custom").checked,
             sidebar: $("b-sidebar").checked,
             motion: $("b-motion").checked,
+            antiFouc: $("b-antifouc").checked,
+            enableSw: $("b-sw").checked,
+            swUrl: $("sw-url").value.trim() || "/sw.js",
+            cdnSource: $("cdn-source").value,
+            customBase: $("custom-base").value.trim().replace(/\/+$/, "") || "/ol-pwa-assets",
             version: $("version").value,
             modules: modules,
           };
@@ -754,12 +803,19 @@
           if (v.density !== "comfortable") lines.push("    density: " + safeJsString(v.density) + ",");
           if (v.lang !== "auto") lines.push("    lang: " + safeJsString(v.lang) + ",");
           if (v.accent) lines.push("    accentColor: " + safeJsString(v.accent) + ",");
-          if (v.wallpaper) lines.push("    wallpaperUrl: " + safeJsString(v.wallpaper) + ",");
+          if (v.wallpaper) {
+            lines.push("    wallpaperUrl: " + safeJsString(v.wallpaper) + ",");
+            var op = Number(v.wallpaperOpacity);
+            if (Number.isFinite(op) && op !== 0.55) {
+              lines.push("    wallpaperOpacity: " + Math.min(0.9, Math.max(0.05, op)) + ",");
+            }
+          }
           if (v.hideFooter) lines.push("    hideFooter: true,");
           if (!v.swipe) lines.push("    enableSwipeBack: false,");
           if (!v.pull) lines.push("    enablePullToRefresh: false,");
           if (!v.custom) lines.push("    allowUserCustomization: false,");
           if (!v.sidebar) lines.push("    desktopSidebarDefaultOpen: false,");
+          if (v.enableSw) lines.push("    swUrl: " + safeJsString(v.swUrl) + ",");
 
           var off = MODULE_KEYS.filter(function (name) {
             return !v.modules[name];
@@ -806,10 +862,29 @@
         function render() {
           var dict = I18N[currentLang];
           var v = read();
+          $("wallpaper-opacity-field").style.display = v.wallpaper ? "" : "none";
+          $("sw-url-field").style.display = v.enableSw ? "" : "none";
+          $("custom-base-field").style.display = v.cdnSource === "custom" ? "" : "none";
+
           var tag = v.version === "latest" ? "latest" : VERSION_PIN;
+          var cssUrl =
+            v.cdnSource === "custom"
+              ? v.customBase + "/openlist-pwa.min.css" + (v.version === "pinned" ? "?v=" + VERSION_PIN : "")
+              : (CDN_BASES[v.cdnSource] || CDN_BASES.jsdelivr) + tag + "/dist/openlist-pwa.min.css";
+          var jsUrl =
+            v.cdnSource === "custom"
+              ? v.customBase + "/openlist-pwa.min.js" + (v.version === "pinned" ? "?v=" + VERSION_PIN : "")
+              : (CDN_BASES[v.cdnSource] || CDN_BASES.jsdelivr) + tag + "/dist/openlist-pwa.min.js";
           var lines = configLines(v);
 
+          var PRE_PAINT =
+            '<script>(function(){try{var p=JSON.parse(localStorage.getItem("ol_pwa_prefs_v1")||"{}"),m=p.colorMode==="light"||p.colorMode==="dark"?p.colorMode:(p.colorMode==="system"?"system":localStorage.getItem("hope-ui-color-mode")||"system"),d=m==="dark"||(m==="system"&&matchMedia("(prefers-color-scheme:dark)").matches),r=document.documentElement;r.dataset.olTheme=d?"dark":"light";r.style.colorScheme=d?"dark":"light";if(d)r.classList.add("hope-ui-dark")}catch(e){}})()<\/script>';
+
           var fragment = document.createDocumentFragment();
+          if (v.antiFouc) {
+            append(fragment, dict["code.prePaintComment"] + "\n", "c");
+            append(fragment, PRE_PAINT + "\n\n", "c");
+          }
           if (lines.length) {
             append(fragment, dict["code.cfgComment"] + "\n", "c");
             append(fragment, "<script>\n");
@@ -824,15 +899,18 @@
 
           append(fragment, dict["code.themeComment"] + "\n", "c");
           append(fragment, '<link rel="stylesheet" href="', "k");
-          append(fragment, CDN + tag + "/dist/openlist-pwa.min.css", "s");
+          append(fragment, cssUrl, "s");
           append(fragment, '">\n', "k");
           append(fragment, '<script defer src="', "k");
-          append(fragment, CDN + tag + "/dist/openlist-pwa.min.js", "s");
+          append(fragment, jsUrl, "s");
           append(fragment, '"><\/script>', "k");
 
           output.replaceChildren(fragment);
 
           var raw = "";
+          if (v.antiFouc) {
+            raw += dict["code.prePaintComment"] + "\n" + PRE_PAINT.replace("<\\/script>", "</" + "script>") + "\n\n";
+          }
           if (lines.length) {
             raw +=
               dict["code.cfgComment"] + "\n" +
@@ -843,8 +921,8 @@
           }
           raw +=
             dict["code.themeComment"] + "\n" +
-            '<link rel="stylesheet" href="' + CDN + tag + '/dist/openlist-pwa.min.css">\n' +
-            '<script defer src="' + CDN + tag + '/dist/openlist-pwa.min.js"><' + "/script>";
+            '<link rel="stylesheet" href="' + cssUrl + '">\n' +
+            '<script defer src="' + jsUrl + '"><' + "/script>";
           output.dataset.raw = raw;
         }
 

@@ -4,26 +4,38 @@ import {
   isFavorite,
   normalizeBookmarkPath,
   pushRecentDir,
+  removeFavorite,
   subscribeBookmarks,
   toggleFavorite,
 } from "../core/bookmarks";
-import { getBridge } from "../core/bridge";
+import { getBridge, getFolderPassword } from "../core/bridge";
 import { getUserPrefs, subscribePrefs, updateUserPrefs } from "../core/config";
 import { el, getPwaRoot } from "../core/dom-root";
 import { formatTruncated, t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isMobileViewport, watchMedia } from "../core/platform";
-import { getCurrentDirPath, isBrowsingRoute, onRouteChange } from "../core/route";
+import { getCurrentDirPath, getCurrentRoute, isBrowsingRoute, onRouteChange } from "../core/route";
 import { SELECTORS, query } from "../core/selectors";
 import type { ModuleLifecycle } from "../types/config";
 import type { OpenListObj } from "../types/openlist";
 import { getAppearanceDrawer } from "./appearance-drawer";
-import { createDisposer } from "./ui-kit";
+import { createDisposer, showToast } from "./ui-kit";
 import { getInstallState, onInstallStateChange } from "./pwa";
 
 const RECENT_MAX = 5;
 const DESKTOP_MIN = 1120;
 const MAX_TREE_ITEMS = 120;
+
+function resolveSiteTitle(): string {
+  const raw = (document.title || "").trim();
+  if (!raw || raw === "Loading...") return "OpenList";
+  // OpenList sets `<title>FolderName | SiteTitle</title>` on nested routes.
+  if (raw.includes(" | ")) {
+    const tail = raw.split(" | ").pop()?.trim();
+    if (tail) return tail;
+  }
+  return raw.split(" - ")[0].trim() || "OpenList";
+}
 
 function normalizeDirPath(raw: string): string {
   return normalizeBookmarkPath(raw);
@@ -58,6 +70,36 @@ export function createDesktopSidebar(): ModuleLifecycle {
 
   const expanded = new Set<string>();
   const dirCache = new Map<string, OpenListObj[]>();
+  let lastAuthSig = "";
+
+  function readAuthSignature(): string {
+    let token = "";
+    try {
+      token = window.localStorage.getItem("token") || "";
+    } catch {
+      /* ignore */
+    }
+    return `${token}|${getFolderPassword()}`;
+  }
+
+  function syncAuthCache(): void {
+    const sig = readAuthSignature();
+    if (sig !== lastAuthSig) {
+      lastAuthSig = sig;
+      dirCache.clear();
+    }
+  }
+
+  function expandAncestors(rawPath: string): void {
+    const norm = normalizeDirPath(rawPath);
+    if (!norm || norm === "/" || norm.startsWith("/@")) return;
+    const parts = norm.split("/").filter(Boolean);
+    let acc = "";
+    for (let i = 0; i < parts.length - 1; i++) {
+      acc += `/${parts[i]}`;
+      expanded.add(acc);
+    }
+  }
 
   function isDesktop(): boolean {
     return window.innerWidth >= DESKTOP_MIN && !isMobileViewport();
@@ -126,6 +168,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
   }
 
   async function loadChildren(path: string): Promise<OpenListObj[]> {
+    syncAuthCache();
     const cached = dirCache.get(path);
     if (cached) return cached;
     const dirs = await bridge.listDirs(path);
@@ -135,88 +178,102 @@ export function createDesktopSidebar(): ModuleLifecycle {
     return dirs;
   }
 
+  function populateTreeNodes(path: string, container: HTMLElement, dirs: OpenListObj[], depth: number): void {
+    if (!container.isConnected) return;
+    container.replaceChildren();
+    if (dirs.length === 0) {
+      container.appendChild(el("div", { class: "ol-pwa-sidebar-empty", text: t("sidebar.empty") }));
+      return;
+    }
+
+    const currentNormalized = normalizeDirPath(getCurrentDirPath());
+    const visibleDirs = dirs.slice(0, MAX_TREE_ITEMS);
+
+    for (const dir of visibleDirs) {
+      const childPath = path === "/" ? `/${dir.name}` : `${path}/${dir.name}`;
+      const isExpanded = expanded.has(childPath);
+      const current = currentNormalized === normalizeDirPath(childPath);
+
+      const node = el("div", { class: "ol-pwa-sidebar-tree" });
+      const row = el("div", { class: "ol-pwa-sidebar-row" });
+
+      const twisty = el("button", {
+        class: "ol-pwa-sidebar-twisty",
+        type: "button",
+        "data-expanded": isExpanded ? "true" : "false",
+        "aria-expanded": isExpanded ? "true" : "false",
+        "aria-label": `${isExpanded ? t("sidebar.collapseFolder") : t("sidebar.expandFolder")} ${dir.name}`,
+      });
+      twisty.appendChild(icon("chevronRight"));
+      twisty.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (expanded.has(childPath)) expanded.delete(childPath);
+        else expanded.add(childPath);
+        render();
+      });
+
+      const button = el("button", {
+        class: "ol-pwa-sidebar-item",
+        type: "button",
+        "aria-current": current ? "page" : null,
+        "data-path": childPath,
+        title: dir.name,
+      });
+      button.appendChild(icon("folder"));
+      button.appendChild(el("span", { class: "ol-pwa-sidebar-label", text: dir.name }));
+      button.addEventListener("click", () => {
+        expanded.add(childPath);
+        bridge.navigate(childPath);
+        render();
+      });
+
+      row.appendChild(twisty);
+      row.appendChild(button);
+      node.appendChild(row);
+
+      if (isExpanded) {
+        const children = el("div", { class: "ol-pwa-sidebar-tree-children" });
+        node.appendChild(children);
+        renderTreeChildren(childPath, children, depth + 1);
+      }
+
+      container.appendChild(node);
+    }
+
+    if (dirs.length > MAX_TREE_ITEMS) {
+      container.appendChild(
+        el("div", {
+          class: "ol-pwa-sidebar-empty",
+          text: formatTruncated(MAX_TREE_ITEMS, dirs.length),
+        }),
+      );
+    }
+  }
+
   function renderTreeChildren(path: string, container: HTMLElement, depth: number): void {
+    const cached = dirCache.get(path);
+    if (cached) {
+      populateTreeNodes(path, container, cached, depth);
+      return;
+    }
     void loadChildren(path).then((dirs) => {
-      if (!container.isConnected) return;
-      container.replaceChildren();
-      if (dirs.length === 0) {
-        container.appendChild(el("div", { class: "ol-pwa-sidebar-empty", text: t("sidebar.empty") }));
-        return;
-      }
-
-      const currentNormalized = normalizeDirPath(getCurrentDirPath());
-      const visibleDirs = dirs.slice(0, MAX_TREE_ITEMS);
-
-      for (const dir of visibleDirs) {
-        const childPath = path === "/" ? `/${dir.name}` : `${path}/${dir.name}`;
-        const isExpanded = expanded.has(childPath);
-        const current = currentNormalized === normalizeDirPath(childPath);
-
-        const node = el("div", { class: "ol-pwa-sidebar-tree" });
-        const row = el("div", { class: "ol-pwa-sidebar-row" });
-
-        const twisty = el("button", {
-          class: "ol-pwa-sidebar-twisty",
-          type: "button",
-          "data-expanded": isExpanded ? "true" : "false",
-          "aria-expanded": isExpanded ? "true" : "false",
-          "aria-label": `${isExpanded ? t("sidebar.collapseFolder") : t("sidebar.expandFolder")} ${dir.name}`,
-        });
-        twisty.appendChild(icon("chevronRight"));
-        twisty.addEventListener("click", (event) => {
-          event.stopPropagation();
-          if (expanded.has(childPath)) expanded.delete(childPath);
-          else expanded.add(childPath);
-          render();
-        });
-
-        const button = el("button", {
-          class: "ol-pwa-sidebar-item",
-          type: "button",
-          "aria-current": current ? "page" : null,
-          "data-path": childPath,
-          title: dir.name,
-        });
-        button.appendChild(icon("folder"));
-        button.appendChild(el("span", { class: "ol-pwa-sidebar-label", text: dir.name }));
-        button.addEventListener("click", () => {
-          expanded.add(childPath);
-          bridge.navigate(childPath);
-          render();
-        });
-
-        row.appendChild(twisty);
-        row.appendChild(button);
-        node.appendChild(row);
-
-        if (isExpanded) {
-          const children = el("div", { class: "ol-pwa-sidebar-tree-children" });
-          node.appendChild(children);
-          renderTreeChildren(childPath, children, depth + 1);
-        }
-
-        container.appendChild(node);
-      }
-
-      if (dirs.length > MAX_TREE_ITEMS) {
-        container.appendChild(
-          el("div", {
-            class: "ol-pwa-sidebar-empty",
-            text: formatTruncated(MAX_TREE_ITEMS, dirs.length),
-          }),
-        );
-      }
+      populateTreeNodes(path, container, dirs, depth);
     });
   }
 
   function render(): void {
     if (!body) return;
+    syncAuthCache();
+    const prevScrollTop = body.scrollTop;
     body.replaceChildren();
     const currentNormalized = normalizeDirPath(getCurrentDirPath());
+    const makeSection = (label: string): HTMLElement =>
+      el("div", { class: "ol-pwa-sidebar-section" }, [
+        el("div", { class: "ol-pwa-sidebar-section-label", text: label }),
+      ]);
 
     // Quick entries
-    const quick = el("div", { class: "ol-pwa-sidebar-section" });
-    quick.appendChild(el("div", { class: "ol-pwa-sidebar-section-label", text: t("sidebar.quick") }));
+    const quick = makeSection(t("sidebar.quick"));
     quick.appendChild(
       sidebarItem(t("sidebar.root"), "home", () => bridge.navigate("/"), currentNormalized === "/"),
     );
@@ -235,10 +292,10 @@ export function createDesktopSidebar(): ModuleLifecycle {
     // Favorite directories (synced with mobile Favorites sheet)
     const favs = getFavorites();
     if (favs.length > 0) {
-      const favSection = el("div", { class: "ol-pwa-sidebar-section" });
-      favSection.appendChild(el("div", { class: "ol-pwa-sidebar-section-label", text: t("sidebar.favorites") }));
+      const favSection = makeSection(t("sidebar.favorites"));
       for (const dir of favs) {
-        favSection.appendChild(
+        const row = el("div", { class: "ol-pwa-sidebar-row ol-pwa-sidebar-fav-row" });
+        row.appendChild(
           sidebarItem(
             dir.path === "/" ? t("sidebar.root") : dir.label,
             "star",
@@ -246,35 +303,43 @@ export function createDesktopSidebar(): ModuleLifecycle {
             currentNormalized === normalizeDirPath(dir.path),
           ),
         );
+        const rm = el("button", {
+          class: "ol-pwa-sidebar-remove",
+          type: "button",
+          "aria-label": `${t("fav.remove")} ${dir.label}`,
+          title: t("fav.remove"),
+        });
+        rm.appendChild(icon("close"));
+        rm.addEventListener("click", (event) => {
+          event.stopPropagation();
+          removeFavorite(dir.path);
+          showToast(getPwaRoot(), t("fav.toastRemoved"));
+        });
+        row.appendChild(rm);
+        favSection.appendChild(row);
       }
       body.appendChild(favSection);
     }
 
-    // Recent directories
+    // Recent directories (keep without duplicate active pill so directory tree stays the primary highlight)
     const recent = readRecentDirs();
     if (recent.length > 0) {
-      const recentSection = el("div", { class: "ol-pwa-sidebar-section" });
-      recentSection.appendChild(el("div", { class: "ol-pwa-sidebar-section-label", text: t("sidebar.recent") }));
+      const recentSection = makeSection(t("sidebar.recent"));
       for (const dir of recent) {
         recentSection.appendChild(
-          sidebarItem(
-            dir.label,
-            "clock",
-            () => bridge.navigate(dir.path),
-            currentNormalized === normalizeDirPath(dir.path),
-          ),
+          sidebarItem(dir.label, "clock", () => bridge.navigate(dir.path), false),
         );
       }
       body.appendChild(recentSection);
     }
 
     // Directory tree
-    const tree = el("div", { class: "ol-pwa-sidebar-section" });
-    tree.appendChild(el("div", { class: "ol-pwa-sidebar-section-label", text: t("sidebar.dirs") }));
+    const tree = makeSection(t("sidebar.dirs"));
     const treeRoot = el("div", { class: "ol-pwa-sidebar-tree" });
     tree.appendChild(treeRoot);
     body.appendChild(tree);
     renderTreeChildren("/", treeRoot, 0);
+    body.scrollTop = prevScrollTop;
   }
 
   function attachResizer(): void {
@@ -342,6 +407,24 @@ export function createDesktopSidebar(): ModuleLifecycle {
     });
   }
 
+  function iconBtn(
+    iconName: Parameters<typeof icon>[0],
+    label: string,
+    onClick: () => void,
+    extra?: Record<string, string>,
+  ): HTMLButtonElement {
+    const btn = el("button", {
+      class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
+      type: "button",
+      "aria-label": label,
+      title: label,
+      ...extra,
+    });
+    btn.appendChild(icon(iconName));
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+
   function buildSidebar(): HTMLElement {
     const node = el("aside", {
       class: "ol-pwa-sidebar",
@@ -351,79 +434,47 @@ export function createDesktopSidebar(): ModuleLifecycle {
       "aria-hidden": "true",
     });
 
-    const siteTitle = (document.title || "OpenList").split(" - ")[0].trim() || "OpenList";
     const head = el("div", { class: "ol-pwa-sidebar-head" }, [
       el("div", { class: "ol-pwa-sidebar-brand" }, [
         el("span", { class: "ol-pwa-sidebar-brand-dot", "aria-hidden": "true" }),
-        el("h2", { class: "ol-pwa-sidebar-title", text: siteTitle }),
+        el("h2", { class: "ol-pwa-sidebar-title", text: resolveSiteTitle() }),
       ]),
+      iconBtn("sidebar", t("sidebar.collapse"), () => updateUserPrefs({ desktopSidebarOpen: false }), {
+        title: `${t("sidebar.collapse")} (Ctrl/Cmd + B)`,
+      }),
     ]);
-    const collapse = el("button", {
-      class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
-      type: "button",
-      "aria-label": t("sidebar.collapse"),
-      title: `${t("sidebar.collapse")} (Ctrl/Cmd + B)`,
-    });
-    collapse.appendChild(icon("sidebar"));
-    collapse.addEventListener("click", () => {
-      updateUserPrefs({ desktopSidebarOpen: false });
-    });
-    head.appendChild(collapse);
     node.appendChild(head);
 
     body = el("div", { class: "ol-pwa-sidebar-body" });
     node.appendChild(body);
 
-    const foot = el("div", { class: "ol-pwa-sidebar-foot" });
-    const appearance = el("button", {
-      class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
-      type: "button",
-      "data-ol-action": "appearance",
-      "aria-label": t("drawer.aria"),
-      title: `${t("drawer.aria")} (Ctrl/Cmd + ,)`,
-    });
-    appearance.appendChild(icon("palette"));
-    appearance.addEventListener("click", () => getAppearanceDrawer()?.open());
-    foot.appendChild(appearance);
-
-    installBtn = el("button", {
-      class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
-      type: "button",
-      "aria-label": t("pwa.installTitle"),
-      title: t("pwa.installTitle"),
-    });
-    installBtn.appendChild(icon("install"));
+    installBtn = iconBtn("install", t("pwa.installTitle"), () => getAppearanceDrawer()?.open());
     installBtn.hidden = !getInstallState().canInstall;
-    installBtn.addEventListener("click", () => getAppearanceDrawer()?.open());
-    foot.appendChild(installBtn);
 
-    starBtn = el("button", {
-      class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
-      type: "button",
-      "aria-label": t("fav.addCurrent"),
-      title: t("fav.addCurrent"),
-      "aria-pressed": "false",
-    });
-    starBtn.appendChild(icon("star"));
-    starBtn.addEventListener("click", () => {
-      toggleFavorite(getCurrentDirPath());
-      syncStarButton();
-    });
-    foot.appendChild(starBtn);
+    starBtn = iconBtn(
+      "star",
+      t("fav.addCurrent"),
+      () => {
+        const added = toggleFavorite(getCurrentDirPath());
+        syncStarButton();
+        showToast(getPwaRoot(), added ? t("fav.toastAdded") : t("fav.toastRemoved"));
+      },
+      { "aria-pressed": "false" },
+    );
 
-    const refresh = el("button", {
-      class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
-      type: "button",
-      "aria-label": t("sidebar.refresh"),
-      title: t("sidebar.refresh"),
-    });
-    refresh.appendChild(icon("refresh"));
-    refresh.addEventListener("click", () => {
-      dirCache.clear();
-      bridge.triggerRefresh();
-      render();
-    });
-    foot.appendChild(refresh);
+    const foot = el("div", { class: "ol-pwa-sidebar-foot" }, [
+      iconBtn("palette", t("drawer.aria"), () => getAppearanceDrawer()?.open(), {
+        "data-ol-action": "appearance",
+        title: `${t("drawer.aria")} (Ctrl/Cmd + ,)`,
+      }),
+      installBtn,
+      starBtn,
+      iconBtn("refresh", t("sidebar.refresh"), () => {
+        dirCache.clear();
+        bridge.triggerRefresh();
+        render();
+      }),
+    ]);
     node.appendChild(foot);
 
     return node;
@@ -448,11 +499,23 @@ export function createDesktopSidebar(): ModuleLifecycle {
     });
     root.appendChild(toggleButton);
 
+    const onStorage = (event: StorageEvent): void => {
+      if (!event.key || event.key === "token" || event.key === "browser-password") {
+        dirCache.clear();
+        if (isDesktop() && isVisibleRoute() && isOpen()) render();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    disposer.add(() => window.removeEventListener("storage", onStorage));
+
     unsubs.push(
-      onRouteChange(() => {
+      onRouteChange((route) => {
         applyState();
         const path = getCurrentDirPath();
-        if (path && path !== "/" && !path.startsWith("/@")) pushRecentDir(path);
+        if (route === "home" && path && path !== "/" && !path.startsWith("/@")) {
+          pushRecentDir(path);
+          expandAncestors(path);
+        }
         if (isDesktop() && isVisibleRoute() && isOpen()) render();
       }),
     );
@@ -482,7 +545,10 @@ export function createDesktopSidebar(): ModuleLifecycle {
 
     applyState();
     const path = getCurrentDirPath();
-    if (path && path !== "/" && !path.startsWith("/@")) pushRecentDir(path);
+    if (getCurrentRoute() === "home" && path && path !== "/" && !path.startsWith("/@")) {
+      pushRecentDir(path);
+      expandAncestors(path);
+    }
     if (isDesktop() && isVisibleRoute() && isOpen()) render();
   }
 

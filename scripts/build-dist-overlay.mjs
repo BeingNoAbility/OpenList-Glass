@@ -6,8 +6,11 @@
  * `dist_dir`. It copies the genuine upstream dist, adds the theme bundle under
  * `static/openlist-pwa/`, and injects a thin bootstrap into index.html that:
  *
- *   - resolves `window.OPENLIST_CONFIG.cdn || base_path || ""` at runtime, so
- *     sub-path deployments and CDNs keep working;
+ *   - resolves `window.OPENLIST_CONFIG.base_path || ""` at runtime (never
+ *     upstream `cdn`, which does not host `static/openlist-pwa/*`), so
+ *     sub-path deployments and external upstream CDNs both keep working;
+ *   - skips duplicate injection if the operator still has an old customize_head
+ *     theme tag in place;
  *   - is placed BEFORE `</head>` but OUTSIDE the `<!-- customize head -->`
  *     comment, which means Go's `ManageHtml` generation (which replaces the
  *     placeholders in RawIndexHtml before injecting customize_head) picks it up
@@ -73,27 +76,45 @@ async function readUpstreamTag() {
 }
 
 /**
- * Blocking bootstrap: inserts the stylesheet synchronously (no FOUC) and loads
- * the script without `defer` so `data-ol-ready` lands on the first paint.
+ * Parse-time bootstrap: sets dark theme attributes & color-scheme before first paint
+ * (zero dark-mode flash), inserts the same-origin stylesheet and script with a version
+ * cache-buster, and skips duplicates if customize_head already loaded the bundle.
  */
-function buildBootstrap(upstreamTag) {
-  return `<!-- openlist-pwa bootstrap (${THEME_MARKER}) upstream=${upstreamTag} -->
+function buildBootstrap(upstreamTag, themeVersion) {
+  const qs = themeVersion ? `?v=${encodeURIComponent(themeVersion)}` : "";
+  return `<!-- openlist-pwa bootstrap (${THEME_MARKER}) upstream=${upstreamTag} theme=${themeVersion} -->
     <script ${THEME_MARKER}="true">
       (function () {
+        try {
+          var p = JSON.parse(localStorage.getItem("ol_pwa_prefs_v1") || "{}");
+          var m = p.colorMode === "light" || p.colorMode === "dark"
+            ? p.colorMode
+            : (p.colorMode === "system" ? "system" : localStorage.getItem("hope-ui-color-mode") || "system");
+          var d = m === "dark" || (m === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme:dark)").matches);
+          var r = document.documentElement;
+          r.dataset.olTheme = d ? "dark" : "light";
+          r.style.colorScheme = d ? "dark" : "light";
+          if (d) r.classList.add("hope-ui-dark");
+        } catch (e) {}
         var cfg = window.OPENLIST_CONFIG || {};
-        var base = cfg.cdn || cfg.base_path || "";
+        var base = cfg.base_path || "";
+        if (base === "/") base = "";
         if (base && base.slice(-1) !== "/") base += "/";
-        var assetBase = base + "${THEME_SUBDIR}/";
-        var link = document.createElement("link");
-        link.rel = "stylesheet";
-        link.href = assetBase + "${CSS_NAME}";
-        link.setAttribute("data-ol-pwa-style", "true");
-        document.head.appendChild(link);
-        var script = document.createElement("script");
-        script.src = assetBase + "${JS_NAME}";
-        script.async = false;
-        script.setAttribute("data-ol-pwa-script", "true");
-        document.head.appendChild(script);
+        var assetBase = (base || "/") + "${THEME_SUBDIR}/";
+        if (!document.querySelector('link[href*="${CSS_NAME}"]')) {
+          var link = document.createElement("link");
+          link.rel = "stylesheet";
+          link.href = assetBase + "${CSS_NAME}${qs}";
+          link.setAttribute("data-ol-pwa-style", "true");
+          document.head.appendChild(link);
+        }
+        if (!window.__OPENLIST_PWA_LOADED__ && !document.querySelector('script[src*="${JS_NAME}"]')) {
+          var script = document.createElement("script");
+          script.src = assetBase + "${JS_NAME}${qs}";
+          script.async = false;
+          script.setAttribute("data-ol-pwa-script", "true");
+          document.head.appendChild(script);
+        }
       })();
     </script>
     <!-- /openlist-pwa bootstrap -->`;
@@ -113,7 +134,7 @@ function assertPlaceholders(html, source) {
   }
 }
 
-function injectIntoHead(html) {
+function injectIntoHead(html, themeVersion) {
   if (html.includes(THEME_MARKER)) {
     log("index.html already carries the bootstrap — skipping injection");
     return html;
@@ -123,7 +144,7 @@ function injectIntoHead(html) {
     console.error("[build-dist-overlay] FATAL: index.html has no </head>");
     process.exit(1);
   }
-  const bootstrap = buildBootstrap(CURRENT_TAG);
+  const bootstrap = buildBootstrap(CURRENT_TAG, themeVersion);
   return `${html.slice(0, closeHead)}    ${bootstrap}\n  ${html.slice(closeHead)}`;
 }
 
@@ -170,7 +191,9 @@ async function main() {
   }
 
   CURRENT_TAG = await readUpstreamTag();
-  log(`upstream tag: ${CURRENT_TAG}`);
+  const pkg = JSON.parse(await readFile(path.join(ROOT, "package.json"), "utf8"));
+  const themeVersion = pkg.version || "0.0.0";
+  log(`upstream tag: ${CURRENT_TAG}, theme version: ${themeVersion}`);
 
   await rm(OVERLAY, { recursive: true, force: true });
   await copyDir(UPSTREAM, OVERLAY);
@@ -190,7 +213,7 @@ async function main() {
 
   // 2. Inject.
   let html = addViewportFit(original);
-  html = injectIntoHead(html);
+  html = injectIntoHead(html, themeVersion);
 
   // 3. Validate the result still carries all nine literals.
   assertPlaceholders(html, "dist/overlay-dist/index.html");

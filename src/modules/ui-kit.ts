@@ -103,3 +103,86 @@ export function isMacLike(): boolean {
 export function raf(fn: () => void): number {
   return window.requestAnimationFrame(fn);
 }
+
+/* -------------------------- shared sheet state ---------------------------- */
+
+const openSheets = new Set<string>();
+
+/** Ref-counted `data-ol-sheet` coordinator so drawers & sheets never clobber each other. */
+export function setSheetOpenState(id: string, open: boolean): void {
+  if (open) openSheets.add(id);
+  else openSheets.delete(id);
+  if (openSheets.size > 0) {
+    document.documentElement.dataset.olSheet = "true";
+  } else {
+    document.documentElement.dataset.olSheet = "false";
+  }
+}
+
+export function clearAllSheetStates(): void {
+  openSheets.clear();
+  delete document.documentElement.dataset.olSheet;
+}
+
+/**
+ * Enable tactile downward swipe-to-dismiss on bottom sheets (`data-form="sheet"`).
+ * Engages when dragging the top handle/header or when the scrollable body is at top.
+ */
+export function attachSheetDragDismiss(
+  sheet: HTMLElement,
+  bodyEl: HTMLElement | null,
+  onDismiss: () => void,
+): Disposer {
+  let active = false;
+  let startY = 0;
+  let dy = 0;
+
+  const onStart = (event: TouchEvent): void => {
+    if (sheet.dataset.form !== "sheet" || sheet.dataset.open !== "true") return;
+    if (event.touches.length !== 1) return;
+    const inBody = bodyEl && event.target instanceof Node && bodyEl.contains(event.target);
+    if (inBody && bodyEl.scrollTop > 0) return;
+    active = true;
+    startY = event.touches[0].clientY;
+    dy = 0;
+  };
+
+  const onMove = (event: TouchEvent): void => {
+    if (!active || event.touches.length !== 1) return;
+    const delta = event.touches[0].clientY - startY;
+    if (delta <= 0) {
+      if (dy > 0) {
+        dy = 0;
+        sheet.style.transform = "";
+      }
+      return;
+    }
+    dy = delta;
+    if (dy > 6) {
+      if (event.cancelable) event.preventDefault();
+      sheet.style.transition = "none";
+      sheet.style.transform = `translateY(${Math.round(dy)}px)`;
+    }
+  };
+
+  const onEnd = (): void => {
+    if (!active) return;
+    active = false;
+    sheet.style.transition = "";
+    sheet.style.transform = "";
+    if (dy >= 84) onDismiss();
+    dy = 0;
+  };
+
+  const bindings: Array<[string, EventListener, boolean]> = [
+    ["touchstart", onStart as EventListener, true],
+    ["touchmove", onMove as EventListener, false],
+    ["touchend", onEnd as EventListener, true],
+    ["touchcancel", onEnd as EventListener, true],
+  ];
+  for (const [ev, fn, passive] of bindings) sheet.addEventListener(ev, fn, { passive });
+
+  return () => {
+    for (const [ev, fn] of bindings) sheet.removeEventListener(ev, fn);
+  };
+}

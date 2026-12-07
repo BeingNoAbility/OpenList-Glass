@@ -3,6 +3,7 @@ import { getSiteConfig, getUserPrefs, subscribePrefs } from "../core/config";
 import { el, getPwaRoot } from "../core/dom-root";
 import { icon } from "../core/icons";
 import { isMobileViewport, isTouchDevice } from "../core/platform";
+import { getCurrentRoute } from "../core/route";
 import { isInsideNoGesture } from "../core/selectors";
 import type { ModuleLifecycle } from "../types/config";
 import { createDisposer } from "./ui-kit";
@@ -31,13 +32,28 @@ export function createGestures(): ModuleLifecycle {
   let startX = 0;
   let startY = 0;
   let tracking = false;
+  let moveAttached = false;
   let refreshing = false;
   let refreshTimer = 0;
+
+  function attachTouchMove(): void {
+    if (moveAttached) return;
+    moveAttached = true;
+    document.addEventListener("touchmove", onTouchMove, { passive: false });
+  }
+
+  function detachTouchMove(): void {
+    if (!moveAttached) return;
+    moveAttached = false;
+    document.removeEventListener("touchmove", onTouchMove);
+  }
 
   function gesturesEnabled(): boolean {
     const site = getSiteConfig();
     if (!getUserPrefs().gesturesEnabled) return false;
     if (!isTouchDevice() || !isMobileViewport()) return false;
+    const route = getCurrentRoute();
+    if (route === "manage" || route === "login") return false;
     return site.enablePullToRefresh || site.enableSwipeBack;
   }
 
@@ -58,6 +74,7 @@ export function createGestures(): ModuleLifecycle {
   function reset(): void {
     mode = "none";
     tracking = false;
+    detachTouchMove();
     if (ptr) {
       ptr.dataset.active = "false";
       ptr.dataset.armed = "false";
@@ -82,10 +99,18 @@ export function createGestures(): ModuleLifecycle {
     const touch = event.touches[0];
     // Yield bottom 64px to Edge/mobile browser bottom bar & our dock.
     if (touch.clientY > window.innerHeight - 64) return;
+    const site = getSiteConfig();
+    const canPull = site.enablePullToRefresh && window.scrollY <= 0;
+    const canSwipe = site.enableSwipeBack && swipeHotZone(touch.clientX) && bridge.parentPath() !== null;
+    // Only attach a non-passive touchmove listener when a gesture can actually begin,
+    // leaving 99% of normal scrolls on the browser's fast compositor path.
+    if (!canPull && !canSwipe) return;
+
     startX = touch.clientX;
     startY = touch.clientY;
     tracking = true;
     mode = "none";
+    attachTouchMove();
   }
 
   function onTouchMove(event: TouchEvent): void {
@@ -117,8 +142,9 @@ export function createGestures(): ModuleLifecycle {
       if (pullCandidate) mode = "pull";
       else if (swipeCandidate) mode = "swipe";
       else if (Math.abs(dx) > 24 || Math.abs(dy) > 24) {
-        // Clearly some other gesture (scroll, horizontal carousel) — let it go.
+        // Clearly some other gesture (scroll, horizontal carousel) — release non-passive listener immediately.
         tracking = false;
+        detachTouchMove();
         return;
       } else {
         return;
@@ -161,6 +187,7 @@ export function createGestures(): ModuleLifecycle {
 
     tracking = false;
     mode = "none";
+    detachTouchMove();
 
     if (activeMode === "pull") {
       const travel = Math.min(dy * 0.45, PULL_MAX_TRAVEL);
@@ -225,16 +252,16 @@ export function createGestures(): ModuleLifecycle {
     bubble.appendChild(icon("back"));
     root.appendChild(bubble);
 
-    document.addEventListener("touchstart", onTouchStart, { passive: true });
-    document.addEventListener("touchmove", onTouchMove, { passive: false });
-    document.addEventListener("touchend", onTouchEnd, { passive: true });
-    document.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    const touchBindings: Array<[string, EventListener]> = [
+      ["touchstart", onTouchStart as EventListener],
+      ["touchend", onTouchEnd as EventListener],
+      ["touchcancel", onTouchCancel as EventListener],
+    ];
+    for (const [ev, fn] of touchBindings) document.addEventListener(ev, fn, { passive: true });
 
     disposer.add(() => {
-      document.removeEventListener("touchstart", onTouchStart);
-      document.removeEventListener("touchmove", onTouchMove);
-      document.removeEventListener("touchend", onTouchEnd);
-      document.removeEventListener("touchcancel", onTouchCancel);
+      detachTouchMove();
+      for (const [ev, fn] of touchBindings) document.removeEventListener(ev, fn);
     });
 
     unsubs.push(

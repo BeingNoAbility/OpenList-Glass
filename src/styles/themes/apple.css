@@ -63,11 +63,16 @@ html[data-ol-platform="apple"] .nav {
 }
 
 html[data-ol-platform="apple"] .nav .nav-item:last-child .nav-link {
-  font-size: 21px;
+  font-size: 18px;
   font-weight: 700;
-  letter-spacing: -0.028em;
+  letter-spacing: -0.022em;
   line-height: 1.25;
   padding-inline: 4px;
+}
+
+html[data-ol-platform="apple"] .nav .nav-item:first-child:last-child .nav-link {
+  font-size: 22px;
+  letter-spacing: -0.028em;
 }
 
 /* Apple Spotlight-style frosted search trigger */
@@ -99,13 +104,16 @@ html[data-ol-platform="apple"] .ol-pwa-card {
   border: 0.5px solid var(--ol-border);
 }
 
-/* Inset grouped list rows with subtle hairline dividers */
+/* Inset grouped list rows with subtle hairline dividers.
+   OpenList wraps each `.list-item` in a `<Motion.div>`, so `.list > div + div .list-item`
+   matches real OpenList rows while `.list-item + .list-item` covers flat lists (demo). */
 html[data-ol-platform="apple"] .list-item {
   border-radius: var(--ol-radius-sm);
   position: relative;
 }
 
-html[data-ol-platform="apple"] .list-item + .list-item::before {
+html[data-ol-platform="apple"] .list-item + .list-item::before,
+html[data-ol-platform="apple"] .list > div:not(.title) + div .list-item::before {
   content: "";
   position: absolute;
   top: 0;
@@ -117,7 +125,9 @@ html[data-ol-platform="apple"] .list-item + .list-item::before {
 }
 
 html[data-ol-platform="apple"] .list-item:hover::before,
-html[data-ol-platform="apple"] .list-item:hover + .list-item::before {
+html[data-ol-platform="apple"] .list-item:hover + .list-item::before,
+html[data-ol-platform="apple"] .list > div:not(.title):hover .list-item::before,
+html[data-ol-platform="apple"] .list > div:not(.title):hover + div .list-item::before {
   opacity: 0;
 }
 
@@ -149,7 +159,8 @@ html[data-ol-platform="apple"] .ol-pwa-segmented {
   border-radius: var(--ol-radius-sm);
 }
 
-html[data-ol-platform="apple"] .ol-pwa-segmented button[aria-pressed="true"] {
+html[data-ol-platform="apple"] .ol-pwa-segmented button[aria-pressed="true"],
+html[data-ol-platform="apple"] .ol-pwa-segmented button[aria-selected="true"] {
   background: var(--ol-surface-elevated);
   box-shadow: 0 1px 4px rgba(16, 19, 26, 0.16), 0 0 0 0.5px rgba(16, 19, 26, 0.06);
   border-radius: calc(var(--ol-radius-sm) - 2px);

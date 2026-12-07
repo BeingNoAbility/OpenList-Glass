@@ -70,8 +70,11 @@ function ensureBoxObserver(): void {
   contentObserver?.disconnect();
   observedBox = box;
   if (!box) return;
-  contentObserver = new MutationObserver(() => applyRoute());
-  contentObserver.observe(box, { childList: true, subtree: false });
+  contentObserver = new MutationObserver(() => {
+    applyRoute();
+    scheduleLargeListCheck();
+  });
+  contentObserver.observe(box, { childList: true, subtree: true });
 }
 
 function applyRoute(): void {
@@ -86,8 +89,26 @@ function applyRoute(): void {
   const root = document.documentElement;
   root.dataset.olRoute = route;
   root.dataset.olPath = stripBasePath(pathname) || "/";
+  scheduleLargeListCheck();
 
   if (changed) emitRoute(route, pathname);
+}
+
+let largeListRaf = 0;
+
+function checkLargeList(): void {
+  largeListRaf = 0;
+  const box = query(SELECTORS.objBox);
+  const count = box ? box.querySelectorAll(`${SELECTORS.listItem}, ${SELECTORS.gridItem}`).length : 0;
+  if (count >= 120) {
+    document.documentElement.dataset.olLargeList = "true";
+  } else {
+    delete document.documentElement.dataset.olLargeList;
+  }
+}
+
+function scheduleLargeListCheck(): void {
+  if (!largeListRaf) largeListRaf = window.requestAnimationFrame(checkLargeList);
 }
 
 /** Re-run classification (e.g. after `.obj-box` switched from folder to preview). */
@@ -129,11 +150,16 @@ export function startRouteTracking(): void {
 
 export function stopRouteTracking(): void {
   while (unsubscribers.length) unsubscribers.pop()?.();
+  if (largeListRaf) {
+    window.cancelAnimationFrame(largeListRaf);
+    largeListRaf = 0;
+  }
   contentObserver?.disconnect();
   contentObserver = null;
   observedBox = null;
   listeners.clear();
   started = false;
+  delete document.documentElement.dataset.olLargeList;
 }
 
 /** True for routes where a folder listing is on screen (drives the sidebar etc.). */

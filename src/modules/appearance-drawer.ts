@@ -1,6 +1,7 @@
 import {
   getSiteConfig,
   getUserPrefs,
+  isModuleEnabled,
   resetUserPrefs,
   subscribePrefs,
   updateUserPrefs,
@@ -8,44 +9,19 @@ import {
 import { el, getPwaRoot } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
-import { isMobileViewport, isStandalonePwa, watchMedia } from "../core/platform";
+import { isMobileViewport, isStandalonePwa, isTouchDevice, watchMedia } from "../core/platform";
+import { getCurrentRoute, onRouteChange } from "../core/route";
 import { setColorMode, getCurrentTheme, onThemeChange } from "../core/theme-sync";
 import type { BackdropPreset, ColorModePreference, DensityMode, ModuleLifecycle, PlatformPreset } from "../types/config";
-import { activateFocusTrap, createDisposer, createScrim, type Disposer } from "./ui-kit";
-import { getInstallState, getManifestAudit, onInstallStateChange, promptInstall } from "./pwa";
-
-function platformOptions(): Array<{ value: PlatformPreset; label: string }> {
-  return [
-    { value: "auto", label: t("drawer.auto") },
-    { value: "apple", label: "Apple" },
-    { value: "material", label: "Material" },
-    { value: "fluent", label: "Fluent" },
-  ];
-}
-
-function colorOptions(): Array<{ value: ColorModePreference; label: string }> {
-  return [
-    { value: "system", label: t("drawer.system") },
-    { value: "light", label: t("drawer.light") },
-    { value: "dark", label: t("drawer.dark") },
-  ];
-}
-
-function densityOptions(): Array<{ value: DensityMode; label: string }> {
-  return [
-    { value: "comfortable", label: t("drawer.comfortable") },
-    { value: "compact", label: t("drawer.compact") },
-  ];
-}
-
-function backdropOptions(): Array<{ value: BackdropPreset; label: string }> {
-  return [
-    { value: "aurora", label: t("drawer.backdropAurora") },
-    { value: "mesh", label: t("drawer.backdropMesh") },
-    { value: "paper", label: t("drawer.backdropPaper") },
-    { value: "clean", label: t("drawer.backdropClean") },
-  ];
-}
+import {
+  activateFocusTrap,
+  attachSheetDragDismiss,
+  createDisposer,
+  createScrim,
+  setSheetOpenState,
+  type Disposer,
+} from "./ui-kit";
+import { getInstallState, onInstallStateChange, promptInstall } from "./pwa";
 
 interface DrawerHandle {
   open(): void;
@@ -56,29 +32,35 @@ interface DrawerHandle {
 }
 
 let drawer: DrawerHandle | null = null;
+const openListeners = new Set<(open: boolean) => void>();
 
 export function getAppearanceDrawer(): DrawerHandle | null {
   return drawer;
 }
 
+export function onDrawerOpenChange(listener: (open: boolean) => void): () => void {
+  openListeners.add(listener);
+  return () => openListeners.delete(listener);
+}
+
 function segmented<T extends string>(
-  options: Array<{ value: T; label: string }>,
+  options: Array<[T, string]>,
   current: T,
   onSelect: (value: T) => void,
 ): HTMLElement {
   const wrap = el("div", { class: "ol-pwa-segmented", role: "group" });
-  for (const option of options) {
+  for (const [value, label] of options) {
     const button = el("button", {
       type: "button",
-      "data-value": option.value,
-      "aria-pressed": option.value === current ? "true" : "false",
-      text: option.label,
+      "data-value": value,
+      "aria-pressed": value === current ? "true" : "false",
+      text: label,
     });
     button.addEventListener("click", () => {
       for (const sibling of Array.from(wrap.children)) {
         sibling.setAttribute("aria-pressed", sibling === button ? "true" : "false");
       }
-      onSelect(option.value);
+      onSelect(value);
     });
     wrap.appendChild(button);
   }
@@ -92,9 +74,21 @@ export function createAppearanceDrawer(): ModuleLifecycle {
   let scrim: ReturnType<typeof createScrim> | null = null;
   let panel: HTMLElement | null = null;
   let body: HTMLElement | null = null;
+  let launcher: HTMLElement | null = null;
   let releaseTrap: Disposer | null = null;
   let isOpen = false;
   let previouslyFocused: HTMLElement | null = null;
+
+  function syncLauncher(): void {
+    if (!launcher) return;
+    const route = getCurrentRoute();
+    const hiddenRoute = route === "manage" || route === "login";
+    const mobileTabbarOwns = isMobileViewport() && isModuleEnabled("bottomNav");
+    const desktopSidebarOwns = document.documentElement.dataset.olSidebar === "open";
+    const visible = !hiddenRoute && !mobileTabbarOwns && !desktopSidebarOwns;
+    launcher.dataset.visible = visible ? "true" : "false";
+    launcher.setAttribute("aria-hidden", visible ? "false" : "true");
+  }
 
   function setOpen(next: boolean): void {
     if (!panel || !scrim) return;
@@ -105,7 +99,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     scrim.setOpen(next);
 
     // The native floating orb / multi-select bar must not paint over the sheet.
-    document.documentElement.dataset.olSheet = next ? "true" : "false";
+    setSheetOpenState("appearance", next);
 
     if (next) {
       previouslyFocused = document.activeElement as HTMLElement | null;
@@ -117,6 +111,14 @@ export function createAppearanceDrawer(): ModuleLifecycle {
       panel.setAttribute("inert", "");
       previouslyFocused?.focus?.();
       previouslyFocused = null;
+    }
+
+    for (const listener of openListeners) {
+      try {
+        listener(next);
+      } catch {
+        /* ignore */
+      }
     }
   }
 
@@ -130,61 +132,46 @@ export function createAppearanceDrawer(): ModuleLifecycle {
 
   function installCard(): HTMLElement {
     const state = getInstallState();
-    const audit = getManifestAudit();
-
-    if (state.standalone) {
-      return el("div", { class: "ol-pwa-install-card" }, [
-        el("div", { class: "ol-pwa-install-title", text: t("pwa.standaloneTitle") }),
-        el("div", {
-          class: "ol-pwa-install-desc",
-          text: t("pwa.standaloneDesc"),
-        }),
+    const card = (title: string, desc?: string, extra?: HTMLElement): HTMLElement =>
+      el("div", { class: "ol-pwa-install-card" }, [
+        el("div", { class: "ol-pwa-install-title", text: title }),
+        desc ? el("div", { class: "ol-pwa-install-desc", text: desc }) : null,
+        extra ?? null,
       ]);
-    }
+
+    if (state.standalone) return card(t("pwa.standaloneTitle"), t("pwa.standaloneDesc"));
 
     if (state.canInstall) {
-      const card = el("div", { class: "ol-pwa-install-card" }, [
-        el("div", { class: "ol-pwa-install-title", text: t("pwa.installTitle") }),
-        el("div", {
-          class: "ol-pwa-install-desc",
-          text: t("pwa.installDesc"),
-        }),
-      ]);
       const button = el("button", { class: "ol-pwa-btn ol-pwa-btn--primary", type: "button" }, [
         icon("install"),
         el("span", { text: t("pwa.installBtn") }),
       ]);
       button.addEventListener("click", async () => {
-        const outcome = await promptInstall();
-        if (outcome === "accepted") setOpen(false);
+        if ((await promptInstall()) === "accepted") setOpen(false);
       });
-      card.appendChild(button);
-      return card;
+      return card(t("pwa.installTitle"), t("pwa.installDesc"), button);
     }
 
     if (state.ios) {
-      const card = el("div", { class: "ol-pwa-install-card" }, [
-        el("div", { class: "ol-pwa-install-title", text: t("pwa.iosTitle") }),
+      return card(
+        t("pwa.iosTitle"),
+        undefined,
         el("ol", { class: "ol-pwa-install-steps" }, [
           el("li", { text: t("pwa.iosStep1") }),
           el("li", { text: t("pwa.iosStep2") }),
           el("li", { text: t("pwa.iosStep3") }),
         ]),
-      ]);
-      return card;
+      );
     }
 
-    const problems = audit?.problems.length
-      ? audit.problems.join("；")
-      : t("pwa.unavailable");
-    return el("div", { class: "ol-pwa-install-card" }, [
-      el("div", { class: "ol-pwa-install-title", text: t("pwa.installTitle") }),
-      el("div", { class: "ol-pwa-install-desc", text: problems }),
-      el("div", {
-        class: "ol-pwa-field-hint",
-        text: t("pwa.httpsHint"),
-      }),
-    ]);
+    if (state.iosOtherBrowser) return card(t("pwa.iosOtherTitle"), t("pwa.iosOtherDesc"));
+
+    const secure = window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1";
+    return card(
+      t("pwa.installTitle"),
+      secure ? t("pwa.browserHint") : t("pwa.httpDesc"),
+      el("div", { class: "ol-pwa-field-hint", text: t("pwa.httpsHint") }),
+    );
   }
 
   function render(): void {
@@ -197,10 +184,19 @@ export function createAppearanceDrawer(): ModuleLifecycle {
       body.appendChild(
         renderField(
           t("drawer.platform"),
-          segmented(platformOptions(), prefs.platform, (value) => {
-            updateUserPrefs({ platform: value });
-            render();
-          }),
+          segmented<PlatformPreset>(
+            [
+              ["auto", t("drawer.auto")],
+              ["apple", "Apple"],
+              ["material", "Material"],
+              ["fluent", "Fluent"],
+            ],
+            prefs.platform,
+            (value) => {
+              updateUserPrefs({ platform: value });
+              render();
+            },
+          ),
           t("drawer.platformHint"),
         ),
       );
@@ -208,11 +204,19 @@ export function createAppearanceDrawer(): ModuleLifecycle {
       body.appendChild(
         renderField(
           t("drawer.colorMode"),
-          segmented(colorOptions(), prefs.colorMode, (value) => {
-            updateUserPrefs({ colorMode: value });
-            setColorMode(value);
-            render();
-          }),
+          segmented<ColorModePreference>(
+            [
+              ["system", t("drawer.system")],
+              ["light", t("drawer.light")],
+              ["dark", t("drawer.dark")],
+            ],
+            prefs.colorMode,
+            (value) => {
+              updateUserPrefs({ colorMode: value });
+              setColorMode(value);
+              render();
+            },
+          ),
           `${t("drawer.currentThemePrefix")}${getCurrentTheme() === "dark" ? t("drawer.dark") : t("drawer.light")}`,
         ),
       );
@@ -220,10 +224,19 @@ export function createAppearanceDrawer(): ModuleLifecycle {
       body.appendChild(
         renderField(
           t("drawer.backdrop"),
-          segmented(backdropOptions(), prefs.backdrop, (value) => {
-            updateUserPrefs({ backdrop: value });
-            render();
-          }),
+          segmented<BackdropPreset>(
+            [
+              ["aurora", t("drawer.backdropAurora")],
+              ["mesh", t("drawer.backdropMesh")],
+              ["paper", t("drawer.backdropPaper")],
+              ["clean", t("drawer.backdropClean")],
+            ],
+            prefs.backdrop,
+            (value) => {
+              updateUserPrefs({ backdrop: value });
+              render();
+            },
+          ),
           t("drawer.backdropHint"),
         ),
       );
@@ -231,15 +244,22 @@ export function createAppearanceDrawer(): ModuleLifecycle {
       body.appendChild(
         renderField(
           t("drawer.density"),
-          segmented(densityOptions(), prefs.density, (value) => {
-            updateUserPrefs({ density: value });
-            render();
-          }),
+          segmented<DensityMode>(
+            [
+              ["comfortable", t("drawer.comfortable")],
+              ["compact", t("drawer.compact")],
+            ],
+            prefs.density,
+            (value) => {
+              updateUserPrefs({ density: value });
+              render();
+            },
+          ),
         ),
       );
 
-      // Gestures toggle (only meaningful where they are enabled by the site).
-      if (site.enablePullToRefresh || site.enableSwipeBack) {
+      // Gestures toggle — only show on touch-capable devices where pull/swipe apply.
+      if (isTouchDevice() && (site.enablePullToRefresh || site.enableSwipeBack)) {
         const toggle = el("div", {
           class: "ol-pwa-switch",
           role: "switch",
@@ -247,6 +267,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
           "aria-checked": prefs.gesturesEnabled ? "true" : "false",
           "aria-label": t("drawer.gestures"),
         });
+        toggle.appendChild(el("span", { class: "ol-pwa-field-label", text: t("drawer.gestures") }));
         toggle.appendChild(el("span", { class: "ol-pwa-switch-track" }));
         const flip = (): void => {
           const next = !getUserPrefs().gesturesEnabled;
@@ -262,7 +283,10 @@ export function createAppearanceDrawer(): ModuleLifecycle {
           }
         });
         body.appendChild(
-          renderField(t("drawer.gestures"), toggle, t("drawer.gesturesHint")),
+          el("div", { class: "ol-pwa-field" }, [
+            toggle,
+            el("div", { class: "ol-pwa-field-hint", text: t("drawer.gesturesHint") }),
+          ]),
         );
       }
     } else {
@@ -327,18 +351,78 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     panel.setAttribute("inert", "");
     scrim = createScrim(root, () => setOpen(false));
     root.appendChild(panel);
+    disposer.add(attachSheetDragDismiss(panel, body, () => setOpen(false)));
 
-    // Keep the sheet/panel form in sync with the viewport.
+    // Compact bottom-left launcher fills the 769-1119px tablet/half-screen gap
+    // and remains reachable when the desktop sidebar is collapsed or on /@media & /@s/.
+    const makeLauncherBtn = (
+      iconName: Parameters<typeof icon>[0],
+      action: string,
+      label: string,
+      onClick: () => void,
+      title = label,
+    ): HTMLButtonElement => {
+      const btn = el("button", {
+        class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
+        type: "button",
+        "data-ol-action": action,
+        "aria-label": label,
+        title,
+      });
+      btn.appendChild(icon(iconName));
+      btn.addEventListener("click", onClick);
+      return btn;
+    };
+
+    launcher = el("div", {
+      class: "ol-pwa-launcher",
+      "data-visible": "false",
+      "aria-hidden": "true",
+    });
+    launcher.appendChild(
+      makeLauncherBtn(
+        "palette",
+        "appearance",
+        t("drawer.aria"),
+        () => {
+          render();
+          setOpen(true);
+        },
+        `${t("drawer.aria")} (Ctrl/Cmd + ,)`,
+      ),
+    );
+    if (isModuleEnabled("bottomNav")) {
+      launcher.appendChild(
+        makeLauncherBtn("star", "favorites", t("fav.title"), () => {
+          document.dispatchEvent(new CustomEvent("ol-pwa:open-favorites"));
+        }),
+      );
+    }
+    root.appendChild(launcher);
+
+    const sidebarAttrObserver = new MutationObserver(() => syncLauncher());
+    sidebarAttrObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-ol-sidebar", "data-ol-route"],
+    });
+    disposer.add(() => sidebarAttrObserver.disconnect());
+
+    // Keep the sheet/panel form and fallback launcher in sync with the viewport.
     unsubs.push(
       watchMedia("(max-width: 768px)", () => {
-        if (!panel) return;
-        panel.dataset.form = isMobileViewport() ? "sheet" : "panel";
+        if (panel) panel.dataset.form = isMobileViewport() ? "sheet" : "panel";
+        syncLauncher();
       }),
     );
+    unsubs.push(
+      watchMedia("(min-width: 1120px)", () => syncLauncher()),
+    );
+    unsubs.push(onRouteChange(() => syncLauncher()));
 
     unsubs.push(
       subscribePrefs(() => {
         if (isOpen) render();
+        syncLauncher();
       }),
     );
     unsubs.push(
@@ -362,6 +446,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     disposer.add(() => document.removeEventListener("keydown", onKeyDown));
 
     render();
+    syncLauncher();
     drawer = {
       open() {
         render();
@@ -395,12 +480,15 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     releaseTrap = null;
     scrim?.destroy();
     scrim = null;
+    launcher?.remove();
+    launcher = null;
     panel?.remove();
     panel = null;
     body = null;
     drawer = null;
     isOpen = false;
-    delete document.documentElement.dataset.olSheet;
+    openListeners.clear();
+    setSheetOpenState("appearance", false);
   }
 
   return { id: "appearanceDrawer", mount, unmount };

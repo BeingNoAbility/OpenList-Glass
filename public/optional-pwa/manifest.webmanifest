@@ -8,9 +8,8 @@
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#f5f6f8",
+  "background_color": "#0f1116",
   "theme_color": "#0a84ff",
-  "lang": "zh-CN",
   "dir": "ltr",
   "categories": ["productivity", "utilities"],
   "icons": [
@@ -39,17 +38,10 @@
       "purpose": "maskable"
     },
     {
-      "src": "https://res.oplist.org/logo/logo.svg",
+      "src": "/ol-pwa-icons/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
-    }
-  ],
-  "shortcuts": [
-    {
-      "name": "媒体库",
-      "short_name": "媒体",
-      "url": "/@media/video"
     }
   ]
 }

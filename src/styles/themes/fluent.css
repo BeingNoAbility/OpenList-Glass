@@ -131,11 +131,39 @@ html[data-ol-platform="fluent"] .ol-pwa-segmented {
   border: 1px solid var(--ol-border);
 }
 
-html[data-ol-platform="fluent"] .ol-pwa-segmented button[aria-pressed="true"] {
+html[data-ol-platform="fluent"] .ol-pwa-segmented button[aria-pressed="true"],
+html[data-ol-platform="fluent"] .ol-pwa-segmented button[aria-selected="true"] {
   background: var(--ol-surface-elevated);
   border-radius: calc(var(--ol-radius-sm) - 1px);
   box-shadow: 0 1px 2px rgba(16, 19, 26, 0.14), inset 0 -2px 0 0 var(--ol-accent);
   color: var(--ol-text);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-switch-track {
+  width: 40px;
+  height: 20px;
+  background: transparent;
+  border: 1.5px solid var(--ol-text-muted);
+  box-sizing: border-box;
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-switch-track::after {
+  top: 2px;
+  left: 3px;
+  width: 13px;
+  height: 13px;
+  background: var(--ol-text-secondary);
+  box-shadow: none;
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-switch[aria-checked="true"] .ol-pwa-switch-track {
+  background: var(--ol-accent);
+  border-color: var(--ol-accent);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-switch[aria-checked="true"] .ol-pwa-switch-track::after {
+  background: var(--ol-accent-fg);
+  transform: translateX(18px);
 }
 
 html[data-ol-platform="fluent"] .toolbar-toggle,
@@ -148,7 +176,9 @@ html[data-ol-platform="fluent"] .left-toolbar {
 
 html[data-ol-platform="fluent"] .ol-pwa-sheet,
 html[data-ol-platform="fluent"] .ol-pwa-drawer {
-  background: var(--ol-chrome-bg);
+  background: color-mix(in srgb, var(--ol-chrome-bg) 88%, transparent);
+  backdrop-filter: var(--ol-blur-strong);
+  -webkit-backdrop-filter: var(--ol-blur-strong);
 }
 
 html[data-ol-platform="fluent"] .ol-pwa-sheet,

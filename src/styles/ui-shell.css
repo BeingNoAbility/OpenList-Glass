@@ -348,7 +348,8 @@
   color: var(--ol-text);
 }
 
-.ol-pwa-segmented button[aria-pressed="true"] {
+.ol-pwa-segmented button[aria-pressed="true"],
+.ol-pwa-segmented button[aria-selected="true"] {
   background: var(--ol-surface-elevated);
   color: var(--ol-text);
   box-shadow: 0 1px 2px rgba(16, 19, 26, 0.12);
@@ -426,6 +427,16 @@
 }
 
 /* Favorites & recent list inside mobile sheet */
+.ol-pwa-fav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ol-pwa-fav-actions > .ol-pwa-btn:first-child {
+  flex: 1 1 auto;
+}
+
 .ol-pwa-fav-list {
   display: flex;
   flex-direction: column;
@@ -654,6 +665,40 @@ html[data-ol-theme="dark"] .ol-pwa-sidebar-item[aria-current="page"] {
   min-width: 0;
 }
 
+.ol-pwa-sidebar-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ol-radius-xs);
+  background: transparent;
+  color: var(--ol-text-faint);
+  cursor: pointer;
+  flex: 0 0 auto;
+  opacity: 0;
+  transition: opacity var(--ol-duration-fast) var(--ol-ease-out),
+    background var(--ol-duration-fast) var(--ol-ease-out),
+    color var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.ol-pwa-sidebar-remove .ol-pwa-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.ol-pwa-sidebar-fav-row:hover .ol-pwa-sidebar-remove,
+.ol-pwa-sidebar-fav-row:focus-within .ol-pwa-sidebar-remove {
+  opacity: 1;
+}
+
+.ol-pwa-sidebar-remove:hover {
+  background: var(--ol-surface-hover);
+  color: var(--ol-text);
+}
+
 .ol-pwa-sidebar-twisty {
   display: inline-flex;
   align-items: center;
@@ -747,6 +792,41 @@ html[data-ol-theme="dark"] .ol-pwa-sidebar-item[aria-current="page"] {
 
 .ol-pwa-sidebar-toggle[data-visible="true"] {
   display: inline-flex;
+}
+
+/* Fallback bottom-left launcher (769-1119px tablets / collapsed sidebar / /@media) */
+.ol-pwa-launcher {
+  position: fixed;
+  left: max(var(--ol-safe-left), 14px);
+  bottom: max(var(--ol-safe-bottom), 16px);
+  z-index: 65;
+  display: none;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--ol-radius-pill);
+  border: 1px solid var(--ol-border);
+  background: var(--ol-chrome-bg-translucent);
+  backdrop-filter: var(--ol-blur);
+  -webkit-backdrop-filter: var(--ol-blur);
+  box-shadow: var(--ol-shadow-float);
+}
+
+.ol-pwa-launcher[data-visible="true"] {
+  display: inline-flex;
+}
+
+.ol-pwa-launcher .ol-pwa-btn--icon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--ol-radius-pill);
+  color: var(--ol-text-secondary);
+}
+
+html[data-ol-sheet="true"] .ol-pwa-launcher,
+html[data-ol-lightbox="open"] .ol-pwa-launcher {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* ==========================================================================
@@ -984,6 +1064,12 @@ html[data-ol-sheet="true"] .center-toolbar {
    Native-style Image Lightbox (zero-lag lazy gallery + swipe-down dismiss)
    ========================================================================== */
 
+html[data-ol-lightbox="open"],
+html[data-ol-lightbox="open"] body {
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
 html[data-ol-lightbox="open"] .left-toolbar-box {
   opacity: 0 !important;
   pointer-events: none !important;
@@ -1067,9 +1153,22 @@ html[data-ol-lightbox="open"] .left-toolbar-box {
   border-radius: var(--ol-radius-md);
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
+  text-decoration: none;
   cursor: pointer;
   transition: background var(--ol-duration-fast) var(--ol-ease-out),
     transform var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.ol-pwa-lightbox[data-chrome-hidden="true"] .ol-pwa-lb-bar,
+.ol-pwa-lightbox[data-chrome-hidden="true"] .ol-pwa-lb-nav,
+.ol-pwa-lightbox[data-chrome-hidden="true"] .ol-pwa-lb-hint {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ol-pwa-lb-bar,
+.ol-pwa-lb-hint {
+  transition: opacity var(--ol-duration-fast) var(--ol-ease-out);
 }
 
 .ol-pwa-lb-btn:hover {
@@ -1204,10 +1303,8 @@ html[data-ol-lightbox="open"] .left-toolbar-box {
 }
 
 /* Avoid drawing a full-panel browser focus ring when dialogs/drawers receive
-   programmatic focus on open; interactive controls inside keep :focus-visible. */
-.ol-pwa-drawer:focus,
-.ol-pwa-sheet:focus,
-.ol-pwa-lightbox:focus,
-.ol-pwa-dialog:focus {
+   programmatic focus on open (including keyboard-triggered :focus-visible);
+   interactive controls inside keep crisp :focus-visible outlines. */
+#ol-pwa-root :is(.ol-pwa-drawer, .ol-pwa-sheet, .ol-pwa-lightbox, .ol-pwa-dialog):is(:focus, :focus-visible) {
   outline: none;
 }

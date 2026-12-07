@@ -160,27 +160,45 @@ function openLocalSettings(): void {
 }
 
 function triggerRefresh(): void {
-  const plugin = getPlugin();
-  if (plugin) {
-    try {
-      plugin.bus.emit("tool", "refresh");
-      return;
-    } catch {
-      /* fall through to DOM fallback */
-    }
-  }
+  // OpenList-Frontend does NOT register a bus handler for `tool: "refresh"` —
+  // Right.tsx calls `usePath().refresh(undefined, true)` directly on click of
+  // the `[tips="refresh"]` icon (rendered only when the floating toolbar is open
+  // and the user has write permission).
   const tip = query<HTMLElement>(SELECTORS.refreshTip);
   if (tip) {
     tip.click();
     return;
   }
-  // Last resort: re-emit navigation to the current path (SolidJS re-fetches).
-  navigate(currentPath());
+  // When no in-DOM refresh trigger exists (collapsed toolbar or read-only user),
+  // a real page reload is the only reliable way to fetch fresh directory contents
+  // without mutating SolidJS internals.
+  window.location.reload();
 }
 
 /* ------------------------------- filesystem ------------------------------- */
 
-function decodeApiPath(raw: string): string {
+/** Read the current OpenList folder password from `?pwd=` or the `browser-password` cookie. */
+export function getFolderPassword(): string {
+  try {
+    const queryPwd = new URLSearchParams(window.location.search).get("pwd");
+    if (queryPwd) return queryPwd;
+  } catch {
+    /* ignore */
+  }
+  try {
+    const match = (document.cookie || "").match(/(?:^|;\s*)browser-password=([^;]+)/);
+    if (!match?.[1]) return "";
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return match[1];
+    }
+  } catch {
+    return "";
+  }
+}
+
+export function decodeApiPath(raw: string): string {
   return raw
     .split("/")
     .map((seg) => {
@@ -195,30 +213,21 @@ function decodeApiPath(raw: string): string {
 }
 
 async function listDirs(path: string): Promise<OpenListObj[] | null> {
-  const plugin = await ready();
-  if (!plugin) return null;
-  try {
-    const res = (await plugin.fs.list(decodeApiPath(path), "", 1, 0)) as unknown as
-      | OpenListFsListResult
-      | { code?: number; data?: OpenListFsListResult };
-    const data = "content" in res ? res : res.data;
-    if (!data || !Array.isArray(data.content)) return [];
-    return data.content.filter((item) => item.is_dir);
-  } catch (err) {
-    console.warn("[ol-pwa] listDirs failed", err);
-    return null;
-  }
+  const data = await list(path);
+  if (!data) return null;
+  return Array.isArray(data.content) ? data.content.filter((item) => item.is_dir) : [];
 }
 
 async function list(path: string): Promise<OpenListFsListResult | null> {
   const plugin = await ready();
   if (!plugin) return null;
   try {
-    const res = (await plugin.fs.list(decodeApiPath(path), "", 1, 0)) as unknown as
+    const res = (await plugin.fs.list(decodeApiPath(path), getFolderPassword(), 1, 0)) as unknown as
       | OpenListFsListResult
       | { code?: number; data?: OpenListFsListResult };
     return "content" in res ? res : (res.data ?? null);
-  } catch {
+  } catch (err) {
+    console.warn("[ol-pwa] fs.list failed", err);
     return null;
   }
 }

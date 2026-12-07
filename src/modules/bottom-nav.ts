@@ -16,8 +16,15 @@ import { isMobileViewport, watchMedia } from "../core/platform";
 import { getCurrentDirPath, getCurrentRoute, onRouteChange } from "../core/route";
 import { SELECTORS, query } from "../core/selectors";
 import type { ModuleLifecycle, RouteKind } from "../types/config";
-import { getAppearanceDrawer } from "./appearance-drawer";
-import { activateFocusTrap, createDisposer, createScrim, type Disposer } from "./ui-kit";
+import { getAppearanceDrawer, onDrawerOpenChange } from "./appearance-drawer";
+import {
+  activateFocusTrap,
+  attachSheetDragDismiss,
+  createDisposer,
+  createScrim,
+  setSheetOpenState,
+  type Disposer,
+} from "./ui-kit";
 import { getInstallState, onInstallStateChange } from "./pwa";
 
 interface TabItem {
@@ -33,7 +40,17 @@ const HIDDEN_ROUTES: RouteKind[] = ["manage", "login"];
 
 export function createBottomNav(): ModuleLifecycle {
   let bar: HTMLElement | null = null;
-  let badgeDot: HTMLElement | null = null;
+  let renderedTabSignature = "";
+  const tabElements = new Map<
+    string,
+    {
+      button: HTMLButtonElement;
+      iconWrap: HTMLElement;
+      labelEl: HTMLElement;
+      iconName: TabItem["iconName"];
+      handler: () => void;
+    }
+  >();
   let favSheet: HTMLElement | null = null;
   let favBody: HTMLElement | null = null;
   let favScrim: ReturnType<typeof createScrim> | null = null;
@@ -51,7 +68,7 @@ export function createBottomNav(): ModuleLifecycle {
     favSheet.dataset.open = next ? "true" : "false";
     favSheet.setAttribute("aria-hidden", next ? "false" : "true");
     favScrim.setOpen(next);
-    document.documentElement.dataset.olSheet = next || getAppearanceDrawer()?.isOpen() ? "true" : "false";
+    setSheetOpenState("favorites", next);
 
     if (next) {
       favSheet.removeAttribute("inert");
@@ -73,6 +90,7 @@ export function createBottomNav(): ModuleLifecycle {
     const canStar = !current.startsWith("/@manage") && !current.startsWith("/@login");
 
     if (canStar) {
+      const actionRow = el("div", { class: "ol-pwa-fav-actions" });
       const starred = isFavorite(current);
       const starBtn = el(
         "button",
@@ -91,7 +109,21 @@ export function createBottomNav(): ModuleLifecycle {
         toggleFavorite(current);
         renderFavSheet();
       });
-      favBody.appendChild(starBtn);
+      actionRow.appendChild(starBtn);
+
+      if (current !== "/") {
+        const homeBtn = el("button", { class: "ol-pwa-btn", type: "button" }, [
+          icon("home"),
+          el("span", { text: t("fav.home") }),
+        ]);
+        homeBtn.addEventListener("click", () => {
+          setFavOpen(false);
+          bridge.navigate("/");
+        });
+        actionRow.appendChild(homeBtn);
+      }
+
+      favBody.appendChild(actionRow);
     }
 
     // Segmented tab switch: Favorites / Recent
@@ -101,7 +133,7 @@ export function createBottomNav(): ModuleLifecycle {
         type: "button",
         role: "tab",
         "data-fav-tab": key,
-        "aria-pressed": favTab === key ? "true" : "false",
+        "aria-selected": favTab === key ? "true" : "false",
         text: key === "favorites" ? t("fav.tabFavorites") : t("fav.tabRecent"),
       });
       btn.addEventListener("click", () => {
@@ -259,8 +291,40 @@ export function createBottomNav(): ModuleLifecycle {
 
   function render(): void {
     if (!bar) return;
+    const tabs = buildTabs();
+    const signature = tabs.map((tab) => tab.key).join("|");
+
+    // Patch buttons in-place when the tab set hasn't changed, preserving focus & press animations.
+    if (signature === renderedTabSignature && tabElements.size === tabs.length) {
+      for (const tab of tabs) {
+        const entry = tabElements.get(tab.key);
+        if (!entry) continue;
+        entry.handler = tab.onClick;
+        if (entry.iconName !== tab.iconName) {
+          entry.iconWrap.replaceChildren(icon(tab.iconName));
+          entry.iconName = tab.iconName;
+        }
+        entry.labelEl.textContent = tab.label;
+        entry.button.setAttribute("aria-label", tab.label);
+        if (tab.isActive()) entry.button.setAttribute("aria-current", "page");
+        else entry.button.removeAttribute("aria-current");
+
+        const existingBadge = entry.button.querySelector(".ol-pwa-tabbar-badge");
+        if (tab.badge && !existingBadge) {
+          entry.button.appendChild(el("span", { class: "ol-pwa-tabbar-badge", "aria-hidden": "true" }));
+        } else if (!tab.badge && existingBadge) {
+          existingBadge.remove();
+        }
+      }
+      return;
+    }
+
+    renderedTabSignature = signature;
+    tabElements.clear();
     bar.replaceChildren();
-    for (const tab of buildTabs()) {
+    for (const tab of tabs) {
+      const iconWrap = el("span", { class: "ol-pwa-tabbar-icon" }, icon(tab.iconName));
+      const labelEl = el("span", { class: "ol-pwa-tabbar-label", text: tab.label });
       const button = el(
         "button",
         {
@@ -270,19 +334,17 @@ export function createBottomNav(): ModuleLifecycle {
           "aria-current": tab.isActive() ? "page" : null,
           "aria-label": tab.label,
         },
-        [
-          el("span", { class: "ol-pwa-tabbar-icon" }, icon(tab.iconName)),
-          el("span", { class: "ol-pwa-tabbar-label", text: tab.label }),
-        ],
+        [iconWrap, labelEl],
       );
 
       if (tab.badge) {
-        badgeDot = el("span", { class: "ol-pwa-tabbar-badge", "aria-hidden": "true" });
-        button.appendChild(badgeDot);
+        button.appendChild(el("span", { class: "ol-pwa-tabbar-badge", "aria-hidden": "true" }));
       }
 
+      const entry = { button, iconWrap, labelEl, iconName: tab.iconName, handler: tab.onClick };
+      tabElements.set(tab.key, entry);
       button.addEventListener("click", () => {
-        tab.onClick();
+        entry.handler();
         window.setTimeout(update, 0);
       });
       bar.appendChild(button);
@@ -311,6 +373,11 @@ export function createBottomNav(): ModuleLifecycle {
     favSheet = buildFavSheet();
     favSheet.setAttribute("inert", "");
     root.appendChild(favSheet);
+    disposer.add(attachSheetDragDismiss(favSheet, favBody, () => setFavOpen(false)));
+
+    const onOpenFavEvent = (): void => setFavOpen(!favOpen);
+    document.addEventListener("ol-pwa:open-favorites", onOpenFavEvent);
+    disposer.add(() => document.removeEventListener("ol-pwa:open-favorites", onOpenFavEvent));
 
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape" && favOpen) {
@@ -322,13 +389,26 @@ export function createBottomNav(): ModuleLifecycle {
     disposer.add(() => document.removeEventListener("keydown", onKeyDown));
 
     update();
-    pushRecentDir(getCurrentDirPath());
+    if (getCurrentRoute() === "home") pushRecentDir(getCurrentDirPath());
+
+    // Native iOS feel: hide the bar while scrolling down, reveal on scroll up.
+    let lastY = window.scrollY;
+    let ticking = false;
 
     unsubs.push(
-      onRouteChange(() => {
-        pushRecentDir(getCurrentDirPath());
+      onRouteChange((route) => {
+        if (route === "home") pushRecentDir(getCurrentDirPath());
+        // Always reveal the tab bar on route transitions so entering a short non-scrollable
+        // folder can never strand the bar offscreen.
+        if (bar) bar.dataset.collapsed = "false";
+        lastY = window.scrollY;
         update();
         if (favOpen) renderFavSheet();
+      }),
+    );
+    unsubs.push(
+      onDrawerOpenChange(() => {
+        update();
       }),
     );
     unsubs.push(
@@ -343,9 +423,6 @@ export function createBottomNav(): ModuleLifecycle {
       }),
     );
 
-    // Native iOS feel: hide the bar while scrolling down, reveal on scroll up.
-    let lastY = window.scrollY;
-    let ticking = false;
     const onScroll = (): void => {
       if (ticking) return;
       ticking = true;
@@ -383,7 +460,8 @@ export function createBottomNav(): ModuleLifecycle {
     favBody = null;
     bar?.remove();
     bar = null;
-    badgeDot = null;
+    renderedTabSignature = "";
+    tabElements.clear();
   }
 
   return { id: "bottomNav", mount, unmount };

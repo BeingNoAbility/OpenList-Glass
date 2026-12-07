@@ -1,11 +1,10 @@
 import "./styles/index.css";
 import "./types/openlist";
 
-import { getSiteConfig, getUserPrefs, isModuleEnabled, subscribePrefs } from "./core/config";
+import { getSiteConfig, getUserPrefs, hasStoredColorMode, isModuleEnabled, subscribePrefs } from "./core/config";
 import { getPwaRoot, onDomReady } from "./core/dom-root";
 import { applyPlatformAttributes, resolvePlatform, watchMedia } from "./core/platform";
 import { startRouteTracking, stopRouteTracking } from "./core/route";
-import { query, SELECTORS } from "./core/selectors";
 import {
   applyAccentColor,
   setColorMode,
@@ -23,6 +22,7 @@ import {
   unmountAllModules,
   unmountModule,
 } from "./modules/index";
+import { clearAllSheetStates } from "./modules/ui-kit";
 import { createLightbox } from "./modules/lightbox";
 import { createMediaCompat } from "./modules/media-compat";
 import { createPwaModule } from "./modules/pwa";
@@ -113,14 +113,17 @@ function start(): void {
 
   const initialMode = resolveInitialColorMode();
   setColorMode(initialMode);
-  // Guard against Hope UI resetting `.hope-ui-dark` during late hydration on first paint / PWA cold start.
-  const reapplySystem = () => {
-    if (getUserPrefs().colorMode === "system") setColorMode("system");
-  };
-  window.requestAnimationFrame(reapplySystem);
-  if (document.readyState !== "complete") {
-    window.addEventListener("load", reapplySystem, { once: true });
-    mediaUnsubscribes.push(() => window.removeEventListener("load", reapplySystem));
+  // Guard against Hope UI resetting `.hope-ui-dark` during late hydration on first paint / PWA cold start,
+  // while never overwriting an explicit light/dark toggle made by the visitor.
+  if (initialMode === "system") {
+    const reapplySystem = () => {
+      if (getUserPrefs().colorMode === "system") setColorMode("system");
+    };
+    window.requestAnimationFrame(reapplySystem);
+    if (document.readyState !== "complete") {
+      window.addEventListener("load", reapplySystem, { once: true });
+      mediaUnsubscribes.push(() => window.removeEventListener("load", reapplySystem));
+    }
   }
 
   startRouteTracking();
@@ -140,7 +143,6 @@ function start(): void {
   mediaUnsubscribes.push(
     watchMedia("(display-mode: standalone)", () => applyLook()),
   );
-  mediaUnsubscribes.push(startLargeListGuard());
 
   // 5. Modules.
   for (const name of MODULE_ORDER) {
@@ -159,36 +161,10 @@ function mountEnabledModules(): void {
   }
 }
 
-/** Auto-throttle heavy ambient motion/blur when a folder renders >= 120 items. */
-function startLargeListGuard(): () => void {
-  let rafId = 0;
-  const check = () => {
-    rafId = 0;
-    const box = query(SELECTORS.objBox);
-    const count = box ? box.querySelectorAll(`${SELECTORS.listItem}, ${SELECTORS.gridItem}`).length : 0;
-    if (count >= 120) {
-      document.documentElement.dataset.olLargeList = "true";
-    } else {
-      delete document.documentElement.dataset.olLargeList;
-    }
-  };
-  const schedule = () => {
-    if (!rafId) rafId = window.requestAnimationFrame(check);
-  };
-  const rootEl = query(SELECTORS.appRoot) ?? document.body;
-  const observer = new MutationObserver(schedule);
-  observer.observe(rootEl, { childList: true, subtree: true });
-  schedule();
-  return () => {
-    observer.disconnect();
-    if (rafId) window.cancelAnimationFrame(rafId);
-    delete document.documentElement.dataset.olLargeList;
-  };
-}
-
 function resolveInitialColorMode(): "system" | "light" | "dark" {
-  const pref = getUserPrefs().colorMode;
-  if (pref === "light" || pref === "dark") return pref;
+  // If the visitor has stored a theme preference in ol_pwa_prefs_v1 (including explicit "system"),
+  // honor it directly so stale hope-ui-color-mode from yesterday's OS dark mode cannot cause a flash.
+  if (hasStoredColorMode()) return getUserPrefs().colorMode;
   try {
     const raw = window.localStorage.getItem("hope-ui-color-mode");
     return raw === "light" || raw === "dark" ? raw : "system";
@@ -213,6 +189,7 @@ export function destroy(): void {
   mediaUnsubscribes = [];
 
   unmountAllModules();
+  clearAllSheetStates();
   stopRouteTracking();
   stopThemeSync();
   getPwaRoot().replaceChildren();
@@ -221,19 +198,9 @@ export function destroy(): void {
   root.classList.remove("ol-pwa-active");
   root.style.removeProperty("--ol-wallpaper");
   root.style.removeProperty("--ol-wallpaper-opacity");
-  delete root.dataset.olReady;
-  delete root.dataset.olPlatform;
-  delete root.dataset.olDensity;
-  delete root.dataset.olStandalone;
-  delete root.dataset.olTouch;
-  delete root.dataset.olTheme;
-  delete root.dataset.olRoute;
-  delete root.dataset.olPath;
-  delete root.dataset.olWallpaper;
-  delete root.dataset.olBackdrop;
-  delete root.dataset.olGlass;
-  delete root.dataset.olBackdropMotion;
-  delete root.dataset.olHideFooter;
+  for (const key of Object.keys(root.dataset)) {
+    if (key.startsWith("ol")) delete root.dataset[key];
+  }
 }
 
 onDomReady(start);

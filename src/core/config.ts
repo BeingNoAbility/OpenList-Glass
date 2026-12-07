@@ -99,7 +99,7 @@ export function getSiteConfig(): ResolvedConfig {
       DEFAULT_CONFIG.desktopSidebarDefaultOpen,
     ),
     allowUserCustomization: asBoolean(raw.allowUserCustomization, DEFAULT_CONFIG.allowUserCustomization),
-    swUrl: asString(raw.swUrl, DEFAULT_CONFIG.swUrl) || DEFAULT_CONFIG.swUrl,
+    swUrl: asString(raw.swUrl, DEFAULT_CONFIG.swUrl).trim(),
     modules,
   };
 
@@ -127,59 +127,27 @@ function persistPrefs(prefs: UserPreferences): void {
   }
 }
 
-export function getUserPrefs(): UserPreferences {
-  if (cachedPrefs) return cachedPrefs;
-
-  const site = getSiteConfig();
-  const stored = readStoredPrefs();
-
-  cachedPrefs = {
-    platform: isPlatformPreset(stored.platform) ? stored.platform : site.platform,
-    colorMode: isColorMode(stored.colorMode) ? stored.colorMode : "system",
-    density: isDensity(stored.density) ? stored.density : site.density,
-    backdrop: isBackdrop(stored.backdrop) ? stored.backdrop : site.backdrop,
-    gesturesEnabled: asBoolean(stored.gesturesEnabled, true),
-    desktopSidebarOpen: asBoolean(stored.desktopSidebarOpen, site.desktopSidebarDefaultOpen),
-    desktopSidebarWidth: clampSidebarWidth(stored.desktopSidebarWidth),
-  };
-
-  return cachedPrefs;
+export function hasStoredColorMode(): boolean {
+  return isColorMode(readStoredPrefs().colorMode);
 }
 
-export function updateUserPrefs(partial: Partial<UserPreferences>): UserPreferences {
-  const current = getUserPrefs();
-  const next: UserPreferences = {
-    platform: isPlatformPreset(partial.platform) ? partial.platform : current.platform,
-    colorMode: isColorMode(partial.colorMode) ? partial.colorMode : current.colorMode,
-    density: isDensity(partial.density) ? partial.density : current.density,
-    backdrop: isBackdrop(partial.backdrop) ? partial.backdrop : current.backdrop,
-    gesturesEnabled:
-      typeof partial.gesturesEnabled === "boolean" ? partial.gesturesEnabled : current.gesturesEnabled,
+function sanitizePrefs(source: Partial<UserPreferences>, base: UserPreferences): UserPreferences {
+  return {
+    platform: isPlatformPreset(source.platform) ? source.platform : base.platform,
+    colorMode: isColorMode(source.colorMode) ? source.colorMode : base.colorMode,
+    density: isDensity(source.density) ? source.density : base.density,
+    backdrop: isBackdrop(source.backdrop) ? source.backdrop : base.backdrop,
+    gesturesEnabled: typeof source.gesturesEnabled === "boolean" ? source.gesturesEnabled : base.gesturesEnabled,
     desktopSidebarOpen:
-      typeof partial.desktopSidebarOpen === "boolean"
-        ? partial.desktopSidebarOpen
-        : current.desktopSidebarOpen,
+      typeof source.desktopSidebarOpen === "boolean" ? source.desktopSidebarOpen : base.desktopSidebarOpen,
     desktopSidebarWidth:
-      partial.desktopSidebarWidth === undefined
-        ? current.desktopSidebarWidth
-        : clampSidebarWidth(partial.desktopSidebarWidth),
+      source.desktopSidebarWidth === undefined ? base.desktopSidebarWidth : clampSidebarWidth(source.desktopSidebarWidth),
   };
-
-  cachedPrefs = next;
-  persistPrefs(next);
-  for (const listener of listeners) {
-    try {
-      listener(next);
-    } catch (err) {
-      console.warn("[ol-pwa] prefs listener failed", err);
-    }
-  }
-  return next;
 }
 
-export function resetUserPrefs(): UserPreferences {
+function defaultPrefsForSite(): UserPreferences {
   const site = getSiteConfig();
-  cachedPrefs = {
+  return {
     platform: site.platform,
     colorMode: "system",
     density: site.density,
@@ -188,14 +156,34 @@ export function resetUserPrefs(): UserPreferences {
     desktopSidebarOpen: site.desktopSidebarDefaultOpen,
     desktopSidebarWidth: DEFAULT_PREFS.desktopSidebarWidth,
   };
-  persistPrefs(cachedPrefs);
+}
+
+function emitPrefs(prefs: UserPreferences): void {
   for (const listener of listeners) {
     try {
-      listener(cachedPrefs);
+      listener(prefs);
     } catch (err) {
       console.warn("[ol-pwa] prefs listener failed", err);
     }
   }
+}
+
+export function getUserPrefs(): UserPreferences {
+  if (!cachedPrefs) cachedPrefs = sanitizePrefs(readStoredPrefs(), defaultPrefsForSite());
+  return cachedPrefs;
+}
+
+export function updateUserPrefs(partial: Partial<UserPreferences>): UserPreferences {
+  cachedPrefs = sanitizePrefs(partial, getUserPrefs());
+  persistPrefs(cachedPrefs);
+  emitPrefs(cachedPrefs);
+  return cachedPrefs;
+}
+
+export function resetUserPrefs(): UserPreferences {
+  cachedPrefs = defaultPrefsForSite();
+  persistPrefs(cachedPrefs);
+  emitPrefs(cachedPrefs);
   return cachedPrefs;
 }
 

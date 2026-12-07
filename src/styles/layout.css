@@ -269,10 +269,6 @@ html[data-ol-standalone="true"] body {
     padding-bottom: calc(var(--ol-tabbar-h) + var(--ol-safe-bottom) + var(--ol-space-4) + var(--ol-music-bar-offset));
   }
 
-  .footer {
-    margin-bottom: calc(var(--ol-tabbar-h) + var(--ol-safe-bottom) + var(--ol-music-bar-offset));
-  }
-
   /* When the theme bar is absent the inset would just be dead space. */
   html[data-ol-route="manage"] #root,
   html[data-ol-route="login"] #root {
@@ -295,7 +291,8 @@ html[data-ol-wallpaper="true"] .ol-pwa-tabbar {
   -webkit-backdrop-filter: var(--ol-blur-strong);
 }
 
-html[data-ol-wallpaper="true"] .obj-box {
+html[data-ol-wallpaper="true"] .obj-box,
+html[data-ol-platform][data-ol-wallpaper="true"] .obj-box {
   background-color: color-mix(in srgb, var(--ol-surface) 86%, transparent) !important;
 }
 

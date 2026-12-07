@@ -1,5 +1,5 @@
 import type { ColorModePreference } from "../types/config";
-import { getSiteConfig, getUserPrefs } from "./config";
+import { getSiteConfig, getUserPrefs, updateUserPrefs } from "./config";
 import { SELECTORS } from "./selectors";
 import { prefersDarkScheme } from "./platform";
 
@@ -13,6 +13,8 @@ let currentTheme: "light" | "dark" = "light";
 let observer: MutationObserver | null = null;
 let mediaUnsubscribe: (() => void) | null = null;
 let started = false;
+let applyingInternal = false;
+let lastWrittenHopeMode: "light" | "dark" | null = null;
 
 function hasHopeDarkClass(node: Element | null): boolean {
   return !!node && node.classList.contains("hope-ui-dark");
@@ -42,8 +44,28 @@ function emitTheme(): void {
   }
 }
 
+function readHopeColorMode(): "light" | "dark" | null {
+  try {
+    const raw = window.localStorage.getItem(HOPE_COLOR_MODE_KEY);
+    return raw === "light" || raw === "dark" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
 function syncTheme(): void {
   const next = detectTheme();
+  if (!applyingInternal && lastWrittenHopeMode !== null) {
+    const storedHope = readHopeColorMode();
+    if (storedHope && storedHope === next && storedHope !== lastWrittenHopeMode) {
+      // The user clicked OpenList's native light/dark toggle — mirror it into user prefs
+      // so the Appearance drawer and subsequent page loads agree with Hope UI.
+      lastWrittenHopeMode = storedHope;
+      if (getUserPrefs().colorMode !== storedHope) {
+        updateUserPrefs({ colorMode: storedHope });
+      }
+    }
+  }
   if (next === currentTheme && document.documentElement.dataset.olTheme === next) {
     syncMetaThemeColor();
     return;
@@ -205,11 +227,18 @@ function applyHopeDarkClass(dark: boolean): void {
  */
 export function setColorMode(mode: ColorModePreference): void {
   const dark = mode === "dark" || (mode === "system" && prefersDarkScheme());
-  // Hope UI only understands "light" | "dark" in hope-ui-color-mode; writing "system"
-  // causes Hope UI to fall back to light mode after late hydration in a fresh PWA.
-  writeHopeColorMode(dark ? "dark" : "light");
-  applyHopeDarkClass(dark);
-  syncTheme();
+  const resolved: "light" | "dark" = dark ? "dark" : "light";
+  applyingInternal = true;
+  lastWrittenHopeMode = resolved;
+  try {
+    // Hope UI only understands "light" | "dark" in hope-ui-color-mode; writing "system"
+    // causes Hope UI to fall back to light mode after late hydration in a fresh PWA.
+    writeHopeColorMode(resolved);
+    applyHopeDarkClass(dark);
+    syncTheme();
+  } finally {
+    applyingInternal = false;
+  }
 }
 
 export function startThemeSync(): void {
@@ -248,5 +277,7 @@ export function stopThemeSync(): void {
   mediaUnsubscribe?.();
   mediaUnsubscribe = null;
   started = false;
+  applyingInternal = false;
+  lastWrittenHopeMode = null;
   listeners.clear();
 }

@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <title>离线 · OpenList</title>
+    <title>Offline · OpenList</title>
     <style>
       :root {
         --bg: #f5f6f8;
@@ -81,13 +81,34 @@
     <main class="card">
       <div class="glyph" aria-hidden="true">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 8.5a15 15 0 0 1 18 0M6 12a10 10 0 0 1 12 0M9 15.5a5 5 0 0 1 6 0M12 19h.01" />
+          <path d="M2 2l20 20" />
+          <path d="M8.5 16.5a5 5 0 0 1 7 0" />
+          <path d="M5 12.859a10 10 0 0 1 5.17-2.69" />
+          <path d="M19 12.859a10 10 0 0 0-2.007-1.523" />
+          <path d="M2 8.82a15 15 0 0 1 4.177-2.643" />
+          <path d="M22 8.82a15 15 0 0 0-11.288-3.764" />
+          <path d="M12 20h.01" />
         </svg>
       </div>
-      <h1>当前处于离线状态</h1>
-      <p>网络连接已断开。已缓存的界面仍可浏览，重新联网后内容会自动恢复。</p>
-      <button type="button" onclick="location.reload()">重新连接</button>
-      <div class="hint">Powered by openlist-pwa</div>
+      <h1 id="title">You are offline</h1>
+      <p id="desc">Unable to reach the server right now. Check your network connection and try again.</p>
+      <button type="button" id="retry">Retry</button>
+      <div class="hint">OpenList-Glass</div>
     </main>
+    <script>
+      (function () {
+        var zh = (navigator.language || "").toLowerCase().indexOf("zh") === 0;
+        if (zh) {
+          document.documentElement.lang = "zh-CN";
+          document.title = "离线 · OpenList";
+          document.getElementById("title").textContent = "当前处于离线状态";
+          document.getElementById("desc").textContent = "网络连接已断开，暂时无法访问服务器。恢复网络后点击下方按钮重新加载。";
+          document.getElementById("retry").textContent = "重新连接";
+        }
+        document.getElementById("retry").addEventListener("click", function () {
+          location.reload();
+        });
+      })();
+    </script>
   </body>
 </html>

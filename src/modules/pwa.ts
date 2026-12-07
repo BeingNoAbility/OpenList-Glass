@@ -23,6 +23,7 @@ export interface InstallState {
   canInstall: boolean;
   standalone: boolean;
   ios: boolean;
+  iosOtherBrowser: boolean;
   installed: boolean;
 }
 
@@ -40,17 +41,24 @@ let installState: InstallState = {
   canInstall: false,
   standalone: false,
   ios: false,
+  iosOtherBrowser: false,
   installed: false,
 };
 let manifestAudit: ManifestAudit | null = null;
 
-function isIosSafari(): boolean {
+function isIosDevice(): boolean {
   const ua = navigator.userAgent;
-  const isIos = /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  if (!isIos) return false;
+  return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+
+function isIosSafari(): boolean {
+  if (!isIosDevice()) return false;
   // Chrome/Firefox/Edge on iOS cannot install PWAs — only Safari can.
-  const isOtherBrowser = /CriOS|FxiOS|EdgiOS|OPiOS|mercury/i.test(ua);
-  return !isOtherBrowser;
+  return !/CriOS|FxiOS|EdgiOS|OPiOS|mercury/i.test(navigator.userAgent);
+}
+
+function isIosOtherBrowser(): boolean {
+  return isIosDevice() && !isIosSafari();
 }
 
 function computeState(): InstallState {
@@ -58,6 +66,7 @@ function computeState(): InstallState {
     canInstall: deferredPrompt !== null,
     standalone: isStandalonePwa(),
     ios: isIosSafari(),
+    iosOtherBrowser: isIosOtherBrowser(),
     installed: isStandalonePwa() || installState.installed,
   };
 }
@@ -159,30 +168,32 @@ export async function auditManifest(): Promise<ManifestAudit> {
   };
 
   if (!link) {
-    result.problems.push('no <link rel="manifest"> found');
+    result.problems.push("missing manifest");
     manifestAudit = result;
     return result;
   }
-  if (!secure) result.problems.push("not a secure context (HTTPS required)");
+  if (!secure) result.problems.push("https required");
 
   try {
     const res = await fetch(link.href, { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = (await res.json()) as {
       display?: string;
-      icons?: Array<{ sizes?: string; type?: string; purpose?: string }>;
+      icons?: Array<{ src?: string; sizes?: string; type?: string; purpose?: string }>;
     };
 
     result.display = json.display ?? null;
     const display = (json.display ?? "").toLowerCase();
     if (!["standalone", "minimal-ui", "fullscreen", "window-controls-overlay"].includes(display)) {
-      result.problems.push(`display "${json.display ?? "unset"}" is not app-like`);
+      result.problems.push(`display=${json.display ?? "unset"}`);
     }
 
     for (const icon of json.icons ?? []) {
+      const src = (icon.src ?? "").toLowerCase();
       const sizes = (icon.sizes ?? "").toLowerCase();
       const type = (icon.type ?? "").toLowerCase();
-      if (sizes.includes("any") || type.includes("svg")) result.hasSvgIcon = true;
+      // OpenList's Go backend emits sizes:"any" even for PNG logos; only real SVGs count as vector icons.
+      if (type.includes("svg") || /\.svg(\?|#|$)/.test(src)) result.hasSvgIcon = true;
       const numeric = sizes.split(/\s+/).map((s) => Number.parseInt(s, 10)).filter(Number.isFinite);
       for (const size of numeric) {
         if (size >= 192) result.has192 = true;
@@ -190,10 +201,10 @@ export async function auditManifest(): Promise<ManifestAudit> {
       }
     }
 
-    if (!result.hasSvgIcon && !result.has192) result.problems.push("no 192px+ icon and no SVG icon");
-    if (!result.hasSvgIcon && !result.has512) result.problems.push("no 512px+ icon and no SVG icon");
+    if (!result.hasSvgIcon && !result.has192) result.problems.push("missing 192px/svg icon");
+    if (!result.hasSvgIcon && !result.has512) result.problems.push("missing 512px/svg icon");
   } catch (err) {
-    result.problems.push(`manifest could not be read: ${(err as Error).message}`);
+    result.problems.push(`manifest error: ${(err as Error).message}`);
   }
 
   result.ok = result.problems.length === 0;
@@ -206,6 +217,17 @@ export async function auditManifest(): Promise<ManifestAudit> {
 /* -------------------------------------------------------------------------- */
 /*                        safe service worker registration                    */
 /* -------------------------------------------------------------------------- */
+
+async function unregisterServiceWorkers(): Promise<void> {
+  if (!("serviceWorker" in navigator)) return;
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(regs.map((reg) => reg.unregister()));
+    document.documentElement.dataset.olSw = "unregistered";
+  } catch (err) {
+    console.warn("[ol-pwa] service worker unregister failed", err);
+  }
+}
 
 async function probeAndRegisterServiceWorker(swUrl: string): Promise<void> {
   if (!window.isSecureContext || !("serviceWorker" in navigator)) return;
@@ -285,7 +307,13 @@ export function createPwaModule(): ModuleLifecycle {
     });
 
     const { swUrl } = getSiteConfig();
-    void probeAndRegisterServiceWorker(swUrl);
+    if (swUrl.toLowerCase() === "unregister") {
+      void unregisterServiceWorkers();
+    } else if (swUrl) {
+      void probeAndRegisterServiceWorker(swUrl);
+    } else {
+      document.documentElement.dataset.olSw = "disabled";
+    }
   }
 
   function unmount(): void {

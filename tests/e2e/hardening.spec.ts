@@ -311,4 +311,201 @@ test.describe("chief architect hardening regressions", () => {
     await expect(lb.locator(".ol-pwa-lb-img")).toHaveCSS("opacity", "1");
     expect(requestedPaths).toContain("/相册/测试目录/sample.jpg");
   });
+
+  test("default opt-in SW skips /sw.js probe completely (zero 404/405 console noise)", async ({ page }) => {
+    const swRequests: string[] = [];
+    page.on("request", (req) => {
+      if (new URL(req.url()).pathname.endsWith("/sw.js")) swRequests.push(req.url());
+    });
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-sw", "disabled");
+    expect(swRequests).toEqual([]);
+  });
+
+  test("manifest audit flags PNG with sizes:'any' instead of falsely reporting SVG ok", async ({ page }) => {
+    await page.route("**/manifest.json", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/manifest+json",
+        body: JSON.stringify({
+          display: "standalone",
+          icons: [{ src: "https://example.com/logo.png", sizes: "any", type: "image/png" }],
+        }),
+      }),
+    );
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect
+      .poll(async () => page.getAttribute("html", "data-ol-manifest-ok"), { timeout: 10_000 })
+      .toBe("false");
+  });
+
+  test("Lightbox yields when multi-select checkboxes or dblclick mode are active", async ({ page }) => {
+    await page.goto("/Photos");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
+
+    // Simulate OpenList multi-select mode (.hope-checkbox mounted inside .obj-box)
+    await page.evaluate(() => {
+      const box = document.querySelector(".obj-box");
+      if (box) {
+        const cb = document.createElement("span");
+        cb.className = "hope-checkbox";
+        box.appendChild(cb);
+      }
+      // Prevent default anchor navigation so we stay on /Photos during the assertion
+      document.querySelectorAll<HTMLAnchorElement>('.obj-box a.list-item[href*="Sunset.jpg"]').forEach((a) => {
+        a.addEventListener("click", (e) => e.preventDefault());
+      });
+    });
+
+    await page.locator('.obj-box a.list-item[href*="Sunset.jpg"]').click();
+    await expect(page.locator(".ol-pwa-lightbox")).toHaveAttribute("data-open", "false");
+  });
+
+  test("Chinese browser locale wins over OpenList hardcoded html[lang=en]", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      locale: "zh-CN",
+      hasTouch: false,
+      ignoreHTTPSErrors: true,
+    });
+    const page = await context.newPage();
+    await page.goto("http://127.0.0.1:4173/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".ol-pwa-drawer-title")).toHaveText("外观与体验");
+    await context.close();
+  });
+
+  test("Apple skin renders inset hairline dividers on Motion-wrapped list rows", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.OPENLIST_PWA_CONFIG = { platform: "apple" };
+    });
+    await page.goto("/Photos");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".list-item").nth(1)).toBeVisible();
+
+    const divider = await page.evaluate(() => {
+      const second = document.querySelectorAll(".list-item")[1];
+      if (!second) return null;
+      const cs = getComputedStyle(second, "::before");
+      return { content: cs.content, height: cs.height };
+    });
+    expect(divider?.content).toBe('""');
+    expect(Number.parseFloat(divider?.height ?? "0")).toBeGreaterThan(0);
+  });
+
+  test("tablet/mid-viewport (900px) exposes fallback bottom-left launcher for Appearance and Favorites", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 900, height: 800 },
+      ignoreHTTPSErrors: true,
+    });
+    const page = await context.newPage();
+    await page.goto("http://127.0.0.1:4173/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+
+    const launcher = page.locator(".ol-pwa-launcher");
+    await expect(launcher).toHaveAttribute("data-visible", "true");
+    await launcher.locator('[data-ol-action="appearance"]').click();
+    await expect(page.locator(".ol-pwa-drawer")).toHaveAttribute("data-open", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".ol-pwa-drawer")).toHaveAttribute("data-open", "false");
+
+    await launcher.locator('[data-ol-action="favorites"]').click();
+    await expect(page.locator(".ol-pwa-fav-sheet")).toHaveAttribute("data-open", "true");
+    await context.close();
+  });
+
+  test("visitor install card never leaks raw English manifestAudit developer errors", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      locale: "zh-CN",
+      hasTouch: false,
+      ignoreHTTPSErrors: true,
+    });
+    const page = await context.newPage();
+    await page.route("**/manifest.json", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/manifest+json",
+        body: JSON.stringify({
+          display: "standalone",
+          icons: [{ src: "https://example.com/logo.png", sizes: "any", type: "image/png" }],
+        }),
+      }),
+    );
+    await page.goto("http://127.0.0.1:4173/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect
+      .poll(async () => page.getAttribute("html", "data-ol-manifest-ok"), { timeout: 10_000 })
+      .toBe("false");
+
+    await page.keyboard.press("Control+,");
+    const cardText = await page.locator(".ol-pwa-install-card").textContent();
+    expect(cardText).not.toMatch(/missing|no 192px|no <link/i);
+    // Desktop non-touch device must also hide the mobile touch gestures toggle.
+    await expect(page.locator(".ol-pwa-drawer .ol-pwa-switch")).toHaveCount(0);
+    await context.close();
+  });
+
+  test("Lightbox forwards browser-password cookie, exposes original download, and closes on browser back", async ({
+    page,
+  }) => {
+    await page.goto("/Photos");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
+
+    const capturedPasswords: string[] = [];
+    await page.route("**/api/fs/get", async (route) => {
+      const body = route.request().postDataJSON() as { password?: string };
+      capturedPasswords.push(body?.password ?? "");
+      await route.continue();
+    });
+
+    await page.evaluate(() => {
+      document.cookie = "browser-password=secret42; path=/";
+    });
+
+    const beforeUrl = page.url();
+    await page.locator('.obj-box a.list-item[href*="Sunset.jpg"]').click();
+    const lb = page.locator(".ol-pwa-lightbox");
+    await expect(lb).toHaveAttribute("data-open", "true");
+    await expect(lb.locator("a.ol-pwa-lb-btn[download]")).toBeVisible();
+    await expect.poll(() => capturedPasswords.length).toBeGreaterThan(0);
+    expect(capturedPasswords[0]).toBe("secret42");
+
+    // Simulate Android hardware / edge back button (popstate): closes Lightbox without leaving /Photos.
+    await page.goBack();
+    await expect(lb).toHaveAttribute("data-open", "false");
+    expect(page.url()).toBe(beforeUrl);
+  });
+
+  test("mobile bottom tab bar resets collapsed state on route change and clears active tab on drawer close", async ({
+    page,
+  }) => {
+    test.skip(!isMobile(), "mobile-only bottom tab bar regression");
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+
+    const bar = page.locator(".ol-pwa-tabbar");
+    const appTab = page.locator('.ol-pwa-tabbar-item[data-ol-pwa-tab="appearance"]');
+    await appTab.click();
+    await expect(page.locator(".ol-pwa-drawer")).toHaveAttribute("data-open", "true");
+    await expect(appTab).toHaveAttribute("aria-current", "page");
+
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".ol-pwa-drawer")).toHaveAttribute("data-open", "false");
+    await expect(appTab).not.toHaveAttribute("aria-current", "page");
+
+    // Simulate scrolled-down collapsed state, then navigate to a short folder: bar must reappear.
+    await page.evaluate(() => {
+      const node = document.querySelector<HTMLElement>(".ol-pwa-tabbar");
+      if (node) node.dataset.collapsed = "true";
+    });
+    await page.locator(".list-item", { hasText: "Documents" }).first().click();
+    await expect(bar).toHaveAttribute("data-collapsed", "false");
+  });
 });

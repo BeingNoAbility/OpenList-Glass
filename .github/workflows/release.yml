@@ -4,6 +4,17 @@ on:
   push:
     tags:
       - "v*-pwa.*"
+  workflow_call:
+    inputs:
+      release_tag:
+        description: "Tag to publish (e.g. v4.2.10-pwa.9)"
+        required: true
+        type: string
+      publish_npm:
+        description: "Also publish to npm (via npm Trusted Publishing OIDC)"
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       publish_npm:
@@ -20,30 +31,54 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: write
+    outputs:
+      release_tag: ${{ steps.meta.outputs.release_tag }}
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+
+      - name: Resolve release tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
+          FULL_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_TAG:-}" ]; then
+            TAG="${INPUT_TAG}"
+          elif [[ "${FULL_REF}" == refs/tags/* ]]; then
+            TAG="${REF_NAME}"
+          else
+            TAG=""
+          fi
+          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: ${TAG:-<manual dry-run>}"
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           registry-url: https://registry.npmjs.org
 
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run test:unit
       - run: npm run build
 
       - name: Fetch upstream dist
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF_NAME:-}" == *-pwa.* ]]; then
-            export UPSTREAM_VERSION="${GITHUB_REF_NAME%-pwa.*}"
+          if [[ "${RELEASE_TAG:-}" == *-pwa.* ]]; then
+            export UPSTREAM_VERSION="${RELEASE_TAG%-pwa.*}"
             echo "Pinned upstream version from tag: ${UPSTREAM_VERSION}"
           fi
           npm run fetch:upstream
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - run: npm run build:dist-overlay
       - run: npm run check:contract
@@ -62,9 +97,10 @@ jobs:
           cp dist/openlist-pwa-dist-*.tar.gz release-assets/
           cp deploy/nginx-pwa.conf release-assets/
           cp deploy/caddy-pwa.conf release-assets/
-          cp public/optional-pwa/sw.js release-assets/ol-pwa-sw.js
-          cp public/optional-pwa/offline.html release-assets/ol-pwa-offline.html
-          cp public/optional-pwa/manifest.webmanifest release-assets/ol-pwa-manifest.webmanifest
+          tar -czf release-assets/optional-pwa-kit.tar.gz -C public/optional-pwa .
+          cp public/optional-pwa/sw.js release-assets/sw.js
+          cp public/optional-pwa/offline.html release-assets/offline.html
+          cp public/optional-pwa/manifest.webmanifest release-assets/manifest.webmanifest
           (cd release-assets && sha256sum ./* > SHA256SUMS.txt)
           ls -lh release-assets
 
@@ -74,37 +110,42 @@ jobs:
           path: release-assets/
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: steps.meta.outputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.meta.outputs.release_tag }}
           files: release-assets/*
           generate_release_notes: true
           body: |
             ### Installation
 
-            **Option A — zero-touch (2 lines in OpenList's “Custom header” setting):**
+            **Option A — zero-touch (2 lines in OpenList's “Custom header” setting, pin a version or self-host for production):**
             ```html
-            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@latest/dist/openlist-pwa.min.css">
-            <script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@latest/dist/openlist-pwa.min.js"></script>
+            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.8/dist/openlist-pwa.min.css">
+            <script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.8/dist/openlist-pwa.min.js"></script>
             ```
 
-            **Option B — `dist_dir` overlay (no FOUC, also themes `/@manage`):**
+            **Option B — `dist_dir` overlay (built-in dark pre-paint, also themes `/@manage`):**
             Download `openlist-pwa-dist-*.tar.gz`, extract it and point OpenList's
-            `dist_dir` setting at the extracted folder.
+            `dist_dir` setting at the extracted folder (with `cdn: ""`).
 
-            See `README.md` for configuration, and `nginx-pwa.conf` / `caddy-pwa.conf`
-            to unlock the optional service-worker offline shell.
+            **Option C — optional full PWA kit (offline shell + maskable icons):**
+            Extract `optional-pwa-kit.tar.gz` into a dedicated read-only folder (e.g. `/opt/openlist/pwa-assets`)
+            and apply `nginx-pwa.conf` or `caddy-pwa.conf`, then set `swUrl: "/sw.js"` in `OPENLIST_PWA_CONFIG`
+            (set `swUrl: "unregister"` later to cleanly roll back).
 
   npm:
     name: Publish to npm (Trusted Publishing OIDC)
     needs: build
-    if: startsWith(github.ref, 'refs/tags/') || inputs.publish_npm
+    if: needs.build.outputs.release_tag != '' || inputs.publish_npm
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.release_tag || github.ref }}
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -134,8 +175,11 @@ jobs:
   pages:
     name: Deploy docs to GitHub Pages
     needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+    if: needs.build.outputs.release_tag != ''
     runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: true
     permissions:
       contents: read
       pages: write
@@ -145,17 +189,16 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.release_tag || github.ref }}
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Sync built theme bundle into docs/demo/assets
-        run: |
-          mkdir -p docs/demo/assets
-          cp dist/openlist-pwa.min.css docs/demo/assets/
-          cp dist/openlist-pwa.min.js docs/demo/assets/
+      - name: Sync built theme bundle & docs metadata
+        run: npm run sync:docs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -127,4 +127,27 @@ test.describe("dist_dir overlay", () => {
     expect(html).toContain("data-ol-pwa-bootstrap");
     expect(html).toContain("static/openlist-pwa/openlist-pwa.min.js");
   });
+
+  test("bootstrap loads from same-origin base_path even when external cdn is set", async ({ page }) => {
+    await page.route(`http://127.0.0.1:${PORT}/`, async (route) => {
+      const res = await route.fetch();
+      const patched = (await res.text()).replace(
+        "cdn: undefined",
+        'cdn: "https://cdn.example.invalid/upstream"',
+      );
+      await route.fulfill({ response: res, body: patched });
+    });
+    const themeAssetUrls: string[] = [];
+    page.on("request", (req) => {
+      if (req.url().includes("openlist-pwa.min.")) themeAssetUrls.push(req.url());
+    });
+
+    await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "networkidle" });
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true", { timeout: 15_000 });
+    expect(themeAssetUrls.length).toBeGreaterThanOrEqual(2);
+    for (const url of themeAssetUrls) {
+      expect(url.startsWith(`http://127.0.0.1:${PORT}/static/openlist-pwa/`)).toBe(true);
+      expect(url).toContain("?v=");
+    }
+  });
 });

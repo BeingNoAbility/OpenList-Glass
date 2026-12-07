@@ -32,17 +32,14 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - run: npm ci
       - run: npm run build
 
-      - name: Sync latest theme bundle into docs/demo/assets
-        run: |
-          mkdir -p docs/demo/assets
-          cp dist/openlist-pwa.min.css docs/demo/assets/
-          cp dist/openlist-pwa.min.js docs/demo/assets/
+      - name: Sync built theme bundle & docs metadata
+        run: npm run sync:docs
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

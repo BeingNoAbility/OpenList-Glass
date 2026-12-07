@@ -124,7 +124,8 @@ html[data-ol-platform="material"] .ol-pwa-segmented {
   padding: 4px;
 }
 
-html[data-ol-platform="material"] .ol-pwa-segmented button[aria-pressed="true"] {
+html[data-ol-platform="material"] .ol-pwa-segmented button[aria-pressed="true"],
+html[data-ol-platform="material"] .ol-pwa-segmented button[aria-selected="true"] {
   background: var(--ol-accent);
   color: var(--ol-accent-fg);
   border-radius: var(--ol-radius-pill);
@@ -139,6 +140,7 @@ html[data-ol-platform="material"] .ol-pwa-segmented button {
 html[data-ol-platform="material"] .left-toolbar-box .toolbar-toggle {
   width: 52px;
   height: 52px;
+  padding: 13px;
   border-radius: 16px;
   background: var(--ol-accent) !important;
   color: var(--ol-accent-fg) !important;
