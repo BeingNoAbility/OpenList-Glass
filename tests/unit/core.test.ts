@@ -73,12 +73,14 @@ const {
 } = await import("../../src/core/config");
 const { resolveLang } = await import("../../src/core/i18n");
 const {
+  clearRecentDirs,
   getFavorites,
   getRecentDirs,
   isFavorite,
   normalizeBookmarkPath,
   pushRecentDir,
   removeFavorite,
+  removeRecentDir,
   toggleFavorite,
 } = await import("../../src/core/bookmarks");
 
@@ -215,5 +217,14 @@ describe("bookmarks and recent dirs", () => {
       getRecentDirs().map((d) => d.path),
       ["/Documents", "/Movies"],
     );
+
+    removeRecentDir("/Movies/");
+    assert.deepEqual(
+      getRecentDirs().map((d) => d.path),
+      ["/Documents"],
+    );
+
+    clearRecentDirs();
+    assert.deepEqual(getRecentDirs(), []);
   });
 });

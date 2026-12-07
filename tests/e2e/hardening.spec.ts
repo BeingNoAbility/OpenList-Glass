@@ -58,20 +58,45 @@ test.describe("chief architect hardening regressions", () => {
     expect(overflow.body).toBe("clip");
   });
 
-  test("desktop drawer panel keeps flush right edge (0px top-right radius) across all skins", async ({ page }) => {
-    test.skip(isMobile(), "desktop-only drawer panel check");
+  test("desktop drawer panel anchors cleanly to the right edge (0px top-right radius) and unified bottom-right dock merges More toolbar", async ({
+    page,
+  }) => {
+    test.skip(isMobile(), "desktop-only drawer & unified dock check");
     await page.goto("/");
     await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
 
-    await page.keyboard.press("Control+,");
+    // Unified bottom-right dock hosts Appearance + merged More trigger.
+    const launcher = page.locator(".ol-pwa-launcher");
+    await expect(launcher).toHaveAttribute("data-visible", "true");
+    const moreBtn = launcher.locator('[data-ol-action="more"]');
+    await expect(moreBtn).toBeVisible();
+    await moreBtn.click();
+    const toolbar = page.locator(".left-toolbar");
+    await expect(toolbar).toBeVisible();
+    const stacked = await page.evaluate(() => {
+      const dock = document.querySelector(".ol-pwa-launcher")?.getBoundingClientRect();
+      const tb = document.querySelector(".left-toolbar")?.getBoundingClientRect();
+      if (!dock || !tb) return null;
+      return { aboveDock: tb.bottom <= dock.top + 4, rightAligned: Math.abs(tb.right - dock.right) <= 12 };
+    });
+    expect(stacked?.aboveDock, "expanded native toolbar should pop cleanly above bottom-right dock").toBe(true);
+    await moreBtn.click();
+    await expect(toolbar).toHaveCount(0);
+
+    await launcher.locator('[data-ol-action="appearance"]').click();
     const drawer = page.locator(".ol-pwa-drawer");
     await expect(drawer).toHaveAttribute("data-form", "panel");
+    await expect(drawer).toHaveAttribute("data-open", "true");
 
     for (const skin of ["apple", "material", "fluent"] as const) {
       await drawer.locator(`.ol-pwa-segmented button[data-value="${skin}"]`).click();
       await expect(page.locator("html")).toHaveAttribute("data-ol-platform", skin);
-      const topRightRadius = await drawer.evaluate((el) => getComputedStyle(el).borderTopRightRadius);
-      expect(topRightRadius, `skin=${skin} should keep top-right corner flush`).toBe("0px");
+      const geom = await drawer.evaluate((el) => ({
+        rightGap: Math.abs(Math.round(el.getBoundingClientRect().right - window.innerWidth)),
+        topRightRadius: getComputedStyle(el).borderTopRightRadius,
+      }));
+      expect(geom.rightGap, `skin=${skin} should slide from right edge`).toBeLessThanOrEqual(1);
+      expect(geom.topRightRadius, `skin=${skin} should keep top-right corner flush`).toBe("0px");
     }
   });
 
@@ -396,7 +421,7 @@ test.describe("chief architect hardening regressions", () => {
     expect(Number.parseFloat(divider?.height ?? "0")).toBeGreaterThan(0);
   });
 
-  test("tablet/mid-viewport (900px) exposes fallback bottom-left launcher for Appearance and Favorites", async ({
+  test("tablet/mid-viewport (900px) exposes unified bottom-right dock for Favorites, Appearance and More", async ({
     browser,
   }) => {
     const context = await browser.newContext({
@@ -415,7 +440,9 @@ test.describe("chief architect hardening regressions", () => {
     await expect(page.locator(".ol-pwa-drawer")).toHaveAttribute("data-open", "false");
 
     await launcher.locator('[data-ol-action="favorites"]').click();
-    await expect(page.locator(".ol-pwa-fav-sheet")).toHaveAttribute("data-open", "true");
+    const favSheet = page.locator(".ol-pwa-fav-sheet");
+    await expect(favSheet).toHaveAttribute("data-open", "true");
+    await expect(favSheet).toHaveAttribute("data-form", "panel");
     await context.close();
   });
 
@@ -507,5 +534,41 @@ test.describe("chief architect hardening regressions", () => {
     });
     await page.locator(".list-item", { hasText: "Documents" }).first().click();
     await expect(bar).toHaveAttribute("data-collapsed", "false");
+  });
+
+  test("recent folders support single-item removal and one-click clear on desktop and mobile", async ({ page }) => {
+    await page.goto("/Documents");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await page.goto("/Movies");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+
+    if (isMobile()) {
+      await page.locator('.ol-pwa-tabbar-item[data-ol-pwa-tab="favorites"]').click();
+      const sheet = page.locator(".ol-pwa-fav-sheet");
+      await expect(sheet).toHaveAttribute("data-open", "true");
+      await sheet.locator('[data-fav-tab="recent"]').click();
+      await expect(sheet.locator('[data-fav-path="/Documents"]')).toBeVisible();
+      await expect(sheet.locator('[data-fav-path="/Movies"]')).toBeVisible();
+
+      await sheet.locator('[data-recent-remove="/Movies"]').click();
+      await expect(sheet.locator('[data-fav-path="/Movies"]')).toHaveCount(0);
+      await expect(sheet.locator('[data-fav-path="/Documents"]')).toBeVisible();
+
+      await sheet.locator('[data-ol-recent-clear="true"]').click();
+      await expect(sheet.locator('[data-fav-path="/Documents"]')).toHaveCount(0);
+      await expect(sheet.locator('[data-ol-recent-clear="true"]')).toHaveCount(0);
+    } else {
+      const sidebar = page.locator(".ol-pwa-sidebar");
+      await expect(sidebar.locator('[data-recent-remove="/Movies"]')).toBeAttached();
+      await expect(sidebar.locator('[data-recent-remove="/Documents"]')).toBeAttached();
+
+      await sidebar.locator('[data-recent-remove="/Movies"]').click({ force: true });
+      await expect(sidebar.locator('[data-recent-remove="/Movies"]')).toHaveCount(0);
+      await expect(sidebar.locator('[data-recent-remove="/Documents"]')).toBeAttached();
+
+      await sidebar.locator('[data-ol-recent-clear="true"]').click();
+      await expect(sidebar.locator('[data-recent-remove="/Documents"]')).toHaveCount(0);
+      await expect(sidebar.locator('[data-ol-recent-clear="true"]')).toHaveCount(0);
+    }
   });
 });

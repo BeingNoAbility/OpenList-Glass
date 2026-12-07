@@ -6,7 +6,7 @@
 > 桌面端常驻分栏目录树，以及分级解锁的 PWA 安装体验 —— **零前端框架运行时依赖**。
 
 <p align="center">
-  <b>~35 KB gzip</b> · OpenList ≥ 4.2.9 · MIT · 零运行时依赖 · 无需改动后端 · 100+ Playwright E2E + 核心单测护航
+  <b>~36 KB gzip</b> · OpenList ≥ 4.2.9 · MIT · 零运行时依赖 · 无需改动后端 · 100+ Playwright E2E + 核心单测护航
 </p>
 
 <p align="center">
@@ -25,11 +25,11 @@
 
 ## 快速开始（2 行代码）
 
-适用版本：**OpenList ≥ 4.2.9**（推荐 ≥ 4.2.10）。进入 OpenList 后台 → **设置 → 全局 → 自定义头部**（`customize_head`），粘贴（生产站点推荐锁定具体版本号，例如 `@1.0.8`）：
+适用版本：**OpenList ≥ 4.2.9**（推荐 ≥ 4.2.10）。进入 OpenList 后台 → **设置 → 全局 → 自定义头部**（`customize_head`），粘贴（生产站点推荐锁定具体版本号，例如 `@1.0.9`）：
 
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.8/dist/openlist-pwa.min.css">
-<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.8/dist/openlist-pwa.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.9/dist/openlist-pwa.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.9/dist/openlist-pwa.min.js"></script>
 ```
 
 保存并刷新即可生效：
@@ -56,7 +56,7 @@
 形态 B 可从 Releases 下载 `openlist-pwa-dist-<upstream>.tar.gz`，解压后在 OpenList `config.json` 中将 `dist_dir` 指向该目录（同时保持 `cdn` 为空 `""`；Docker 用户可将解压目录只读挂载至容器内如 `/opt/openlist/dist:ro` 并在配置中指定该路径）。构建脚本会**强校验** Go 后端依赖的 9 个 `index.html` 占位符，确保增强包 100% 兼容上游后端。
 
 > **形态 B 维护提醒**：配置 `dist_dir` 会覆盖 OpenList 内置前端静态文件。日后升级 OpenList 后端版本时，请同步下载对应上游版本的新 `openlist-pwa-dist-<upstream>.tar.gz`，避免前后端版本错位；若追求零维护负担，优先选择**形态 A（自托管单文件）**。
-> **双版本号说明**：npm / jsDelivr 版本号（如 `openlist-glass@1.0.8`）遵循主题自身语义化版本；GitHub Release Tag（如 `v4.2.10-pwa.9`）关联对应的上游 `OpenList-Frontend` 兼容性验证与 `dist_dir` 增强包构建。
+> **双版本号说明**：npm / jsDelivr 版本号（如 `openlist-glass@1.0.9`）遵循主题自身语义化版本；GitHub Release Tag（如 `v4.2.10-pwa.10`）关联对应的上游 `OpenList-Frontend` 兼容性验证与 `dist_dir` 增强包构建。
 
 ---
 

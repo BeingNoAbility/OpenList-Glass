@@ -181,14 +181,23 @@ html[data-ol-platform="fluent"] .ol-pwa-drawer {
   -webkit-backdrop-filter: var(--ol-blur-strong);
 }
 
-html[data-ol-platform="fluent"] .ol-pwa-sheet,
+html[data-ol-platform="fluent"] .ol-pwa-sheet[data-form="sheet"],
 html[data-ol-platform="fluent"] .ol-pwa-drawer[data-form="sheet"] {
   border-radius: var(--ol-radius-xl) var(--ol-radius-xl) 0 0;
   border-top: 1px solid var(--ol-border);
 }
 
+html[data-ol-platform="fluent"] .ol-pwa-sheet[data-form="panel"],
 html[data-ol-platform="fluent"] .ol-pwa-drawer[data-form="panel"] {
   border-radius: var(--ol-radius-lg) 0 0 var(--ol-radius-lg);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-launcher {
+  border-radius: var(--ol-radius-md);
+}
+
+html[data-ol-platform="fluent"] .ol-pwa-launcher .ol-pwa-btn--icon {
+  border-radius: var(--ol-radius-sm);
 }
 
 html[data-ol-platform="fluent"] .ol-pwa-sidebar {

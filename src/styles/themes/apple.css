@@ -202,11 +202,12 @@ html[data-ol-platform="apple"] .ol-pwa-drawer {
   -webkit-backdrop-filter: var(--ol-blur-strong);
 }
 
-html[data-ol-platform="apple"] .ol-pwa-sheet,
+html[data-ol-platform="apple"] .ol-pwa-sheet[data-form="sheet"],
 html[data-ol-platform="apple"] .ol-pwa-drawer[data-form="sheet"] {
   border-radius: var(--ol-radius-sheet) var(--ol-radius-sheet) 0 0;
 }
 
+html[data-ol-platform="apple"] .ol-pwa-sheet[data-form="panel"],
 html[data-ol-platform="apple"] .ol-pwa-drawer[data-form="panel"] {
   border-radius: var(--ol-radius-lg) 0 0 var(--ol-radius-lg);
 }

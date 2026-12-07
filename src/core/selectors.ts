@@ -17,6 +17,10 @@ export const SELECTORS = {
   hopeDrawerContent: ".hope-drawer__content",
   hopeCheckbox: ".hope-checkbox",
   refreshTip: '[tips="refresh"]',
+  leftToolbarBox: ".left-toolbar-box",
+  leftToolbar: ".left-toolbar",
+  toolbarToggle: ".toolbar-toggle",
+  moreTip: '[tips="more"]',
   mediaSidebar: ".media-sidebar",
   mediaSidebarFallback: "[class*='media-sidebar']",
   /**

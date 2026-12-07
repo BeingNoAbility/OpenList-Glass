@@ -136,8 +136,8 @@ jobs:
 
             **Option A — zero-touch (2 lines in OpenList's “Custom header” setting, pin a version or self-host for production):**
             ```html
-            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.8/dist/openlist-pwa.min.css">
-            <script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.8/dist/openlist-pwa.min.js"></script>
+            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.9/dist/openlist-pwa.min.css">
+            <script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.9/dist/openlist-pwa.min.js"></script>
             ```
 
             **Option B — `dist_dir` overlay (built-in dark pre-paint, also themes `/@manage`):**

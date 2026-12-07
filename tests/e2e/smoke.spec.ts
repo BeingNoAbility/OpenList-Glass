@@ -12,10 +12,10 @@ async function openAppearance(page: Page): Promise<void> {
   if (await trigger.isVisible()) {
     await trigger.click();
   } else {
-    // Desktop: use the sidebar footer button or the keyboard shortcut.
-    const sidebarButton = page.locator('.ol-pwa-sidebar-foot button[data-ol-action="appearance"]');
-    if (await sidebarButton.isVisible()) {
-      await sidebarButton.click();
+    // Desktop: use the unified bottom-right dock button or the keyboard shortcut.
+    const dockButton = page.locator('.ol-pwa-launcher button[data-ol-action="appearance"]');
+    if (await dockButton.isVisible()) {
+      await dockButton.click();
     } else {
       await page.keyboard.press("Control+,");
     }

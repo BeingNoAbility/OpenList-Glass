@@ -12,6 +12,7 @@ const PATHS = {
   sidebar: "M4 5.5h16v13H4zM10 5.5v13",
   refresh: "M20 12a8 8 0 1 1-2.6-5.9M20 4.5V10h-5.5",
   close: "M6 6l12 12M18 6L6 18",
+  more: "M6 12h.01M12 12h.01M18 12h.01",
   folder: "M3.5 6.5h5l2 2.5h10v9h-17z",
   chevronRight: "M9.5 5.5l6 6.5-6 6.5",
   chevronLeft: "M14.5 5.5l-6 6.5 6 6.5",

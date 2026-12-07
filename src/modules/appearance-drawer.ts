@@ -11,6 +11,7 @@ import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isMobileViewport, isStandalonePwa, isTouchDevice, watchMedia } from "../core/platform";
 import { getCurrentRoute, onRouteChange } from "../core/route";
+import { query, SELECTORS } from "../core/selectors";
 import { setColorMode, getCurrentTheme, onThemeChange } from "../core/theme-sync";
 import type { BackdropPreset, ColorModePreference, DensityMode, ModuleLifecycle, PlatformPreset } from "../types/config";
 import {
@@ -75,19 +76,42 @@ export function createAppearanceDrawer(): ModuleLifecycle {
   let panel: HTMLElement | null = null;
   let body: HTMLElement | null = null;
   let launcher: HTMLElement | null = null;
+  let favBtn: HTMLButtonElement | null = null;
+  let moreBtn: HTMLButtonElement | null = null;
+  let moreDivider: HTMLElement | null = null;
   let releaseTrap: Disposer | null = null;
   let isOpen = false;
   let previouslyFocused: HTMLElement | null = null;
+
+  function syncMoreState(): void {
+    const box = query(SELECTORS.leftToolbarBox);
+    const hasTools = Boolean(box);
+    const toolsOpen = Boolean(box && query(SELECTORS.leftToolbar, box));
+    if (moreBtn) {
+      moreBtn.hidden = !hasTools;
+      moreBtn.setAttribute("aria-expanded", toolsOpen ? "true" : "false");
+    }
+    if (moreDivider) moreDivider.hidden = !hasTools;
+  }
 
   function syncLauncher(): void {
     if (!launcher) return;
     const route = getCurrentRoute();
     const hiddenRoute = route === "manage" || route === "login";
-    const mobileTabbarOwns = isMobileViewport() && isModuleEnabled("bottomNav");
-    const desktopSidebarOwns = document.documentElement.dataset.olSidebar === "open";
-    const visible = !hiddenRoute && !mobileTabbarOwns && !desktopSidebarOwns;
+    const mobile = isMobileViewport();
+    const visible = !hiddenRoute && !(mobile && isModuleEnabled("bottomNav"));
     launcher.dataset.visible = visible ? "true" : "false";
     launcher.setAttribute("aria-hidden", visible ? "false" : "true");
+
+    if (visible && !mobile) document.documentElement.dataset.olDock = "right";
+    else delete document.documentElement.dataset.olDock;
+
+    if (favBtn) {
+      // Sidebar already shows Favorites directly when open; expose the Favorites button
+      // on mid-viewports, collapsed sidebar, or /@media & /@s/.
+      favBtn.hidden = document.documentElement.dataset.olSidebar === "open";
+    }
+    syncMoreState();
   }
 
   function setOpen(next: boolean): void {
@@ -374,11 +398,20 @@ export function createAppearanceDrawer(): ModuleLifecycle {
       return btn;
     };
 
+    // Unified bottom-right floating dock on desktop & tablet (>=769px):
+    // merges Appearance, Favorites (when sidebar is closed), and OpenList's native
+    // "more" toolbar trigger into one cohesive glass pill right where right-side panels open.
     launcher = el("div", {
       class: "ol-pwa-launcher",
       "data-visible": "false",
       "aria-hidden": "true",
     });
+    if (isModuleEnabled("bottomNav")) {
+      favBtn = makeLauncherBtn("star", "favorites", t("fav.title"), () => {
+        document.dispatchEvent(new CustomEvent("ol-pwa:open-favorites"));
+      });
+      launcher.appendChild(favBtn);
+    }
     launcher.appendChild(
       makeLauncherBtn(
         "palette",
@@ -391,13 +424,19 @@ export function createAppearanceDrawer(): ModuleLifecycle {
         `${t("drawer.aria")} (Ctrl/Cmd + ,)`,
       ),
     );
-    if (isModuleEnabled("bottomNav")) {
-      launcher.appendChild(
-        makeLauncherBtn("star", "favorites", t("fav.title"), () => {
-          document.dispatchEvent(new CustomEvent("ol-pwa:open-favorites"));
-        }),
-      );
-    }
+    moreDivider = el("span", { class: "ol-pwa-launcher-sep", "aria-hidden": "true" });
+    moreBtn = makeLauncherBtn("more", "more", t("nav.more"), () => {
+      const box = query(SELECTORS.leftToolbarBox);
+      if (!box) return;
+      const trigger =
+        query<Element>(SELECTORS.toolbarToggle, box) ??
+        query<Element>(SELECTORS.moreTip, box);
+      // OpenList renders `.toolbar-toggle` & `[tips="more"]` as SVGElement (no `.click()` method).
+      // Dispatch a bubbling MouseEvent so SolidJS's delegated click handler fires cleanly on both SVG & HTML buttons.
+      trigger?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      window.setTimeout(syncMoreState, 40);
+    });
+    launcher.append(moreDivider, moreBtn);
     root.appendChild(launcher);
 
     const sidebarAttrObserver = new MutationObserver(() => syncLauncher());
@@ -406,6 +445,14 @@ export function createAppearanceDrawer(): ModuleLifecycle {
       attributeFilter: ["data-ol-sidebar", "data-ol-route"],
     });
     disposer.add(() => sidebarAttrObserver.disconnect());
+
+    // Keep More button state synced when OpenList mounts/toggles `.left-toolbar-box`.
+    const appRoot = query(SELECTORS.appRoot);
+    if (appRoot) {
+      const toolObserver = new MutationObserver(() => syncMoreState());
+      toolObserver.observe(appRoot, { childList: true, subtree: true });
+      disposer.add(() => toolObserver.disconnect());
+    }
 
     // Keep the sheet/panel form and fallback launcher in sync with the viewport.
     unsubs.push(
@@ -482,6 +529,10 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     scrim = null;
     launcher?.remove();
     launcher = null;
+    favBtn = null;
+    moreBtn = null;
+    moreDivider = null;
+    delete document.documentElement.dataset.olDock;
     panel?.remove();
     panel = null;
     body = null;

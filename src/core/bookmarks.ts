@@ -118,3 +118,17 @@ export function pushRecentDir(path: string): void {
   writeList(RECENT_DIRS_STORAGE_KEY, next);
   notify();
 }
+
+export function removeRecentDir(path: string): void {
+  const target = normalizeBookmarkPath(path);
+  const next = readList(RECENT_DIRS_STORAGE_KEY, RECENT_MAX).filter(
+    (item) => normalizeBookmarkPath(item.path) !== target,
+  );
+  writeList(RECENT_DIRS_STORAGE_KEY, next);
+  notify();
+}
+
+export function clearRecentDirs(): void {
+  writeList(RECENT_DIRS_STORAGE_KEY, []);
+  notify();
+}

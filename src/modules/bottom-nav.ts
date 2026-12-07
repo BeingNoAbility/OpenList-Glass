@@ -1,10 +1,12 @@
 import {
+  clearRecentDirs,
   getFavorites,
   getRecentDirs,
   isFavorite,
   normalizeBookmarkPath,
   pushRecentDir,
   removeFavorite,
+  removeRecentDir,
   subscribeBookmarks,
   toggleFavorite,
 } from "../core/bookmarks";
@@ -23,6 +25,7 @@ import {
   createDisposer,
   createScrim,
   setSheetOpenState,
+  showToast,
   type Disposer,
 } from "./ui-kit";
 import { getInstallState, onInstallStateChange } from "./pwa";
@@ -147,6 +150,21 @@ export function createBottomNav(): ModuleLifecycle {
     const list = el("div", { class: "ol-pwa-fav-list" });
     const items = favTab === "favorites" ? getFavorites() : getRecentDirs(8);
 
+    if (favTab === "recent" && items.length > 0) {
+      const clearBtn = el("button", {
+        class: "ol-pwa-sidebar-clear",
+        type: "button",
+        "data-ol-recent-clear": "true",
+        text: t("recent.clear"),
+      });
+      clearBtn.addEventListener("click", () => {
+        clearRecentDirs();
+        renderFavSheet();
+        showToast(getPwaRoot(), t("recent.clearedToast"));
+      });
+      favBody.appendChild(el("div", { class: "ol-pwa-recent-bar" }, [clearBtn]));
+    }
+
     if (items.length === 0) {
       list.appendChild(
         el("div", {
@@ -178,19 +196,20 @@ export function createBottomNav(): ModuleLifecycle {
         });
         row.appendChild(navBtn);
 
-        if (favTab === "favorites") {
-          const rmBtn = el("button", {
-            class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
-            type: "button",
-            "aria-label": t("fav.remove"),
-          });
-          rmBtn.appendChild(icon("close"));
-          rmBtn.addEventListener("click", () => {
-            removeFavorite(item.path);
-            renderFavSheet();
-          });
-          row.appendChild(rmBtn);
-        }
+        const isFav = favTab === "favorites";
+        const rmBtn = el("button", {
+          class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
+          type: "button",
+          "aria-label": isFav ? t("fav.remove") : t("recent.remove"),
+          ...(isFav ? {} : { "data-recent-remove": item.path }),
+        });
+        rmBtn.appendChild(icon("close"));
+        rmBtn.addEventListener("click", () => {
+          if (isFav) removeFavorite(item.path);
+          else removeRecentDir(item.path);
+          renderFavSheet();
+        });
+        row.appendChild(rmBtn);
 
         list.appendChild(row);
       }
@@ -202,7 +221,7 @@ export function createBottomNav(): ModuleLifecycle {
   function buildFavSheet(): HTMLElement {
     const node = el("aside", {
       class: "ol-pwa-sheet ol-pwa-fav-sheet",
-      "data-form": "sheet",
+      "data-form": isMobileViewport() ? "sheet" : "panel",
       "data-open": "false",
       role: "dialog",
       "aria-modal": "true",
@@ -416,7 +435,12 @@ export function createBottomNav(): ModuleLifecycle {
         if (favOpen) renderFavSheet();
       }),
     );
-    unsubs.push(watchMedia("(max-width: 768px)", () => update()));
+    unsubs.push(
+      watchMedia("(max-width: 768px)", () => {
+        if (favSheet) favSheet.dataset.form = isMobileViewport() ? "sheet" : "panel";
+        update();
+      }),
+    );
     unsubs.push(
       onInstallStateChange(() => {
         if (bar) update();

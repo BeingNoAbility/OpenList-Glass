@@ -1,10 +1,12 @@
 import {
+  clearRecentDirs,
   getFavorites,
   getRecentDirs,
   isFavorite,
   normalizeBookmarkPath,
   pushRecentDir,
   removeFavorite,
+  removeRecentDir,
   subscribeBookmarks,
   toggleFavorite,
 } from "../core/bookmarks";
@@ -267,10 +269,42 @@ export function createDesktopSidebar(): ModuleLifecycle {
     const prevScrollTop = body.scrollTop;
     body.replaceChildren();
     const currentNormalized = normalizeDirPath(getCurrentDirPath());
-    const makeSection = (label: string): HTMLElement =>
+    const makeSection = (label: string, action?: HTMLElement): HTMLElement =>
       el("div", { class: "ol-pwa-sidebar-section" }, [
-        el("div", { class: "ol-pwa-sidebar-section-label", text: label }),
+        action
+          ? el("div", { class: "ol-pwa-sidebar-section-head" }, [
+              el("div", { class: "ol-pwa-sidebar-section-label", text: label }),
+              action,
+            ])
+          : el("div", { class: "ol-pwa-sidebar-section-label", text: label }),
       ]);
+
+    const removableRow = (
+      label: string,
+      iconName: Parameters<typeof icon>[0],
+      isActive: boolean,
+      onNav: () => void,
+      removeLabel: string,
+      onRemove: () => void,
+      removeAttr?: Record<string, string>,
+    ): HTMLElement => {
+      const row = el("div", { class: "ol-pwa-sidebar-row ol-pwa-sidebar-fav-row" });
+      row.appendChild(sidebarItem(label, iconName, onNav, isActive));
+      const rm = el("button", {
+        class: "ol-pwa-sidebar-remove",
+        type: "button",
+        "aria-label": `${removeLabel} ${label}`,
+        title: removeLabel,
+        ...removeAttr,
+      });
+      rm.appendChild(icon("close"));
+      rm.addEventListener("click", (event) => {
+        event.stopPropagation();
+        onRemove();
+      });
+      row.appendChild(rm);
+      return row;
+    };
 
     // Quick entries
     const quick = makeSection(t("sidebar.quick"));
@@ -294,40 +328,48 @@ export function createDesktopSidebar(): ModuleLifecycle {
     if (favs.length > 0) {
       const favSection = makeSection(t("sidebar.favorites"));
       for (const dir of favs) {
-        const row = el("div", { class: "ol-pwa-sidebar-row ol-pwa-sidebar-fav-row" });
-        row.appendChild(
-          sidebarItem(
+        favSection.appendChild(
+          removableRow(
             dir.path === "/" ? t("sidebar.root") : dir.label,
             "star",
-            () => bridge.navigate(dir.path),
             currentNormalized === normalizeDirPath(dir.path),
+            () => bridge.navigate(dir.path),
+            t("fav.remove"),
+            () => {
+              removeFavorite(dir.path);
+              showToast(getPwaRoot(), t("fav.toastRemoved"));
+            },
           ),
         );
-        const rm = el("button", {
-          class: "ol-pwa-sidebar-remove",
-          type: "button",
-          "aria-label": `${t("fav.remove")} ${dir.label}`,
-          title: t("fav.remove"),
-        });
-        rm.appendChild(icon("close"));
-        rm.addEventListener("click", (event) => {
-          event.stopPropagation();
-          removeFavorite(dir.path);
-          showToast(getPwaRoot(), t("fav.toastRemoved"));
-        });
-        row.appendChild(rm);
-        favSection.appendChild(row);
       }
       body.appendChild(favSection);
     }
 
-    // Recent directories (keep without duplicate active pill so directory tree stays the primary highlight)
+    // Recent directories (individually removable + one-click clear; no duplicate active pill)
     const recent = readRecentDirs();
     if (recent.length > 0) {
-      const recentSection = makeSection(t("sidebar.recent"));
+      const clearBtn = el("button", {
+        class: "ol-pwa-sidebar-clear",
+        type: "button",
+        "data-ol-recent-clear": "true",
+        text: t("recent.clear"),
+      });
+      clearBtn.addEventListener("click", () => {
+        clearRecentDirs();
+        showToast(getPwaRoot(), t("recent.clearedToast"));
+      });
+      const recentSection = makeSection(t("sidebar.recent"), clearBtn);
       for (const dir of recent) {
         recentSection.appendChild(
-          sidebarItem(dir.label, "clock", () => bridge.navigate(dir.path), false),
+          removableRow(
+            dir.label,
+            "clock",
+            false,
+            () => bridge.navigate(dir.path),
+            t("recent.remove"),
+            () => removeRecentDir(dir.path),
+            { "data-recent-remove": dir.path },
+          ),
         );
       }
       body.appendChild(recentSection);
@@ -463,17 +505,13 @@ export function createDesktopSidebar(): ModuleLifecycle {
     );
 
     const foot = el("div", { class: "ol-pwa-sidebar-foot" }, [
-      iconBtn("palette", t("drawer.aria"), () => getAppearanceDrawer()?.open(), {
-        "data-ol-action": "appearance",
-        title: `${t("drawer.aria")} (Ctrl/Cmd + ,)`,
-      }),
-      installBtn,
       starBtn,
       iconBtn("refresh", t("sidebar.refresh"), () => {
         dirCache.clear();
         bridge.triggerRefresh();
         render();
       }),
+      installBtn,
     ]);
     node.appendChild(foot);
 

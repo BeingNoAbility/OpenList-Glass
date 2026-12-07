@@ -163,13 +163,23 @@ html[data-ol-platform="material"] .ol-pwa-drawer {
   background: var(--ol-m3-surface-2);
 }
 
-html[data-ol-platform="material"] .ol-pwa-sheet,
+html[data-ol-platform="material"] .ol-pwa-sheet[data-form="sheet"],
 html[data-ol-platform="material"] .ol-pwa-drawer[data-form="sheet"] {
   border-radius: var(--ol-radius-sheet) var(--ol-radius-sheet) 0 0;
 }
 
+html[data-ol-platform="material"] .ol-pwa-sheet[data-form="panel"],
 html[data-ol-platform="material"] .ol-pwa-drawer[data-form="panel"] {
   border-radius: var(--ol-radius-lg) 0 0 var(--ol-radius-lg);
+}
+
+html[data-ol-platform="material"] .ol-pwa-launcher {
+  border-radius: 18px;
+  background: var(--ol-m3-surface-3);
+}
+
+html[data-ol-platform="material"] .ol-pwa-launcher .ol-pwa-btn--icon {
+  border-radius: 14px;
 }
 
 html[data-ol-platform="material"] .ol-pwa-sheet-handle {

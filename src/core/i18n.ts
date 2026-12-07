@@ -11,6 +11,7 @@ const DICT = {
   "nav.media": ["媒体库", "Media"],
   "nav.favorites": ["收藏", "Favorites"],
   "nav.appearance": ["外观", "Style"],
+  "nav.more": ["更多工具", "More tools"],
 
   "fav.title": ["收藏与最近", "Favorites & Recent"],
   "fav.tabFavorites": ["我的收藏", "Favorites"],
@@ -23,6 +24,9 @@ const DICT = {
   "fav.home": ["根目录", "Home"],
   "fav.toastAdded": ["已添加到收藏", "Added to favorites"],
   "fav.toastRemoved": ["已取消收藏", "Removed from favorites"],
+  "recent.remove": ["移除记录", "Remove recent"],
+  "recent.clear": ["清空", "Clear"],
+  "recent.clearedToast": ["已清空最近访问", "Cleared recent folders"],
 
   "drawer.aria": ["外观设置", "Appearance settings"],
   "drawer.title": ["外观与体验", "Appearance"],
