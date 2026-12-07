@@ -31,6 +31,7 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: write
+      pages: read
     outputs:
       release_tag: ${{ steps.meta.outputs.release_tag }}
 
@@ -109,6 +110,20 @@ jobs:
           name: release-assets
           path: release-assets/
 
+      - name: Sync docs and stage GitHub Pages artifact
+        if: steps.meta.outputs.release_tag != ''
+        run: npm run sync:docs
+
+      - name: Configure GitHub Pages
+        if: steps.meta.outputs.release_tag != ''
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        if: steps.meta.outputs.release_tag != ''
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
       - name: Publish GitHub Release
         if: steps.meta.outputs.release_tag != ''
         uses: softprops/action-gh-release@v2
@@ -179,29 +194,13 @@ jobs:
     runs-on: ubuntu-latest
     concurrency:
       group: pages
-      cancel-in-progress: true
+      cancel-in-progress: false
     permissions:
-      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.build.outputs.release_tag || github.ref }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - name: Sync built theme bundle & docs metadata
-        run: npm run sync:docs
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: docs
       - id: deploy
         uses: actions/deploy-pages@v4
