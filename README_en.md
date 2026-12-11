@@ -25,11 +25,11 @@
 
 ## Quick Start (2 Lines)
 
-Requires **OpenList ≥ 4.2.9** (best on ≥ 4.2.10). Open OpenList Admin → **Settings → Global → Custom head** (`customize_head`) and paste (pinning an explicit version like `@1.1.0` is recommended for production):
+Requires **OpenList ≥ 4.2.9** (best on ≥ 4.2.10). Open OpenList Admin → **Settings → Global → Custom head** (`customize_head`) and paste (pinning an explicit version like `@1.1.1` is recommended for production):
 
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.0/dist/openlist-pwa.min.css">
-<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.0/dist/openlist-pwa.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.1/dist/openlist-pwa.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.1/dist/openlist-pwa.min.js"></script>
 ```
 
 Refresh the page. The theme automatically detects the visitor's OS, inherits your site's `main_color`, title, logo, and light/dark mode (bi-directionally synced with Hope UI), and mounts its own UI inside `<div id="ol-pwa-root">` as a sibling of SolidJS's `#root` — never mutating SolidJS-managed DOM nodes.
@@ -53,7 +53,7 @@ Remove those two lines at any time for a 100% clean rollback.
 Download `openlist-pwa-dist-<upstream>.tar.gz` from [Releases](https://github.com/BeingNoAbility/OpenList-Glass/releases), extract it, set `dist_dir` in OpenList `config.json` to that folder (with `cdn: ""`; Docker users can bind-mount it read-only as `/opt/openlist/dist:ro`). The build script hard-asserts all **9 Go backend placeholders** in `index.html` so a broken overlay can never ship.
 
 > **Option B maintenance note**: setting `dist_dir` pins OpenList's frontend files to that archive's upstream version — remember to update the overlay archive when upgrading OpenList itself, or prefer **Option A (self-hosted 2 files)** for zero upgrade coupling.
-> **Versioning**: npm / jsDelivr uses the theme's SemVer (e.g. `openlist-glass@1.1.0`), while GitHub Release tags (e.g. `v4.2.10-pwa.11`) track validated builds against upstream `OpenList-Frontend` releases and ship the corresponding `dist_dir` archive.
+> **Versioning**: npm / jsDelivr uses the theme's SemVer (e.g. `openlist-glass@1.1.1`), while GitHub Release tags (e.g. `v4.2.10-pwa.12`) track validated builds against upstream `OpenList-Frontend` releases and ship the corresponding `dist_dir` archive.
 
 ---
 
