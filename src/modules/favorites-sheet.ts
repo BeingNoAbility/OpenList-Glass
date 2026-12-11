@@ -14,7 +14,7 @@ import { el, getPwaRoot } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isMobileViewport, watchMedia } from "../core/platform";
-import { getCurrentDirPath, onRouteChange } from "../core/route";
+import { getCurrentFolderTargetPath, onRouteChange } from "../core/route";
 import {
   activateFocusTrap,
   attachSheetDragDismiss,
@@ -96,7 +96,7 @@ function renderFavSheet(restoreSelector?: string): void {
   const bridge = getBridge();
   favBody.replaceChildren();
 
-  const current = normalizeBookmarkPath(getCurrentDirPath());
+  const current = normalizeBookmarkPath(getCurrentFolderTargetPath());
   const canStar = !current.startsWith("/@manage") && !current.startsWith("/@login");
 
   if (canStar) {

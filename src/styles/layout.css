@@ -33,9 +33,10 @@ html[data-ol-standalone="true"] body {
 /* ------------------------------- header ----------------------------------- */
 
 .header {
-  position: sticky;
-  top: 0;
+  position: sticky !important;
+  top: 0 !important;
   z-index: 40;
+  min-height: calc(var(--ol-header-h) + var(--ol-safe-top));
   padding-top: var(--ol-safe-top);
   background: var(--ol-chrome-bg-translucent);
   backdrop-filter: var(--ol-blur);
@@ -50,7 +51,7 @@ html[data-ol-standalone="true"] body {
 .header-right {
   align-items: center;
   gap: var(--ol-space-2);
-  min-height: calc(var(--ol-header-h) - var(--ol-safe-top));
+  min-height: 44px;
 }
 
 .header-left img {
@@ -194,29 +195,35 @@ html[data-ol-standalone="true"] body {
     transition: padding-left var(--ol-duration) var(--ol-ease-spring);
   }
 
-  /* When the native media sidebar is open, do not double up. */
+  /* Clear the in-header expand toggle when `.header-left` sits near the left viewport edge.
+     Use `padding-inline-start !important` so Hope UI runtime Stitches rules cannot override it. */
+  html[data-ol-sidebar="closed"][data-ol-route="home"] .header > .header-left,
+  html[data-ol-sidebar="closed"][data-ol-route="file"] .header > .header-left,
+  html[data-ol-sidebar="closed"][data-ol-header-pad="true"][data-ol-route="home"] .header-left,
+  html[data-ol-sidebar="closed"][data-ol-header-pad="true"][data-ol-route="file"] .header-left {
+    padding-inline-start: var(--ol-header-pad, 48px) !important;
+    transition: padding-inline-start var(--ol-duration) var(--ol-ease-spring);
+  }
+
+  /* When the native media sidebar owns /@media, do not double up. */
   html[data-ol-route="media"][data-ol-sidebar="open"] #root {
     padding-left: 0;
   }
 
   /*
-   * On file routes the theme's directory tree owns the left rail. OpenList still
-   * renders its media-library sidebar there (it is not route-scoped), which would
-   * produce two stacked rails. Collapse the native one; it reappears on /@media
-   * and whenever the theme sidebar is closed.
+   * On file/folder routes (`home` and `file`), the theme's directory-tree sidebar
+   * owns the left rail in both expanded and collapsed states. Keep OpenList's
+   * non-route-scoped MediaSidebar and its native triggers hidden here so collapsing
+   * the directory tree never pops open MediaSidebar; `/@media` stays untouched.
    */
-  html[data-ol-sidebar="open"][data-ol-route="home"] #root > div > aside,
-  html[data-ol-sidebar="open"][data-ol-route="file"] #root > div > aside {
-    display: none !important;
-  }
-
-  /* Hide redundant native sidebar triggers & native floating folder tree while our sidebar owns the rail. */
-  html[data-ol-sidebar="open"][data-ol-route="home"] .header-left button[aria-label="media sidebar"],
-  html[data-ol-sidebar="open"][data-ol-route="file"] .header-left button[aria-label="media sidebar"],
-  html[data-ol-sidebar="open"][data-ol-route="home"] button[aria-label="expand media sidebar"],
-  html[data-ol-sidebar="open"][data-ol-route="file"] button[aria-label="expand media sidebar"],
-  html[data-ol-sidebar="open"][data-ol-route="home"] .body > div:has(> .folder-tree-box),
-  html[data-ol-sidebar="open"][data-ol-route="file"] .body > div:has(> .folder-tree-box) {
+  html[data-ol-sidebar][data-ol-route="home"] #root > div > aside,
+  html[data-ol-sidebar][data-ol-route="file"] #root > div > aside,
+  html[data-ol-sidebar][data-ol-route="home"] .header-left button[aria-label="media sidebar"],
+  html[data-ol-sidebar][data-ol-route="file"] .header-left button[aria-label="media sidebar"],
+  html[data-ol-sidebar][data-ol-route="home"] button[aria-label="expand media sidebar"],
+  html[data-ol-sidebar][data-ol-route="file"] button[aria-label="expand media sidebar"],
+  html[data-ol-sidebar][data-ol-route="home"] .body > div:has(> .folder-tree-box),
+  html[data-ol-sidebar][data-ol-route="file"] .body > div:has(> .folder-tree-box) {
     display: none !important;
   }
 }
@@ -231,7 +238,12 @@ html[data-ol-standalone="true"] body {
   }
 
   .header {
-    min-height: var(--ol-header-h);
+    min-height: calc(var(--ol-header-h) + var(--ol-safe-top));
+  }
+
+  .header-left,
+  .header-right {
+    min-height: 40px;
   }
 
   /* Never show desktop keyboard shortcut pills ("Ctrl K") on touch phones. */
