@@ -527,7 +527,9 @@ async function handleApi(req, res, url) {
 
   if (isWrite && pathname === "/api/fs/dirs") {
     const body = await readJson(req);
-    return apiOk(req, res, listDirs(body.path || "/"));
+    const dirs = listDirs(body.path || "/");
+    // Mirror Go `server/handles/fsread.go` (`var dirs []DirResp`), which serializes empty slices as `"data": null`.
+    return apiOk(req, res, dirs.length > 0 ? dirs : null);
   }
 
   if (isWrite && pathname === "/api/fs/search") {

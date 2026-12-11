@@ -58,13 +58,27 @@ const mockBody = {
 };
 
 let queryMatches = new Set<string>();
+let customElements = new Map<string, unknown>();
 let fetchMock: ((url: string, init?: RequestInit) => Promise<Response>) | null = null;
+
+if (typeof globalThis.MouseEvent === "undefined") {
+  class PolyfillMouseEvent extends Event {
+    constructor(type: string, init?: EventInit) {
+      super(type, init);
+    }
+  }
+  Object.defineProperty(globalThis, "MouseEvent", {
+    value: PolyfillMouseEvent,
+    configurable: true,
+    writable: true,
+  });
+}
 
 const mockWindow: Record<string, unknown> = {
   localStorage: mockLocalStorage,
   OPENLIST_CONFIG: {} as Record<string, string>,
   OPENLIST_PWA_CONFIG: {} as Record<string, unknown>,
-  location: { pathname: "/", origin: "https://pan.example.com", search: "" },
+  location: { pathname: "/", origin: "https://pan.example.com", search: "", hash: "" },
   matchMedia: () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }),
   fetch: (url: string, init?: RequestInit) => {
     if (fetchMock) return fetchMock(url, init);
@@ -72,6 +86,8 @@ const mockWindow: Record<string, unknown> = {
   },
   setInterval: globalThis.setInterval,
   clearInterval: globalThis.clearInterval,
+  setTimeout: globalThis.setTimeout,
+  clearTimeout: globalThis.clearTimeout,
 };
 
 const mockDocument = {
@@ -80,7 +96,10 @@ const mockDocument = {
   head: { appendChild: () => undefined },
   cookie: "",
   createElement: () => ({ name: "", content: "" }),
-  querySelector: (selector: string) => (queryMatches.has(selector) ? ({} as Element) : null),
+  querySelector: (selector: string) => {
+    if (customElements.has(selector)) return customElements.get(selector) as Element;
+    return queryMatches.has(selector) ? ({} as Element) : null;
+  },
 };
 Object.defineProperty(globalThis, "window", { value: mockWindow, configurable: true, writable: true });
 Object.defineProperty(globalThis, "document", {
@@ -146,12 +165,15 @@ beforeEach(() => {
   htmlClassList.clear();
   bodyClassList.clear();
   queryMatches = new Set<string>();
+  customElements = new Map<string, unknown>();
   fetchMock = null;
   mockWindow.OPENLIST_CONFIG = {};
   mockWindow.OPENLIST_PWA_CONFIG = {};
   delete mockWindow.OpenListPlugin;
-  (mockWindow.location as { pathname: string; search: string }).pathname = "/";
-  (mockWindow.location as { pathname: string; search: string }).search = "";
+  const loc = mockWindow.location as { pathname: string; search: string; hash: string };
+  loc.pathname = "/";
+  loc.search = "";
+  loc.hash = "";
   mockDocument.cookie = "";
   mockDocumentElement.lang = "en";
   mockDocumentElement.dataset = {};
@@ -215,7 +237,7 @@ describe("color parsing and Hope UI theme sync", () => {
 });
 
 describe("base_path boundary stripping and path encoding", () => {
-  it("strips exact base_path without corrupting sibling prefixes", () => {
+  it("strips exact base_path (with or without leading slash) without corrupting sibling prefixes", () => {
     mockWindow.OPENLIST_CONFIG = { base_path: "/pan/" };
     assert.equal(normalizedBasePath(), "/pan");
     assert.equal(stripBasePath("/pan"), "/");
@@ -223,9 +245,22 @@ describe("base_path boundary stripping and path encoding", () => {
     // Sibling prefix "/pan2" must NOT be stripped!
     assert.equal(stripBasePath("/pan2/Documents"), "/pan2/Documents");
 
+    // Missing leading slash in site config is normalized cleanly
+    mockWindow.OPENLIST_CONFIG = { base_path: "pan/" };
+    assert.equal(normalizedBasePath(), "/pan");
+    assert.equal(stripBasePath("/pan/Photos"), "/Photos");
+
     mockWindow.OPENLIST_CONFIG = { base_path: "/" };
     assert.equal(normalizedBasePath(), "");
     assert.equal(stripBasePath("/Photos"), "/Photos");
+  });
+
+  it("resolves hash-routed `#/...` paths for static demos", () => {
+    const loc = mockWindow.location as { pathname: string; hash: string };
+    loc.pathname = "/OpenList-Glass/demo/";
+    loc.hash = "#/Photos/2026?view=grid";
+    assert.equal(getBridge().currentPath(), "/Photos/2026");
+    assert.equal(getBridge().parentPath(), "/Photos");
   });
 
   it("escapes %, ?, and # in raw directory names before router navigation", () => {
@@ -274,7 +309,7 @@ describe("config and user preferences", () => {
   });
 });
 
-describe("bridge media detection and v4.2.9 /api/fs/dirs fallback", () => {
+describe("bridge media detection, Go nil-slice /api/fs/dirs & SVG refresh dispatch", () => {
   it("detects media library via header toggle button even when sidebar <aside> is closed on mobile", () => {
     const bridge = getBridge();
     let notified = 0;
@@ -310,6 +345,54 @@ describe("bridge media detection and v4.2.9 /api/fs/dirs fallback", () => {
     assert.equal(dirs[0].is_dir, true);
     assert.equal(called[0].url, "/api/fs/dirs");
     assert.deepEqual(called[0].body, { path: "/相册", password: "", force_root: false });
+  });
+
+  it("treats Go nil-slice `{ code: 200, data: null }` as empty `[]` without falling back to /api/fs/list", async () => {
+    const calledUrls: string[] = [];
+    fetchMock = async (url) => {
+      calledUrls.push(url);
+      return new Response(JSON.stringify({ code: 200, message: "success", data: null }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+
+    const dirs = await getBridge().listDirs("/Documents");
+    assert.deepEqual(dirs, []);
+    assert.deepEqual(calledUrls, ["/api/fs/dirs"]);
+  });
+
+  it("returns `null` immediately on definitive auth/password failure `{ code: 403 }` without calling /api/fs/list", async () => {
+    const calledUrls: string[] = [];
+    fetchMock = async (url) => {
+      calledUrls.push(url);
+      return new Response(JSON.stringify({ code: 403, message: "password is incorrect", data: null }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+
+    const dirs = await getBridge().listDirs("/Private");
+    assert.equal(dirs, null);
+    assert.deepEqual(calledUrls, ["/api/fs/dirs"]);
+  });
+
+  it("dispatches bubbling MouseEvent on SVG `[tips='refresh']` without requiring HTMLElement.click()", () => {
+    let dispatchedType = "";
+    let dispatchedBubbles = false;
+    // Simulate an SVGElement that has `dispatchEvent` but NO `.click()` method.
+    customElements.set('[tips="refresh"]', {
+      dispatchEvent: (ev: Event) => {
+        dispatchedType = ev.type;
+        dispatchedBubbles = ev.bubbles;
+        return true;
+      },
+    });
+
+    const ok = getBridge().triggerRefresh(false);
+    assert.equal(ok, true);
+    assert.equal(dispatchedType, "click");
+    assert.equal(dispatchedBubbles, true);
   });
 });
 

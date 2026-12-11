@@ -106,6 +106,7 @@ function buildBootstrap(upstreamTag, themeVersion) {
         var cfg = window.OPENLIST_CONFIG || {};
         var base = cfg.base_path || "";
         if (base === "/") base = "";
+        if (base && base.charAt(0) !== "/") base = "/" + base;
         if (base && base.slice(-1) !== "/") base += "/";
         var assetBase = (base || "/") + "${THEME_SUBDIR}/";
         if (!document.querySelector('link[href*="${CSS_NAME}"]')) {
