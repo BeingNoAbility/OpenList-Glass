@@ -10,7 +10,7 @@ import { el, getPwaRoot } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isMobileViewport, isStandalonePwa, isTouchDevice, watchMedia } from "../core/platform";
-import { getCurrentRoute, onRouteChange } from "../core/route";
+import { getCurrentRoute, onAppDomChange, onRouteChange } from "../core/route";
 import { query, SELECTORS } from "../core/selectors";
 import { setColorMode, getCurrentTheme, onThemeChange } from "../core/theme-sync";
 import type { BackdropPreset, ColorModePreference, DensityMode, ModuleLifecycle, PlatformPreset } from "../types/config";
@@ -19,6 +19,8 @@ import {
   attachSheetDragDismiss,
   createDisposer,
   createScrim,
+  popOverlay,
+  pushOverlay,
   setSheetOpenState,
   type Disposer,
 } from "./ui-kit";
@@ -117,6 +119,11 @@ export function createAppearanceDrawer(): ModuleLifecycle {
   function setOpen(next: boolean): void {
     if (!panel || !scrim) return;
     if (next === isOpen) return;
+    if (next) {
+      pushOverlay("appearance", () => setOpen(false), { exclusive: true });
+    } else {
+      popOverlay("appearance");
+    }
     isOpen = next;
     panel.dataset.open = next ? "true" : "false";
     panel.setAttribute("aria-hidden", next ? "false" : "true");
@@ -198,7 +205,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     );
   }
 
-  function render(): void {
+  function render(restoreSelector?: string): void {
     if (!body) return;
     const prefs = getUserPrefs();
     const site = getSiteConfig();
@@ -218,7 +225,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
             prefs.platform,
             (value) => {
               updateUserPrefs({ platform: value });
-              render();
+              render(`button[data-value="${value}"]`);
             },
           ),
           t("drawer.platformHint"),
@@ -238,7 +245,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
             (value) => {
               updateUserPrefs({ colorMode: value });
               setColorMode(value);
-              render();
+              render(`button[data-value="${value}"]`);
             },
           ),
           `${t("drawer.currentThemePrefix")}${getCurrentTheme() === "dark" ? t("drawer.dark") : t("drawer.light")}`,
@@ -258,7 +265,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
             prefs.backdrop,
             (value) => {
               updateUserPrefs({ backdrop: value });
-              render();
+              render(`button[data-value="${value}"]`);
             },
           ),
           t("drawer.backdropHint"),
@@ -276,7 +283,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
             prefs.density,
             (value) => {
               updateUserPrefs({ density: value });
-              render();
+              render(`button[data-value="${value}"]`);
             },
           ),
         ),
@@ -333,6 +340,10 @@ export function createAppearanceDrawer(): ModuleLifecycle {
       });
       body.appendChild(reset);
     }
+
+    if (restoreSelector && isOpen) {
+      body.querySelector<HTMLElement>(restoreSelector)?.focus({ preventScroll: true });
+    }
   }
 
   function buildPanel(): HTMLElement {
@@ -377,8 +388,6 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     root.appendChild(panel);
     disposer.add(attachSheetDragDismiss(panel, body, () => setOpen(false)));
 
-    // Compact bottom-left launcher fills the 769-1119px tablet/half-screen gap
-    // and remains reachable when the desktop sidebar is collapsed or on /@media & /@s/.
     const makeLauncherBtn = (
       iconName: Parameters<typeof icon>[0],
       action: string,
@@ -399,19 +408,17 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     };
 
     // Unified bottom-right floating dock on desktop & tablet (>=769px):
-    // merges Appearance, Favorites (when sidebar is closed), and OpenList's native
+    // merges Favorites (when sidebar is closed), Appearance, and OpenList's native
     // "more" toolbar trigger into one cohesive glass pill right where right-side panels open.
     launcher = el("div", {
       class: "ol-pwa-launcher",
       "data-visible": "false",
       "aria-hidden": "true",
     });
-    if (isModuleEnabled("bottomNav")) {
-      favBtn = makeLauncherBtn("star", "favorites", t("fav.title"), () => {
-        document.dispatchEvent(new CustomEvent("ol-pwa:open-favorites"));
-      });
-      launcher.appendChild(favBtn);
-    }
+    favBtn = makeLauncherBtn("star", "favorites", t("fav.title"), () => {
+      document.dispatchEvent(new CustomEvent("ol-pwa:open-favorites"));
+    });
+    launcher.appendChild(favBtn);
     launcher.appendChild(
       makeLauncherBtn(
         "palette",
@@ -446,15 +453,10 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     });
     disposer.add(() => sidebarAttrObserver.disconnect());
 
-    // Keep More button state synced when OpenList mounts/toggles `.left-toolbar-box`.
-    const appRoot = query(SELECTORS.appRoot);
-    if (appRoot) {
-      const toolObserver = new MutationObserver(() => syncMoreState());
-      toolObserver.observe(appRoot, { childList: true, subtree: true });
-      disposer.add(() => toolObserver.disconnect());
-    }
+    // Keep More button state synced via the shared rAF-throttled `#root` observer.
+    unsubs.push(onAppDomChange(() => syncMoreState()));
 
-    // Keep the sheet/panel form and fallback launcher in sync with the viewport.
+    // Keep the sheet/panel form and launcher in sync with the viewport.
     unsubs.push(
       watchMedia("(max-width: 768px)", () => {
         if (panel) panel.dataset.form = isMobileViewport() ? "sheet" : "panel";
@@ -482,15 +484,6 @@ export function createAppearanceDrawer(): ModuleLifecycle {
         if (isOpen) render();
       }),
     );
-
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape" && isOpen) {
-        event.preventDefault();
-        setOpen(false);
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    disposer.add(() => document.removeEventListener("keydown", onKeyDown));
 
     render();
     syncLauncher();

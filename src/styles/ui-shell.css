@@ -86,7 +86,7 @@
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: var(--ol-music-bar-offset);
   z-index: 70;
   display: none;
   align-items: stretch;
@@ -100,7 +100,13 @@
   border-top: 1px solid var(--ol-border);
   box-sizing: border-box;
   transform: translateY(0);
-  transition: transform var(--ol-duration) var(--ol-ease-out);
+  transition: transform var(--ol-duration) var(--ol-ease-out),
+    bottom var(--ol-duration) var(--ol-ease-out);
+}
+
+html[data-ol-music-bar="visible"] .ol-pwa-tabbar {
+  height: var(--ol-tabbar-h);
+  padding-bottom: 6px;
 }
 
 .ol-pwa-tabbar[data-visible="true"] {
@@ -109,7 +115,7 @@
 
 /* Hide the bar while scrolling down for a native feel. */
 .ol-pwa-tabbar[data-collapsed="true"] {
-  transform: translateY(calc(100% + var(--ol-safe-bottom)));
+  transform: translateY(calc(100% + var(--ol-safe-bottom) + var(--ol-music-bar-offset)));
 }
 
 .ol-pwa-tabbar-item {
@@ -804,11 +810,11 @@ html[data-ol-theme="dark"] .ol-pwa-sidebar-item[aria-current="page"] {
   background: var(--ol-accent);
 }
 
-/* collapsed pill button */
+/* collapsed pill button — sits cleanly below the sticky header so it never overlaps .header-left */
 .ol-pwa-sidebar-toggle {
   position: fixed;
-  top: calc(var(--ol-safe-top) + 12px);
-  left: 10px;
+  top: calc(var(--ol-header-h) + var(--ol-safe-top) + 12px);
+  left: 12px;
   z-index: 56;
   display: none;
   width: 34px;
@@ -833,7 +839,7 @@ html[data-ol-theme="dark"] .ol-pwa-sidebar-item[aria-current="page"] {
 .ol-pwa-launcher {
   position: fixed;
   right: max(var(--ol-safe-right), 20px);
-  bottom: max(var(--ol-safe-bottom), 20px);
+  bottom: calc(max(var(--ol-safe-bottom), 20px) + var(--ol-music-bar-offset));
   z-index: 65;
   display: none;
   align-items: center;
@@ -845,7 +851,8 @@ html[data-ol-theme="dark"] .ol-pwa-sidebar-item[aria-current="page"] {
   backdrop-filter: var(--ol-blur);
   -webkit-backdrop-filter: var(--ol-blur);
   box-shadow: var(--ol-shadow-float);
-  transition: opacity var(--ol-duration-fast) var(--ol-ease-out);
+  transition: opacity var(--ol-duration-fast) var(--ol-ease-out),
+    bottom var(--ol-duration) var(--ol-ease-out);
 }
 
 .ol-pwa-launcher[data-visible="true"] {
@@ -896,7 +903,7 @@ html[data-ol-lightbox="open"] .ol-pwa-launcher {
 
   html[data-ol-dock="right"] .left-toolbar-box:has(.left-toolbar) {
     right: max(var(--ol-safe-right), 20px) !important;
-    bottom: calc(max(var(--ol-safe-bottom), 20px) + 56px) !important;
+    bottom: calc(max(var(--ol-safe-bottom), 20px) + 56px + var(--ol-music-bar-offset)) !important;
   }
 
   html[data-ol-dock="right"] .left-toolbar > [tips="more"] {
@@ -1081,7 +1088,7 @@ html[data-ol-lightbox="open"] .ol-pwa-launcher {
 .ol-pwa-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--ol-tabbar-h) + var(--ol-safe-bottom) + 20px);
+  bottom: calc(var(--ol-tabbar-h) + var(--ol-safe-bottom) + 20px + var(--ol-music-bar-offset));
   z-index: 100;
   transform: translateX(-50%) translateY(12px);
   padding: 9px 16px;
@@ -1317,8 +1324,9 @@ html[data-ol-lightbox="open"] .left-toolbar-box {
   display: none;
 }
 
+/* Use position: absolute inside the fixed lightbox so offsetParent stays non-null for trapFocus. */
 .ol-pwa-lb-nav {
-  position: fixed;
+  position: absolute;
   top: 50%;
   transform: translateY(-50%);
   z-index: 3;

@@ -51,6 +51,8 @@ const VERSION_JSON = path.join(ROOT, ".upstream-cache", "version.json");
 const UPSTREAM_VERSION_FILE = path.join(UPSTREAM, "VERSION");
 const DIST_JS = path.join(DIST, "openlist-pwa.min.js");
 const DIST_CSS = path.join(DIST, "openlist-pwa.min.css");
+const OPTIONAL_SW = path.join(ROOT, "public", "optional-pwa", "sw.js");
+const OPTIONAL_OFFLINE = path.join(ROOT, "public", "optional-pwa", "offline.html");
 
 const PORT = Number(process.env.PORT || 4173);
 const HOST = "127.0.0.1";
@@ -388,6 +390,29 @@ function handleThemeAsset(req, res, pathname) {
         send(req, res, 200, { "Content-Type": JS_TYPE, "Cache-Control": "no-store" }, MINIMAL_SW);
       } else {
         send(req, res, 404, { "Content-Type": TEXT_TYPE, "Cache-Control": "no-store" }, "no service worker in mock mode\n");
+      }
+      return true;
+    case "/__ol_pwa__/real-sw.js":
+      // Exposes the genuine public/optional-pwa/sw.js for opt-in SW E2E tests
+      // without changing the default negative /sw.js probe behavior.
+      if (existsSync(OPTIONAL_SW)) {
+        send(
+          req,
+          res,
+          200,
+          { "Content-Type": JS_TYPE, "Cache-Control": "no-store", "Service-Worker-Allowed": "/" },
+          readFileSync(OPTIONAL_SW),
+        );
+      } else {
+        notFound(req, res, "sw.js missing");
+      }
+      return true;
+    case "/__ol_pwa__/offline.html":
+    case "/offline.html":
+      if (existsSync(OPTIONAL_OFFLINE)) {
+        send(req, res, 200, { "Content-Type": HTML_TYPE, "Cache-Control": "no-store" }, readFileSync(OPTIONAL_OFFLINE));
+      } else {
+        notFound(req, res, "offline.html missing");
       }
       return true;
     default:
@@ -731,8 +756,8 @@ async function handleRequest(req, res) {
 
   // Root /sw.js mirrors the Go backend: with no reverse-proxy rule the path is
   // unknown, so `noRoute` answers 200 text/html with index.html. The theme must
-  // therefore HEAD-probe + check Content-Type before registering (PLAN §4).
-  // MOCK_SW=1 flips this to the positive branch at the theme's default swUrl.
+  // therefore HEAD-probe + check Content-Type before registering.
+  // MOCK_SW=1 flips this to the positive branch at /sw.js.
   if (SERVE_SW && pathname === "/sw.js") {
     send(req, res, 200, { "Content-Type": JS_TYPE, "Cache-Control": "no-store" }, MINIMAL_SW);
     return;

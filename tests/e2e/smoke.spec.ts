@@ -123,29 +123,46 @@ test.describe("theme smoke", () => {
     await page.locator('.ol-pwa-segmented button[data-value="dark"]').click();
     await expect(page.locator("html")).toHaveAttribute("data-ol-theme", "dark");
     await expect(page.locator("html")).toHaveClass(/hope-ui-dark/);
+    await expect(page.locator("html")).not.toHaveClass(/hope-ui-light/);
+    await expect(page.locator("body")).toHaveClass(/hope-ui-dark/);
+    await expect(page.locator("body")).not.toHaveClass(/hope-ui-light/);
     const darkChrome = await page.getAttribute('meta[name="theme-color"]', "content");
 
     await page.locator('.ol-pwa-segmented button[data-value="light"]').click();
     await expect(page.locator("html")).toHaveAttribute("data-ol-theme", "light");
     await expect(page.locator("html")).not.toHaveClass(/hope-ui-dark/);
+    await expect(page.locator("html")).toHaveClass(/hope-ui-light/);
+    await expect(page.locator("body")).not.toHaveClass(/hope-ui-dark/);
+    await expect(page.locator("body")).toHaveClass(/hope-ui-light/);
     const lightChrome = await page.getAttribute('meta[name="theme-color"]', "content");
 
     expect(darkChrome).not.toBe(lightChrome);
 
-    // Reverse direction: Hope UI's own toggle must drive our attribute.
-    const hopeSwitch = page.locator('.header button[aria-label*="color"], .header [aria-label*="theme"]').first();
-    if (await hopeSwitch.count()) {
-      await page.keyboard.press("Escape");
-      await hopeSwitch.click();
-      await page.waitForTimeout(300);
-      const theme = await page.getAttribute("html", "data-ol-theme");
-      expect(["light", "dark"]).toContain(theme);
-    }
-
-    // Leave the app in light mode for the rest of the suite.
+    // Reverse direction: open OpenList's genuine local_settings drawer and click Hope UI's SwitchColorMode SVG.
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".ol-pwa-drawer")).toHaveAttribute("data-open", "false");
     await page.evaluate(() => {
-      localStorage.setItem("hope-ui-color-mode", "light");
+      window.OpenListPlugin?.bus.emit("tool", "local_settings");
     });
+    const nativeDrawer = page.locator(".hope-drawer__content").first();
+    await expect(nativeDrawer).toBeVisible({ timeout: 10_000 });
+    // Inside OpenList's LocalSettings drawer footer, the last SVG is SwitchColorMode.
+    const nativeColorToggle = nativeDrawer.locator("svg").last();
+    await expect(nativeColorToggle).toBeVisible();
+    await nativeColorToggle.click();
+    await expect(page.locator("html")).toHaveAttribute("data-ol-theme", "dark");
+    await expect(page.locator("html")).toHaveClass(/hope-ui-dark/);
+    await expect(page.locator("body")).toHaveClass(/hope-ui-dark/);
+    await expect(page.locator("body")).not.toHaveClass(/hope-ui-light/);
+
+    // Flip back to light through Hope UI's own toggle — <html> must not shadow <body>!
+    await nativeColorToggle.click();
+    await expect(page.locator("html")).toHaveAttribute("data-ol-theme", "light");
+    await expect(page.locator("html")).not.toHaveClass(/hope-ui-dark/);
+    await expect(page.locator("html")).toHaveClass(/hope-ui-light/);
+    await expect(page.locator("body")).toHaveClass(/hope-ui-light/);
+
+    await page.keyboard.press("Escape");
   });
 
   test("density toggle tightens row padding", async ({ page }) => {

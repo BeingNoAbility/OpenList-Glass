@@ -6,7 +6,7 @@
 > a resizable desktop folder sidebar, and tiered PWA installation — with **zero runtime dependencies**.
 
 <p align="center">
-  <b>~36 KB gzip</b> · OpenList ≥ 4.2.9 · MIT · Zero Framework Deps · No Backend Changes · 100+ Playwright E2E &amp; Unit Tests
+  <b>~38 KB gzip</b> · OpenList ≥ 4.2.9 · MIT · Zero Framework Deps · No Backend Changes · 100+ Playwright E2E &amp; Unit Tests
 </p>
 
 <p align="center">
@@ -25,11 +25,11 @@
 
 ## Quick Start (2 Lines)
 
-Requires **OpenList ≥ 4.2.9** (best on ≥ 4.2.10). Open OpenList Admin → **Settings → Global → Custom head** (`customize_head`) and paste (pinning an explicit version like `@1.0.9` is recommended for production):
+Requires **OpenList ≥ 4.2.9** (best on ≥ 4.2.10). Open OpenList Admin → **Settings → Global → Custom head** (`customize_head`) and paste (pinning an explicit version like `@1.1.0` is recommended for production):
 
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.9/dist/openlist-pwa.min.css">
-<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.9/dist/openlist-pwa.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.0/dist/openlist-pwa.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.0/dist/openlist-pwa.min.js"></script>
 ```
 
 Refresh the page. The theme automatically detects the visitor's OS, inherits your site's `main_color`, title, logo, and light/dark mode (bi-directionally synced with Hope UI), and mounts its own UI inside `<div id="ol-pwa-root">` as a sibling of SolidJS's `#root` — never mutating SolidJS-managed DOM nodes.
@@ -53,7 +53,7 @@ Remove those two lines at any time for a 100% clean rollback.
 Download `openlist-pwa-dist-<upstream>.tar.gz` from [Releases](https://github.com/BeingNoAbility/OpenList-Glass/releases), extract it, set `dist_dir` in OpenList `config.json` to that folder (with `cdn: ""`; Docker users can bind-mount it read-only as `/opt/openlist/dist:ro`). The build script hard-asserts all **9 Go backend placeholders** in `index.html` so a broken overlay can never ship.
 
 > **Option B maintenance note**: setting `dist_dir` pins OpenList's frontend files to that archive's upstream version — remember to update the overlay archive when upgrading OpenList itself, or prefer **Option A (self-hosted 2 files)** for zero upgrade coupling.
-> **Versioning**: npm / jsDelivr uses the theme's SemVer (e.g. `openlist-glass@1.0.9`), while GitHub Release tags (e.g. `v4.2.10-pwa.10`) track validated builds against upstream `OpenList-Frontend` releases and ship the corresponding `dist_dir` archive.
+> **Versioning**: npm / jsDelivr uses the theme's SemVer (e.g. `openlist-glass@1.1.0`), while GitHub Release tags (e.g. `v4.2.10-pwa.11`) track validated builds against upstream `OpenList-Frontend` releases and ship the corresponding `dist_dir` archive.
 
 ---
 
@@ -74,10 +74,10 @@ Download `openlist-pwa-dist-<upstream>.tar.gz` from [Releases](https://github.co
 
 ### 3. Native Interactions, Zero-Lag Lightbox & Large-Folder Guard
 
-- **Native Image Lightbox**: tap any photo in List or Grid view to open an immersive viewer without route jumps — loads 1 active image (+1 adjacent preload), supports swipe-down dismiss, pointer/double-tap focal zoom, one-click original download, tap-to-hide chrome, Android hardware back button handling, and password-protected folders (`browser-password` cookie + `?pwd=`), while cleanly yielding to multi-select, dblclick mode, and `/@s/` share routes.
+- **Native Image Lightbox**: tap any photo in List, Grid, or Image view to open an immersive viewer without route jumps — loads 1 active image (+1 adjacent lazy preload after settle), supports swipe-down dismiss, pinch-midpoint/wheel/double-tap focal zoom, quick 90° rotation (`R`), cross-origin-safe original download, tap-to-hide chrome, Android hardware back button handling, and password-protected folders (`browser-password` cookie + `?pwd=`), while cleanly yielding to multi-select, active checkbox dblclick mode, and `/@s/` share routes.
 - **Auto i18n (`en` / `zh`)**: matches OpenList / browser language (defaults to English for other locales), or pin via `lang: "en" | "zh"`.
-- **Mobile-first ergonomics**: bottom tab bar (auto-hides on scroll down, resets on route change), native modals as Bottom Sheets, **real swipe-down dismiss** on theme sheets, 48px touch targets, desktop `Ctrl K` hidden on phones, damped pull-to-refresh, and **standalone PWA-only** edge swipe-back (never fights mobile Safari/Edge gestures).
-- **Desktop & tablet productivity**: resizable persistent folder tree sidebar (`200–360px`, auto-expands current path, removable favorites with toast feedback, yields on `/@media`), a subtle bottom-left launcher on 769–1119px tablets / collapsed sidebar, large-folder `content-visibility: auto` throttling (≥120 items), and keyboard shortcuts (`Ctrl/Cmd+K`, `Alt+←`, `Ctrl/Cmd+B`, `Ctrl/Cmd+,`, `Shift+?`, `R` on folders, `Esc`) isolated away from `/@manage`.
+- **Mobile-first ergonomics**: bottom tab bar (auto-hides on scroll down, resets on route change, detects Media library & clears the persistent music player bar), native modals as scrollable Bottom Sheets, **real swipe-down dismiss** on theme sheets, 48px touch targets, desktop `Ctrl K` hidden on phones, damped pull-to-refresh on touch devices, and **standalone PWA-only** edge swipe-back (never fights mobile Safari/Edge gestures).
+- **Desktop & tablet productivity**: resizable persistent folder tree sidebar (`200–360px`, lightweight `/api/fs/dirs` with direct HTTP fallback for v4.2.9, auto-expands current path, removable favorites/recent entries with one-click clear, yields on `/@media`), a **unified bottom-right glass dock** on ≥769px viewports (merging Favorites, Appearance, and OpenList's native More toolbar), large-folder `content-visibility: auto` throttling (≥120 items), and keyboard shortcuts (`Ctrl/Cmd+K`, `Alt+←`, `Ctrl/Cmd+B`, `Ctrl/Cmd+,`, `Shift+?`, `R` on folders, layered `Esc`) isolated away from `/@manage`.
 
 ### 4. Tiered PWA Unlock
 

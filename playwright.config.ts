@@ -21,9 +21,6 @@ export default defineConfig({
     screenshot: "only-on-failure",
     video: "off",
     actionTimeout: 10_000,
-    ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
-      ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } }
-      : {}),
   },
 
   projects: [
@@ -34,6 +31,9 @@ export default defineConfig({
         viewport: { width: 1440, height: 900 },
         hasTouch: false,
         isMobile: false,
+        ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+          ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } }
+          : {}),
       },
     },
     {
@@ -44,6 +44,19 @@ export default defineConfig({
         hasTouch: true,
         isMobile: true,
         deviceScaleFactor: 2,
+        ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+          ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } }
+          : {}),
+      },
+    },
+    {
+      name: "mobile-webkit",
+      testMatch: /smoke\.spec\.ts/,
+      use: {
+        ...devices["iPhone 14"],
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
       },
     },
   ],

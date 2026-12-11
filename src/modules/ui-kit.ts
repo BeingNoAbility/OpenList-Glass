@@ -104,9 +104,66 @@ export function raf(fn: () => void): number {
   return window.requestAnimationFrame(fn);
 }
 
-/* -------------------------- shared sheet state ---------------------------- */
+/* ---------------------- shared sheet & overlay stack ---------------------- */
 
 const openSheets = new Set<string>();
+
+interface OverlayEntry {
+  id: string;
+  close: () => void;
+  exclusive: boolean;
+}
+
+const overlayStack: OverlayEntry[] = [];
+let escapeListening = false;
+
+function onGlobalEscape(event: KeyboardEvent): void {
+  if (event.key !== "Escape" || overlayStack.length === 0) return;
+  const top = overlayStack[overlayStack.length - 1];
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  top.close();
+}
+
+function syncEscapeListener(): void {
+  if (overlayStack.length > 0 && !escapeListening) {
+    escapeListening = true;
+    document.addEventListener("keydown", onGlobalEscape, true);
+  } else if (overlayStack.length === 0 && escapeListening) {
+    escapeListening = false;
+    document.removeEventListener("keydown", onGlobalEscape, true);
+  }
+}
+
+/**
+ * Push an overlay onto the Escape stack. When `exclusive` is true, any other
+ * open exclusive overlay (e.g. Favorites sheet when opening Appearance drawer)
+ * is dismissed first so two drawers/scrims never stack.
+ */
+export function pushOverlay(id: string, close: () => void, opts?: { exclusive?: boolean }): void {
+  const exclusive = opts?.exclusive ?? true;
+  if (exclusive) {
+    for (const entry of overlayStack.slice()) {
+      if (entry.id !== id && entry.exclusive) {
+        try {
+          entry.close();
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+  const existingIdx = overlayStack.findIndex((entry) => entry.id === id);
+  if (existingIdx >= 0) overlayStack.splice(existingIdx, 1);
+  overlayStack.push({ id, close, exclusive });
+  syncEscapeListener();
+}
+
+export function popOverlay(id: string): void {
+  const idx = overlayStack.findIndex((entry) => entry.id === id);
+  if (idx >= 0) overlayStack.splice(idx, 1);
+  syncEscapeListener();
+}
 
 /** Ref-counted `data-ol-sheet` coordinator so drawers & sheets never clobber each other. */
 export function setSheetOpenState(id: string, open: boolean): void {
@@ -121,6 +178,8 @@ export function setSheetOpenState(id: string, open: boolean): void {
 
 export function clearAllSheetStates(): void {
   openSheets.clear();
+  overlayStack.length = 0;
+  syncEscapeListener();
   delete document.documentElement.dataset.olSheet;
 }
 

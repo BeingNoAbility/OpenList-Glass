@@ -2,9 +2,9 @@ import { getBridge } from "../core/bridge";
 import { getSiteConfig, getUserPrefs, subscribePrefs } from "../core/config";
 import { el, getPwaRoot } from "../core/dom-root";
 import { icon } from "../core/icons";
-import { isMobileViewport, isTouchDevice } from "../core/platform";
+import { isTouchDevice } from "../core/platform";
 import { getCurrentRoute } from "../core/route";
-import { isInsideNoGesture } from "../core/selectors";
+import { isInsideNoGesture, SELECTORS } from "../core/selectors";
 import type { ModuleLifecycle } from "../types/config";
 import { createDisposer } from "./ui-kit";
 
@@ -51,7 +51,8 @@ export function createGestures(): ModuleLifecycle {
   function gesturesEnabled(): boolean {
     const site = getSiteConfig();
     if (!getUserPrefs().gesturesEnabled) return false;
-    if (!isTouchDevice() || !isMobileViewport()) return false;
+    // Allow pull-to-refresh & standalone edge-swipe on touch tablets and landscape phones too.
+    if (!isTouchDevice()) return false;
     const route = getCurrentRoute();
     if (route === "manage" || route === "login") return false;
     return site.enablePullToRefresh || site.enableSwipeBack;
@@ -67,7 +68,7 @@ export function createGestures(): ModuleLifecycle {
   function hasOpenOverlay(): boolean {
     return (
       document.documentElement.dataset.olLightbox === "open" ||
-      document.querySelector('.ol-pwa-drawer[data-open="true"], .ol-pwa-sheet[data-open="true"]') !== null
+      document.querySelector(`${SELECTORS.pwaDrawerOpen}, ${SELECTORS.pwaSheetOpen}`) !== null
     );
   }
 

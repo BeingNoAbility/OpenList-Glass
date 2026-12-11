@@ -100,6 +100,7 @@ const DICT = {
   "lb.next": ["下一张", "Next image"],
   "lb.zoom": ["放大图片", "Zoom in"],
   "lb.zoomOut": ["还原大小", "Reset zoom"],
+  "lb.rotate": ["旋转 90°", "Rotate 90°"],
   "lb.download": ["下载原图", "Download original"],
   "lb.openNative": ["查看详情页", "Open file details"],
   "lb.close": ["关闭预览", "Close preview"],

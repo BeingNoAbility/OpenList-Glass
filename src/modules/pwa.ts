@@ -142,10 +142,10 @@ function ensureMeta(name: string, content: string): void {
 
 function ensureAppleTouchIcon(): void {
   if (document.querySelector(SELECTORS.linkAppleTouchIcon)) return;
-  const logo = window.OPENLIST_CONFIG?.main_color
-    ? document.querySelector<HTMLLinkElement>(SELECTORS.linkShortcutIcon)?.href
-    : undefined;
-  const href = logo || "https://res.oplist.org/logo/logo.png";
+  const shortcutHref = document.querySelector<HTMLLinkElement>(SELECTORS.linkShortcutIcon)?.href;
+  // iOS does not accept SVG for apple-touch-icon; only reuse raster icons.
+  const isRaster = shortcutHref && !/\.svg(\?|#|$)/i.test(shortcutHref);
+  const href = isRaster ? shortcutHref : "https://res.oplist.org/logo/logo.png";
   document.head.appendChild(el("link", { rel: "apple-touch-icon", href }));
 }
 
@@ -255,6 +255,9 @@ async function probeAndRegisterServiceWorker(swUrl: string): Promise<void> {
       if (!installing) return;
       installing.addEventListener("statechange", () => {
         if (installing.state === "installed" && navigator.serviceWorker.controller) {
+          document.documentElement.dataset.olSwUpdate = "ready";
+          // Ask the waiting SW to take over on next reload / navigation cleanly.
+          installing.postMessage({ type: "SKIP_WAITING" });
           getBridge().notify("info", t("pwa.updateReady"));
         }
       });
@@ -276,8 +279,16 @@ export function createPwaModule(): ModuleLifecycle {
     ensureViewportFit();
     ensureMeta("mobile-web-app-capable", "yes");
     ensureMeta("apple-mobile-web-app-capable", "yes");
-    ensureMeta("apple-mobile-web-app-status-bar-style", "black-translucent");
+    // Use "default" so status bar ink stays legible in both Light and Dark modes alongside meta[name="theme-color"].
+    ensureMeta("apple-mobile-web-app-status-bar-style", "default");
     ensureAppleTouchIcon();
+
+    // Claim an early beforeinstallprompt captured by the pre-paint / dist_dir bootstrap
+    // before this deferred bundle finished loading.
+    if (window.__OL_PWA_DEFERRED_PROMPT__ && !deferredPrompt) {
+      deferredPrompt = window.__OL_PWA_DEFERRED_PROMPT__ as BeforeInstallPromptEvent;
+      window.__OL_PWA_DEFERRED_PROMPT__ = null;
+    }
 
     const onBeforeInstall = (event: Event): void => {
       event.preventDefault();
@@ -318,6 +329,15 @@ export function createPwaModule(): ModuleLifecycle {
 
   function unmount(): void {
     disposer.dispose();
+    deferredPrompt = null;
+    manifestAudit = null;
+    installState = {
+      canInstall: false,
+      standalone: false,
+      ios: false,
+      iosOtherBrowser: false,
+      installed: false,
+    };
     installListeners.clear();
   }
 

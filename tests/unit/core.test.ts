@@ -16,30 +16,80 @@ const mockLocalStorage = {
   },
 };
 
+function createClassList() {
+  const set = new Set<string>();
+  return {
+    contains: (c: string) => set.has(c),
+    add: (...cs: string[]) => cs.forEach((c) => set.add(c)),
+    remove: (...cs: string[]) => cs.forEach((c) => set.delete(c)),
+    toggle: (c: string, force?: boolean) => {
+      if (force === undefined) {
+        if (set.has(c)) {
+          set.delete(c);
+          return false;
+        }
+        set.add(c);
+        return true;
+      }
+      if (force) set.add(c);
+      else set.delete(c);
+      return force;
+    },
+    clear: () => set.clear(),
+  };
+}
+
+const htmlClassList = createClassList();
+const bodyClassList = createClassList();
+
 const mockDocumentElement = {
   lang: "en",
   dataset: {} as Record<string, string>,
-  classList: { contains: () => false, add: () => undefined, remove: () => undefined, toggle: () => false },
-  style: { setProperty: () => undefined, removeProperty: () => undefined },
+  classList: htmlClassList,
+  style: {
+    colorScheme: "light",
+    setProperty: () => undefined,
+    removeProperty: () => undefined,
+  },
 };
 
-const mockWindow = {
+const mockBody = {
+  classList: bodyClassList,
+};
+
+let queryMatches = new Set<string>();
+let fetchMock: ((url: string, init?: RequestInit) => Promise<Response>) | null = null;
+
+const mockWindow: Record<string, unknown> = {
   localStorage: mockLocalStorage,
   OPENLIST_CONFIG: {} as Record<string, string>,
   OPENLIST_PWA_CONFIG: {} as Record<string, unknown>,
   location: { pathname: "/", origin: "https://pan.example.com", search: "" },
   matchMedia: () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }),
+  fetch: (url: string, init?: RequestInit) => {
+    if (fetchMock) return fetchMock(url, init);
+    return Promise.reject(new Error("no fetch mock"));
+  },
+  setInterval: globalThis.setInterval,
+  clearInterval: globalThis.clearInterval,
 };
 
 const mockDocument = {
   documentElement: mockDocumentElement,
-  body: null,
+  body: mockBody,
+  head: { appendChild: () => undefined },
   cookie: "",
-  querySelector: () => null,
+  createElement: () => ({ name: "", content: "" }),
+  querySelector: (selector: string) => (queryMatches.has(selector) ? ({} as Element) : null),
 };
 Object.defineProperty(globalThis, "window", { value: mockWindow, configurable: true, writable: true });
 Object.defineProperty(globalThis, "document", {
   value: mockDocument,
+  configurable: true,
+  writable: true,
+});
+Object.defineProperty(globalThis, "getComputedStyle", {
+  value: () => ({ getPropertyValue: () => "" }),
   configurable: true,
   writable: true,
 });
@@ -60,8 +110,15 @@ function setNavigator(props: { userAgent?: string; language?: string; maxTouchPo
 setNavigator({ userAgent: "Mozilla/5.0 (X11; Linux x86_64)", language: "zh-CN" });
 
 const { detectOsPlatform, resolvePlatform } = await import("../../src/core/platform");
-const { parseColor } = await import("../../src/core/theme-sync");
-const { getFolderPassword, normalizedBasePath, stripBasePath } = await import("../../src/core/bridge");
+const { detectTheme, parseColor, setColorMode } = await import("../../src/core/theme-sync");
+const {
+  encodeNavPath,
+  getBridge,
+  getFolderPassword,
+  invalidateBridgeCache,
+  normalizedBasePath,
+  stripBasePath,
+} = await import("../../src/core/bridge");
 const {
   getSiteConfig,
   getUserPrefs,
@@ -86,12 +143,20 @@ const {
 
 beforeEach(() => {
   storageMap.clear();
+  htmlClassList.clear();
+  bodyClassList.clear();
+  queryMatches = new Set<string>();
+  fetchMock = null;
   mockWindow.OPENLIST_CONFIG = {};
   mockWindow.OPENLIST_PWA_CONFIG = {};
-  mockWindow.location.search = "";
+  delete mockWindow.OpenListPlugin;
+  (mockWindow.location as { pathname: string; search: string }).pathname = "/";
+  (mockWindow.location as { pathname: string; search: string }).search = "";
   mockDocument.cookie = "";
   mockDocumentElement.lang = "en";
+  mockDocumentElement.dataset = {};
   invalidateConfigCache();
+  invalidateBridgeCache();
   setNavigator({ userAgent: "Mozilla/5.0 (X11; Linux x86_64)", language: "zh-CN" });
 });
 
@@ -118,7 +183,7 @@ describe("platform detection", () => {
   });
 });
 
-describe("color parsing", () => {
+describe("color parsing and Hope UI theme sync", () => {
   it("parses 3/6/8-digit hex and rgb/rgba strings, rejecting garbage", () => {
     assert.deepEqual(parseColor("#0af"), { r: 0, g: 170, b: 255 });
     assert.deepEqual(parseColor("#1890ff"), { r: 24, g: 144, b: 255 });
@@ -127,9 +192,29 @@ describe("color parsing", () => {
     assert.equal(parseColor("not-a-color"), null);
     assert.equal(parseColor(""), null);
   });
+
+  it("toggles hope-ui-dark and hope-ui-light mutually exclusively and respects body priority", () => {
+    setColorMode("dark");
+    assert.equal(htmlClassList.contains("hope-ui-dark"), true);
+    assert.equal(htmlClassList.contains("hope-ui-light"), false);
+    assert.equal(bodyClassList.contains("hope-ui-dark"), true);
+    assert.equal(bodyClassList.contains("hope-ui-light"), false);
+    assert.equal(detectTheme(), "dark");
+
+    // Simulate Hope UI switching body to light without touching <html>:
+    bodyClassList.remove("hope-ui-dark");
+    bodyClassList.add("hope-ui-light");
+    assert.equal(detectTheme(), "light");
+
+    setColorMode("light");
+    assert.equal(htmlClassList.contains("hope-ui-dark"), false);
+    assert.equal(htmlClassList.contains("hope-ui-light"), true);
+    assert.equal(bodyClassList.contains("hope-ui-dark"), false);
+    assert.equal(bodyClassList.contains("hope-ui-light"), true);
+  });
 });
 
-describe("base_path boundary stripping", () => {
+describe("base_path boundary stripping and path encoding", () => {
   it("strips exact base_path without corrupting sibling prefixes", () => {
     mockWindow.OPENLIST_CONFIG = { base_path: "/pan/" };
     assert.equal(normalizedBasePath(), "/pan");
@@ -141,6 +226,12 @@ describe("base_path boundary stripping", () => {
     mockWindow.OPENLIST_CONFIG = { base_path: "/" };
     assert.equal(normalizedBasePath(), "");
     assert.equal(stripBasePath("/Photos"), "/Photos");
+  });
+
+  it("escapes %, ?, and # in raw directory names before router navigation", () => {
+    assert.equal(encodeNavPath("/"), "/");
+    assert.equal(encodeNavPath("/C# Notes/Q&A?/100% Done"), "/C%23 Notes/Q&A%3F/100%25 Done");
+    assert.equal(encodeNavPath("/相册/2026"), "/相册/2026");
   });
 });
 
@@ -166,12 +257,59 @@ describe("config and user preferences", () => {
     assert.equal(hasStoredColorMode(), true);
   });
 
+  it("preserves legacy hope-ui-color-mode when unrelated preferences are saved", () => {
+    mockLocalStorage.setItem("hope-ui-color-mode", "dark");
+    assert.equal(hasStoredColorMode(), false);
+    const updated = updateUserPrefs({ desktopSidebarOpen: false });
+    assert.equal(updated.colorMode, "dark");
+    assert.equal(updated.desktopSidebarOpen, false);
+  });
+
   it("reads folder passwords from ?pwd= or OpenList browser-password cookie", () => {
     assert.equal(getFolderPassword(), "");
     mockDocument.cookie = "foo=1; browser-password=family%20pass; bar=2";
     assert.equal(getFolderPassword(), "family pass");
-    mockWindow.location.search = "?pwd=urlpass";
+    (mockWindow.location as { search: string }).search = "?pwd=urlpass";
     assert.equal(getFolderPassword(), "urlpass");
+  });
+});
+
+describe("bridge media detection and v4.2.9 /api/fs/dirs fallback", () => {
+  it("detects media library via header toggle button even when sidebar <aside> is closed on mobile", () => {
+    const bridge = getBridge();
+    let notified = 0;
+    const unsub = bridge.onMediaEnabled(() => {
+      notified += 1;
+    });
+
+    assert.equal(bridge.isMediaEnabled(), false);
+    queryMatches.add('button[aria-label="media sidebar"]');
+    assert.equal(bridge.probeMediaEnabled(), true);
+    assert.equal(bridge.isMediaEnabled(), true);
+    assert.equal(notified, 1);
+    // Latching behavior: subsequent probes do not fire duplicate notifications.
+    assert.equal(bridge.probeMediaEnabled(), true);
+    assert.equal(notified, 1);
+    unsub();
+  });
+
+  it("fetches /api/fs/dirs directly on OpenList v4.2.9 without OpenListPlugin", async () => {
+    const called: Array<{ url: string; body: unknown }> = [];
+    fetchMock = async (url, init) => {
+      called.push({ url, body: init?.body ? JSON.parse(String(init.body)) : null });
+      return new Response(
+        JSON.stringify({ code: 200, message: "success", data: [{ name: "Photos", modified: "" }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    const dirs = await getBridge().listDirs("/%E7%9B%B8%E5%86%8C");
+    assert.ok(Array.isArray(dirs));
+    assert.equal(dirs.length, 1);
+    assert.equal(dirs[0].name, "Photos");
+    assert.equal(dirs[0].is_dir, true);
+    assert.equal(called[0].url, "/api/fs/dirs");
+    assert.deepEqual(called[0].body, { path: "/相册", password: "", force_root: false });
   });
 });
 

@@ -171,7 +171,7 @@ html[data-ol-platform="apple"] .ol-pwa-segmented button[aria-selected="true"] {
   html[data-ol-platform="apple"] .ol-pwa-tabbar {
     left: 12px;
     right: 12px;
-    bottom: max(var(--ol-safe-bottom), 10px);
+    bottom: calc(max(var(--ol-safe-bottom), 10px) + var(--ol-music-bar-offset));
     height: var(--ol-tabbar-h);
     padding: 5px 8px;
     border-radius: 26px;
@@ -183,7 +183,7 @@ html[data-ol-platform="apple"] .ol-pwa-segmented button[aria-selected="true"] {
   }
 
   html[data-ol-platform="apple"] .ol-pwa-tabbar[data-collapsed="true"] {
-    transform: translateY(calc(100% + var(--ol-safe-bottom) + 24px));
+    transform: translateY(calc(100% + var(--ol-safe-bottom) + var(--ol-music-bar-offset) + 24px));
   }
 }
 

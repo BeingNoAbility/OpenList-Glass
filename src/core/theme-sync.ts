@@ -20,9 +20,25 @@ function hasHopeDarkClass(node: Element | null): boolean {
   return !!node && node.classList.contains("hope-ui-dark");
 }
 
-/** The single source of truth for dark mode: Hope UI's own class name. */
+function hasHopeLightClass(node: Element | null): boolean {
+  return !!node && node.classList.contains("hope-ui-light");
+}
+
+/**
+ * The single source of truth for dark mode: Hope UI's own class name.
+ *
+ * Hope UI toggles `.hope-ui-dark` / `.hope-ui-light` exclusively on `document.body`,
+ * never on `document.documentElement`. Give `body` priority whenever it carries
+ * either class so a native Dark → Light switch is never shadowed by a stale class
+ * left on `<html>`.
+ */
 export function detectTheme(): "light" | "dark" {
-  return hasHopeDarkClass(document.documentElement) || hasHopeDarkClass(document.body) ? "dark" : "light";
+  const body = document.body;
+  if (body) {
+    if (hasHopeDarkClass(body)) return "dark";
+    if (hasHopeLightClass(body)) return "light";
+  }
+  return hasHopeDarkClass(document.documentElement) ? "dark" : "light";
 }
 
 export function getCurrentTheme(): "light" | "dark" {
@@ -55,14 +71,29 @@ function readHopeColorMode(): "light" | "dark" | null {
 
 function syncTheme(): void {
   const next = detectTheme();
-  if (!applyingInternal && lastWrittenHopeMode !== null) {
-    const storedHope = readHopeColorMode();
-    if (storedHope && storedHope === next && storedHope !== lastWrittenHopeMode) {
-      // The user clicked OpenList's native light/dark toggle — mirror it into user prefs
-      // so the Appearance drawer and subsequent page loads agree with Hope UI.
-      lastWrittenHopeMode = storedHope;
-      if (getUserPrefs().colorMode !== storedHope) {
-        updateUserPrefs({ colorMode: storedHope });
+  const isDark = next === "dark";
+  if (!applyingInternal) {
+    // Keep <html> classes in lockstep with Hope UI's mutations on <body>.
+    const html = document.documentElement;
+    if (hasHopeDarkClass(html) !== isDark || hasHopeLightClass(html) !== !isDark) {
+      applyingInternal = true;
+      try {
+        html.classList.toggle("hope-ui-dark", isDark);
+        html.classList.toggle("hope-ui-light", !isDark);
+        html.style.colorScheme = next;
+      } finally {
+        applyingInternal = false;
+      }
+    }
+    if (lastWrittenHopeMode !== null) {
+      const storedHope = readHopeColorMode();
+      if (storedHope && storedHope === next && storedHope !== lastWrittenHopeMode) {
+        // The user clicked OpenList's native light/dark toggle — mirror it into user prefs
+        // so the Appearance drawer and subsequent page loads agree with Hope UI.
+        lastWrittenHopeMode = storedHope;
+        if (getUserPrefs().colorMode !== storedHope) {
+          updateUserPrefs({ colorMode: storedHope });
+        }
       }
     }
   }
@@ -214,7 +245,9 @@ function applyHopeDarkClass(dark: boolean): void {
   const html = document.documentElement;
   const body = document.body;
   html.classList.toggle("hope-ui-dark", dark);
+  html.classList.toggle("hope-ui-light", !dark);
   body?.classList.toggle("hope-ui-dark", dark);
+  body?.classList.toggle("hope-ui-light", !dark);
   html.style.colorScheme = dark ? "dark" : "light";
 }
 

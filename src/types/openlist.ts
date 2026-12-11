@@ -86,6 +86,7 @@ declare global {
     OPENLIST_PWA_CONFIG?: import("./config").OpenListPwaConfig;
     OpenListPlugin?: OpenListPluginApi;
     __OPENLIST_PWA_LOADED__?: boolean;
+    __OL_PWA_DEFERRED_PROMPT__?: Event | null;
     __dynamic_base__?: string;
   }
 }

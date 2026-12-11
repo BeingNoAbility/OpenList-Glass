@@ -13,16 +13,20 @@ export const SELECTORS = {
   listItem: ".list-item",
   viselectContainer: ".viselect-container",
   gridItem: ".grid-item",
+  imageItem: ".image-item",
   hopeModalContent: ".hope-modal__content",
   hopeDrawerContent: ".hope-drawer__content",
   hopeCheckbox: ".hope-checkbox",
   refreshTip: '[tips="refresh"]',
+  localSettingsTip: '[tips="local_settings"]',
   leftToolbarBox: ".left-toolbar-box",
   leftToolbar: ".left-toolbar",
   toolbarToggle: ".toolbar-toggle",
   moreTip: '[tips="more"]',
   mediaSidebar: ".media-sidebar",
   mediaSidebarFallback: "[class*='media-sidebar']",
+  mediaSidebarToggle: 'button[aria-label="media sidebar"]',
+  mediaSidebarExpand: 'button[aria-label="expand media sidebar"]',
   /**
    * OpenList renders its media-library sidebar as an unclassed `<aside>` inside
    * `#root` (see App.tsx → `<MediaSidebar />`). It appears on every route when
@@ -48,13 +52,15 @@ export const SELECTORS = {
 
   /* ---- theme-owned nodes (used by modules to query their own UI) --------- */
   pwaTabbar: ".ol-pwa-tabbar",
+  pwaDrawerOpen: '.ol-pwa-drawer[data-open="true"]',
+  pwaSheetOpen: '.ol-pwa-sheet[data-open="true"]',
   pwaDialogOpen: ".ol-pwa-dialog[data-open='true']",
   pwaLightbox: ".ol-pwa-lightbox",
 } as const;
 
 /**
  * Ancestors that must cancel every gesture we implement (pull-to-refresh,
- * edge swipe back). Keep this list aligned with PLAN.md §4.1.
+ * edge swipe back).
  */
 export const NO_GESTURE_SELECTORS: readonly string[] = [
   SELECTORS.hopeModalContent,

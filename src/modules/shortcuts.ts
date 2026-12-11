@@ -7,7 +7,7 @@ import { getCurrentRoute } from "../core/route";
 import type { ModuleLifecycle } from "../types/config";
 import { SELECTORS } from "../core/selectors";
 import { getAppearanceDrawer } from "./appearance-drawer";
-import { activateFocusTrap, createDisposer, isMacLike, type Disposer } from "./ui-kit";
+import { activateFocusTrap, createDisposer, isMacLike, popOverlay, pushOverlay, type Disposer } from "./ui-kit";
 
 const SHORTCUTS: Array<{ keys: string[]; labelKey: I18nKey }> = [
   { keys: ["Cmd/Ctrl", "K"], labelKey: "shortcuts.search" },
@@ -38,6 +38,11 @@ export function createShortcuts(): ModuleLifecycle {
   function setDialogOpen(next: boolean): void {
     if (!dialog) return;
     if (next === isOpen) return;
+    if (next) {
+      pushOverlay("shortcuts", () => setDialogOpen(false), { exclusive: true });
+    } else {
+      popOverlay("shortcuts");
+    }
     isOpen = next;
     dialog.dataset.open = next ? "true" : "false";
     dialog.setAttribute("aria-hidden", next ? "false" : "true");
@@ -97,21 +102,8 @@ export function createShortcuts(): ModuleLifecycle {
 
   function onKeyDown(event: KeyboardEvent): void {
     const key = event.key;
-
-    // Escape always closes theme-owned overlays first.
-    if (key === "Escape") {
-      if (isOpen) {
-        event.preventDefault();
-        setDialogOpen(false);
-        return;
-      }
-      const drawer = getAppearanceDrawer();
-      if (drawer?.isOpen()) {
-        event.preventDefault();
-        drawer.close();
-      }
-      return;
-    }
+    // Escape is handled centrally by the overlay stack in ui-kit.ts.
+    if (key === "Escape") return;
 
     if (isTypingTarget(event.target)) return;
 

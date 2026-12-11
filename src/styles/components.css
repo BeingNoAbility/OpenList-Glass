@@ -89,6 +89,12 @@
   overflow: hidden;
 }
 
+.image-item {
+  border-radius: var(--ol-radius-md);
+  content-visibility: auto;
+  contain-intrinsic-size: 180px 160px;
+}
+
 /* ---------------------------- floating tool orb --------------------------- */
 
 .left-toolbar-box .toolbar-toggle {
@@ -135,6 +141,13 @@
   -webkit-backdrop-filter: var(--ol-blur);
   box-shadow: var(--ol-shadow-float);
   padding: var(--ol-space-1) var(--ol-space-3);
+}
+
+/* Keep the native multi-select bar harmonized across runtime Light/Dark toggles. */
+.center-toolbar > div {
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--ol-text) !important;
 }
 
 /* ------------------------------- buttons ---------------------------------- */
@@ -187,6 +200,10 @@ button {
     max-width: 100% !important;
     max-height: 86vh !important;
     max-height: 86dvh !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
     border-radius: var(--ol-radius-sheet) var(--ol-radius-sheet) 0 0 !important;
     padding-bottom: calc(var(--ol-safe-bottom) + var(--ol-space-4)) !important;
     box-shadow: var(--ol-shadow-sheet) !important;

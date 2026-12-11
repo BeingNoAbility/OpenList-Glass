@@ -10,11 +10,11 @@
  *   - Never cache API, download, auth, share or streaming endpoints.
  *   - Never touch requests carrying a Range header.
  *   - Never cache non-GET or cross-origin requests.
- *   - Never hoard duplicate SPA index.html copies per directory URL.
+ *   - Keep navigations strictly network-first with clean offline.html fallback.
  *   - Cap static asset cache entries so Cache Storage stays bounded.
  */
 
-const CACHE_VERSION = "ol-pwa-shell-v3";
+const CACHE_VERSION = "ol-pwa-shell-v4";
 const MAX_STATIC_ENTRIES = 120;
 
 const NEVER_CACHE_PREFIXES = [
@@ -55,11 +55,6 @@ function offlineUrl() {
   return `${base}/offline.html`;
 }
 
-function shellUrl() {
-  const base = scopeBasePath();
-  return `${base}/`;
-}
-
 function stripScope(pathname) {
   const base = scopeBasePath();
   if (!base) return pathname;
@@ -74,7 +69,7 @@ async function trimCache(cache, maxEntries) {
   for (let i = 0; i < excess; i++) {
     const req = keys[i];
     const rel = stripScope(new URL(req.url).pathname);
-    if (rel === "/offline.html" || rel === "/") continue;
+    if (rel === "/offline.html") continue;
     await cache.delete(req).catch(() => undefined);
   }
 }
@@ -85,9 +80,14 @@ self.addEventListener("install", (event) => {
       const cache = await caches.open(CACHE_VERSION);
       // Best effort: an unavailable offline page must not block installation.
       await cache.add(new Request(offlineUrl(), { cache: "reload" })).catch(() => undefined);
-      await self.skipWaiting();
     })(),
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    void self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {
@@ -126,18 +126,14 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (isNeverCache(url)) return;
 
-  // Navigations: network-first, keep only a single canonical SPA shell entry
-  // instead of caching duplicate index.html copies for every visited directory.
+  // Navigations: strictly network-first; fall back to offline.html when unreachable
+  // (never intercept or cache sensitive admin/login/share responses).
   if (request.mode === "navigate") {
+    if (isSensitiveNav(url)) return;
     event.respondWith(
       (async () => {
         try {
-          const response = await fetch(request);
-          if (response && response.status === 200 && response.type === "basic" && !isSensitiveNav(url)) {
-            const cache = await caches.open(CACHE_VERSION);
-            cache.put(new Request(shellUrl()), response.clone()).catch(() => undefined);
-          }
-          return response;
+          return await fetch(request);
         } catch (err) {
           const offline = await caches.match(offlineUrl());
           if (offline) return offline;
@@ -164,7 +160,7 @@ self.addEventListener("fetch", (event) => {
             }
             return response;
           })
-          .catch(() => cached);
+          .catch(() => cached || Response.error());
         return cached || network;
       })(),
     );

@@ -1,3 +1,4 @@
+import { getBridge } from "../core/bridge";
 import { getPwaRoot, PWA_ROOT_ID } from "../core/dom-root";
 import { MUSIC_BAR_CANDIDATE_TAG } from "../core/selectors";
 import { onRouteChange } from "../core/route";
@@ -5,10 +6,12 @@ import type { ModuleLifecycle } from "../types/config";
 import { createDisposer } from "./ui-kit";
 
 /**
- * The native media library ships a persistent bottom music bar rendered with
- * inline styles (position: fixed; bottom: 0). It is not addressable by class,
- * so we locate it structurally and publish its height as `--ol-music-bar-offset`,
- * which the tab bar and page padding consume.
+ * The native media library ships a persistent bottom music bar rendered at the
+ * App root with inline styles (`position: fixed; bottom: 0; z-index: 150`).
+ * Because it persists even after navigating away from `/@media` back to `/`,
+ * we track it on all browsing routes whenever media support is enabled and
+ * publish its height as `--ol-music-bar-offset` for the tab bar, dock, and
+ * page padding to consume.
  */
 function findMusicBar(): HTMLElement | null {
   const candidates = Array.from(
@@ -21,7 +24,6 @@ function findMusicBar(): HTMLElement | null {
     if (!/bottom\s*:\s*0(px)?\s*(;|$)/i.test(style)) continue;
     if (!/z-index\s*:\s*"?1[0-9]{2}/i.test(style)) continue;
     if (node.closest(`#${PWA_ROOT_ID}`)) continue;
-    // Heuristic: the player bar is full-width and short.
     const rect = node.getBoundingClientRect();
     if (rect.height > 0 && rect.height < 220) return node;
   }
@@ -29,12 +31,19 @@ function findMusicBar(): HTMLElement | null {
 }
 
 export function createMediaCompat(): ModuleLifecycle {
+  const bridge = getBridge();
   const disposer = createDisposer();
   const unsubs: Array<() => void> = [];
 
   let observer: MutationObserver | null = null;
   let barHeight = 0;
   let pendingRaf = 0;
+
+  function shouldWatch(): boolean {
+    const route = document.documentElement.dataset.olRoute;
+    if (route === "manage" || route === "login") return false;
+    return route === "media" || bridge.isMediaEnabled();
+  }
 
   function applyOffset(height: number): void {
     if (height === barHeight) return;
@@ -45,8 +54,7 @@ export function createMediaCompat(): ModuleLifecycle {
   }
 
   function measure(): void {
-    const route = document.documentElement.dataset.olRoute;
-    if (route !== "media") {
+    if (!shouldWatch()) {
       applyOffset(0);
       return;
     }
@@ -55,7 +63,7 @@ export function createMediaCompat(): ModuleLifecycle {
   }
 
   function scheduleMeasure(): void {
-    if (document.documentElement.dataset.olRoute !== "media") {
+    if (!shouldWatch()) {
       if (barHeight !== 0) applyOffset(0);
       return;
     }
@@ -84,8 +92,8 @@ export function createMediaCompat(): ModuleLifecycle {
     observer = null;
   }
 
-  function syncRouteState(): void {
-    if (document.documentElement.dataset.olRoute === "media") {
+  function syncWatchState(): void {
+    if (shouldWatch()) {
       startObserver();
       scheduleMeasure();
     } else {
@@ -98,17 +106,14 @@ export function createMediaCompat(): ModuleLifecycle {
     // Ensure our own root exists so CSS custom properties are inherited from <html>.
     getPwaRoot();
 
-    syncRouteState();
+    syncWatchState();
     disposer.add(() => stopObserver());
 
-    unsubs.push(
-      onRouteChange(() => {
-        syncRouteState();
-      }),
-    );
+    unsubs.push(onRouteChange(() => syncWatchState()));
+    unsubs.push(bridge.onMediaEnabled(() => syncWatchState()));
 
     const onResize = (): void => {
-      if (document.documentElement.dataset.olRoute === "media") scheduleMeasure();
+      if (shouldWatch()) scheduleMeasure();
     };
     window.addEventListener("resize", onResize);
     disposer.add(() => window.removeEventListener("resize", onResize));

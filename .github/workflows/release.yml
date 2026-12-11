@@ -56,7 +56,9 @@ jobs:
             TAG=""
           fi
           echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Resolved release tag: ${TAG:-<manual dry-run>}"
+          PKG_VER=$(node -p "require('./package.json').version")
+          echo "pkg_version=${PKG_VER}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: ${TAG:-<manual dry-run>} (package v${PKG_VER})"
 
       - uses: actions/setup-node@v4
         with:
@@ -136,8 +138,8 @@ jobs:
 
             **Option A — zero-touch (2 lines in OpenList's “Custom header” setting, pin a version or self-host for production):**
             ```html
-            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.9/dist/openlist-pwa.min.css">
-            <script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.9/dist/openlist-pwa.min.js"></script>
+            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@${{ steps.meta.outputs.pkg_version }}/dist/openlist-pwa.min.css">
+            <script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@${{ steps.meta.outputs.pkg_version }}/dist/openlist-pwa.min.js"></script>
             ```
 
             **Option B — `dist_dir` overlay (built-in dark pre-paint, also themes `/@manage`):**

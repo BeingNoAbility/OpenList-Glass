@@ -236,6 +236,28 @@
         bottom: 20px;
         z-index: 52;
       }
+      .left-toolbar {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 6px;
+      }
+      .left-toolbar button {
+        width: 36px;
+        height: 36px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--ol-text-secondary, #47505f);
+        cursor: pointer;
+      }
+      .left-toolbar button:hover {
+        background: var(--ol-surface-hover, rgba(15,23,42,0.06));
+        color: var(--ol-text, #10131a);
+      }
       .footer {
         display: flex;
         align-items: center;
@@ -346,11 +368,7 @@
         <section class="readme markdown-body" id="demo-readme"></section>
       </main>
 
-      <div class="left-toolbar-box">
-        <button class="toolbar-toggle" type="button" id="demo-orb-btn" title="Appearance settings">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
-        </button>
-      </div>
+      <div class="left-toolbar-box" id="demo-toolbar-box"></div>
 
       <footer class="footer" id="demo-footer"></footer>
     </div>
@@ -615,8 +633,8 @@
             var pre = document.createElement("pre");
             var code = document.createElement("code");
             code.textContent =
-              '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@latest/dist/openlist-pwa.min.css">\n' +
-              '<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@latest/dist/openlist-pwa.min.js"><\/script>';
+              '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.0/dist/openlist-pwa.min.css">\n' +
+              '<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.0/dist/openlist-pwa.min.js"><\/script>';
             pre.appendChild(code);
             preview.appendChild(p);
             preview.appendChild(pre);
@@ -793,6 +811,11 @@
               var content = TREE[key] || [];
               return Promise.resolve({ content: content, total: content.length });
             },
+            dirs: function (path) {
+              var key = (path || "/").replace(/\/+$/, "") || "/";
+              var content = (TREE[key] || []).filter(function (item) { return item.is_dir; });
+              return Promise.resolve(content);
+            },
             get: function (path) {
               var key = (path || "/").replace(/\/+$/, "") || "/";
               if (ARTWORKS[key]) return Promise.resolve({ data: { raw_url: ARTWORKS[key] } });
@@ -827,12 +850,67 @@
         document.getElementById("demo-theme-btn").addEventListener("click", function () {
           var isDark = document.documentElement.classList.contains("hope-ui-dark");
           document.documentElement.classList.toggle("hope-ui-dark", !isDark);
+          document.documentElement.classList.toggle("hope-ui-light", isDark);
           document.body.classList.toggle("hope-ui-dark", !isDark);
+          document.body.classList.toggle("hope-ui-light", isDark);
           try { localStorage.setItem("hope-ui-color-mode", isDark ? "light" : "dark"); } catch (e) {}
         });
-        document.getElementById("demo-orb-btn").addEventListener("click", function () {
-          document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true }));
-        });
+
+        var toolbarOpen = false;
+        function makeToolbarIcon(d) {
+          var ns = "http://www.w3.org/2000/svg";
+          var svg = document.createElementNS(ns, "svg");
+          svg.setAttribute("width", "18");
+          svg.setAttribute("height", "18");
+          svg.setAttribute("viewBox", "0 0 24 24");
+          svg.setAttribute("fill", "none");
+          svg.setAttribute("stroke", "currentColor");
+          svg.setAttribute("stroke-width", "2");
+          svg.setAttribute("stroke-linecap", "round");
+          svg.setAttribute("stroke-linejoin", "round");
+          var p = document.createElementNS(ns, "path");
+          p.setAttribute("d", d);
+          svg.appendChild(p);
+          return svg;
+        }
+        function renderDemoToolbar() {
+          var box = document.getElementById("demo-toolbar-box");
+          if (!box) return;
+          box.replaceChildren();
+          if (!toolbarOpen) {
+            var toggle = document.createElement("button");
+            toggle.className = "toolbar-toggle";
+            toggle.type = "button";
+            toggle.title = LANG === "zh" ? "更多工具" : "More tools";
+            toggle.appendChild(makeToolbarIcon("M6 12h.01M12 12h.01M18 12h.01"));
+            toggle.addEventListener("click", function () {
+              toolbarOpen = true;
+              renderDemoToolbar();
+            });
+            box.appendChild(toggle);
+            return;
+          }
+          var menu = document.createElement("div");
+          menu.className = "left-toolbar";
+          var items = [
+            { tips: "refresh", label: LANG === "zh" ? "刷新" : "Refresh", d: "M20 12a8 8 0 1 1-2.6-5.9M20 4.5V10h-5.5", fn: function () { renderBreadcrumbs(); renderContent(); } },
+            { tips: "layout", label: LANG === "zh" ? "切换列表/网格" : "Toggle List/Grid", d: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z", fn: function () { layout = layout === "list" ? "grid" : "list"; renderContent(); } },
+            { tips: "theme", label: LANG === "zh" ? "切换深浅色" : "Toggle Dark/Light", d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z", fn: function () { document.getElementById("demo-theme-btn").click(); } },
+            { tips: "more", label: LANG === "zh" ? "收起工具栏" : "Collapse tools", d: "M6 6l12 12M18 6L6 18", fn: function () { toolbarOpen = false; renderDemoToolbar(); } },
+          ];
+          items.forEach(function (it) {
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.setAttribute("tips", it.tips);
+            btn.setAttribute("aria-label", it.label);
+            btn.title = it.label;
+            btn.appendChild(makeToolbarIcon(it.d));
+            btn.addEventListener("click", it.fn);
+            menu.appendChild(btn);
+          });
+          box.appendChild(menu);
+        }
+        renderDemoToolbar();
         document.getElementById("demo-lang-btn").addEventListener("click", function () {
           var next = LANG === "zh" ? "en" : "zh";
           try { localStorage.setItem("ol_glass_docs_lang", next); } catch (e) {}

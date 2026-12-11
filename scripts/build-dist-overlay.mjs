@@ -85,16 +85,23 @@ function buildBootstrap(upstreamTag, themeVersion) {
   return `<!-- openlist-pwa bootstrap (${THEME_MARKER}) upstream=${upstreamTag} theme=${themeVersion} -->
     <script ${THEME_MARKER}="true">
       (function () {
+        window.addEventListener("beforeinstallprompt", function (ev) {
+          if (!window.__OPENLIST_PWA_LOADED__) {
+            ev.preventDefault();
+            window.__OL_PWA_DEFERRED_PROMPT__ = ev;
+          }
+        }, { once: true });
         try {
           var p = JSON.parse(localStorage.getItem("ol_pwa_prefs_v1") || "{}");
-          var m = p.colorMode === "light" || p.colorMode === "dark"
-            ? p.colorMode
-            : (p.colorMode === "system" ? "system" : localStorage.getItem("hope-ui-color-mode") || "system");
+          var hasStored = p.colorMode === "light" || p.colorMode === "dark" || p.colorMode === "system";
+          var m = hasStored ? p.colorMode : (localStorage.getItem("hope-ui-color-mode") || "system");
           var d = m === "dark" || (m === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme:dark)").matches);
           var r = document.documentElement;
           r.dataset.olTheme = d ? "dark" : "light";
           r.style.colorScheme = d ? "dark" : "light";
-          if (d) r.classList.add("hope-ui-dark");
+          r.classList.toggle("hope-ui-dark", d);
+          r.classList.toggle("hope-ui-light", !d);
+          if (hasStored) localStorage.setItem("hope-ui-color-mode", d ? "dark" : "light");
         } catch (e) {}
         var cfg = window.OPENLIST_CONFIG || {};
         var base = cfg.base_path || "";

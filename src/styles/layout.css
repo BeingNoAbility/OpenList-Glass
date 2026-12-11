@@ -210,9 +210,13 @@ html[data-ol-standalone="true"] body {
     display: none !important;
   }
 
-  /* Hide redundant native sidebar toggle in the header while our sidebar owns the rail. */
+  /* Hide redundant native sidebar triggers & native floating folder tree while our sidebar owns the rail. */
   html[data-ol-sidebar="open"][data-ol-route="home"] .header-left button[aria-label="media sidebar"],
-  html[data-ol-sidebar="open"][data-ol-route="file"] .header-left button[aria-label="media sidebar"] {
+  html[data-ol-sidebar="open"][data-ol-route="file"] .header-left button[aria-label="media sidebar"],
+  html[data-ol-sidebar="open"][data-ol-route="home"] button[aria-label="expand media sidebar"],
+  html[data-ol-sidebar="open"][data-ol-route="file"] button[aria-label="expand media sidebar"],
+  html[data-ol-sidebar="open"][data-ol-route="home"] .body > div:has(> .folder-tree-box),
+  html[data-ol-sidebar="open"][data-ol-route="file"] .body > div:has(> .folder-tree-box) {
     display: none !important;
   }
 }

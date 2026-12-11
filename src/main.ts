@@ -1,10 +1,12 @@
 import "./styles/index.css";
 import "./types/openlist";
 
+import { pushRecentDir } from "./core/bookmarks";
+import { invalidateBridgeCache, setNotifyFallback } from "./core/bridge";
 import { getSiteConfig, getUserPrefs, hasStoredColorMode, isModuleEnabled, subscribePrefs } from "./core/config";
 import { getPwaRoot, onDomReady } from "./core/dom-root";
 import { applyPlatformAttributes, resolvePlatform, watchMedia } from "./core/platform";
-import { startRouteTracking, stopRouteTracking } from "./core/route";
+import { getCurrentDirPath, getCurrentRoute, onRouteChange, startRouteTracking, stopRouteTracking } from "./core/route";
 import {
   applyAccentColor,
   setColorMode,
@@ -15,6 +17,7 @@ import {
 import { createAppearanceDrawer } from "./modules/appearance-drawer";
 import { createBottomNav } from "./modules/bottom-nav";
 import { createDesktopSidebar } from "./modules/desktop-sidebar";
+import { mountFavoritesSheet, unmountFavoritesSheet } from "./modules/favorites-sheet";
 import { createGestures } from "./modules/gestures";
 import {
   mountModule,
@@ -22,7 +25,7 @@ import {
   unmountAllModules,
   unmountModule,
 } from "./modules/index";
-import { clearAllSheetStates } from "./modules/ui-kit";
+import { clearAllSheetStates, showToast } from "./modules/ui-kit";
 import { createLightbox } from "./modules/lightbox";
 import { createMediaCompat } from "./modules/media-compat";
 import { createPwaModule } from "./modules/pwa";
@@ -106,6 +109,7 @@ function start(): void {
 
   // 1. Mount point must exist before any module touches the DOM.
   getPwaRoot();
+  setNotifyFallback((msg) => showToast(getPwaRoot(), msg));
 
   // 2. Core: theme + platform + routing.
   startThemeSync();
@@ -127,6 +131,12 @@ function start(): void {
   }
 
   startRouteTracking();
+  if (getCurrentRoute() === "home") pushRecentDir(getCurrentDirPath());
+  mediaUnsubscribes.push(
+    onRouteChange((route) => {
+      if (route === "home") pushRecentDir(getCurrentDirPath());
+    }),
+  );
 
   // 3. React to preference changes (platform/density/accent) without remounting.
   const unsubPrefs = subscribePrefs(() => {
@@ -144,7 +154,10 @@ function start(): void {
     watchMedia("(display-mode: standalone)", () => applyLook()),
   );
 
-  // 5. Modules.
+  // 5. Shared Favorites sheet (independent of bottomNav / appearanceDrawer flags) & modules.
+  if (isModuleEnabled("bottomNav") || isModuleEnabled("appearanceDrawer") || isModuleEnabled("desktopSidebar")) {
+    mountFavoritesSheet();
+  }
   for (const name of MODULE_ORDER) {
     registerModule(name, FACTORIES[name]);
   }
@@ -155,6 +168,11 @@ function start(): void {
 }
 
 function mountEnabledModules(): void {
+  if (isModuleEnabled("bottomNav") || isModuleEnabled("appearanceDrawer") || isModuleEnabled("desktopSidebar")) {
+    mountFavoritesSheet();
+  } else {
+    unmountFavoritesSheet();
+  }
   for (const name of MODULE_ORDER) {
     if (isModuleEnabled(name)) mountModule(name);
     else unmountModule(name);
@@ -189,9 +207,12 @@ export function destroy(): void {
   mediaUnsubscribes = [];
 
   unmountAllModules();
+  unmountFavoritesSheet();
   clearAllSheetStates();
   stopRouteTracking();
   stopThemeSync();
+  setNotifyFallback(null);
+  invalidateBridgeCache();
   getPwaRoot().replaceChildren();
 
   const root = document.documentElement;

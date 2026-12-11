@@ -6,7 +6,7 @@
 > 桌面端常驻分栏目录树，以及分级解锁的 PWA 安装体验 —— **零前端框架运行时依赖**。
 
 <p align="center">
-  <b>~36 KB gzip</b> · OpenList ≥ 4.2.9 · MIT · 零运行时依赖 · 无需改动后端 · 100+ Playwright E2E + 核心单测护航
+  <b>~38 KB gzip</b> · OpenList ≥ 4.2.9 · MIT · 零运行时依赖 · 无需改动后端 · 100+ Playwright E2E + 核心单测护航
 </p>
 
 <p align="center">
@@ -25,15 +25,15 @@
 
 ## 快速开始（2 行代码）
 
-适用版本：**OpenList ≥ 4.2.9**（推荐 ≥ 4.2.10）。进入 OpenList 后台 → **设置 → 全局 → 自定义头部**（`customize_head`），粘贴（生产站点推荐锁定具体版本号，例如 `@1.0.9`）：
+适用版本：**OpenList ≥ 4.2.9**（推荐 ≥ 4.2.10）。进入 OpenList 后台 → **设置 → 全局 → 自定义头部**（`customize_head`），粘贴（生产站点推荐锁定具体版本号，例如 `@1.1.0`）：
 
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.9/dist/openlist-pwa.min.css">
-<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.0.9/dist/openlist-pwa.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.0/dist/openlist-pwa.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.0/dist/openlist-pwa.min.js"></script>
 ```
 
 保存并刷新即可生效：
-- 自动识别访客操作系统并匹配对应皮肤，支持访客在外观抽屉随时切换（全视口可达：手机底栏 / 桌面侧栏 / 平板与半屏左下角悬浮入口）；
+- 自动识别访客操作系统并匹配对应皮肤，支持访客在外观抽屉随时切换（全视口可达：手机底栏 / 桌面与平板右下角统一融合 Dock）；
 - 自动继承 OpenList 的 `main_color`、站点标题、Logo 与亮暗模式（与 Hope UI 双向同步，原生按钮切换也不冲突）；
 - 全部自绘 UI 挂载在与 SolidJS `#root` 同级的 `<div id="ol-pwa-root">` 中，绝不破坏原生 DOM；
 - 随时删除这 2 行代码即可无损回退，无需改动 Go 后端或数据库。
@@ -56,7 +56,7 @@
 形态 B 可从 Releases 下载 `openlist-pwa-dist-<upstream>.tar.gz`，解压后在 OpenList `config.json` 中将 `dist_dir` 指向该目录（同时保持 `cdn` 为空 `""`；Docker 用户可将解压目录只读挂载至容器内如 `/opt/openlist/dist:ro` 并在配置中指定该路径）。构建脚本会**强校验** Go 后端依赖的 9 个 `index.html` 占位符，确保增强包 100% 兼容上游后端。
 
 > **形态 B 维护提醒**：配置 `dist_dir` 会覆盖 OpenList 内置前端静态文件。日后升级 OpenList 后端版本时，请同步下载对应上游版本的新 `openlist-pwa-dist-<upstream>.tar.gz`，避免前后端版本错位；若追求零维护负担，优先选择**形态 A（自托管单文件）**。
-> **双版本号说明**：npm / jsDelivr 版本号（如 `openlist-glass@1.0.9`）遵循主题自身语义化版本；GitHub Release Tag（如 `v4.2.10-pwa.10`）关联对应的上游 `OpenList-Frontend` 兼容性验证与 `dist_dir` 增强包构建。
+> **双版本号说明**：npm / jsDelivr 版本号（如 `openlist-glass@1.1.0`）遵循主题自身语义化版本；GitHub Release Tag（如 `v4.2.10-pwa.11`）关联对应的上游 `OpenList-Frontend` 兼容性验证与 `dist_dir` 增强包构建。
 
 ---
 
@@ -77,10 +77,10 @@
 
 ### 3. 深度原生交互、零卡顿相册灯箱与大目录护航
 
-- **原生相册灯箱（Lightbox）**：列表/网格点击图片不跳路由直接沉浸查看，按需加载单图 + 仅预加载相邻 1 张彻底告别大图目录卡顿；支持下滑关闭、双指/滚轮指针聚焦缩放、一键下载原图、点图隐藏工具栏、安卓系统返回键关闭，以及自动读取加密目录密码（`browser-password` Cookie 与 `?pwd=`），并在多选模式、双击模式与 `/@s/` 分享页自动放行。
+- **原生相册灯箱（Lightbox）**：全面接管列表 / 网格 / 图像视图点图直接沉浸查看，按需加载单图 + 仅在首图落稳后懒加载相邻 ±1 张，彻底告别大图目录卡顿；支持下滑关闭、双指中点聚焦/滚轮缩放、快捷旋转（`R`）、跨源安全下载原图、点图隐藏工具栏、安卓系统返回键关闭，以及自动读取加密目录密码（`browser-password` Cookie 与 `?pwd=`），并在多选模式、复选框双击模式与 `/@s/` 分享页自动放行。
 - **自动中英双语（i18n）**：自动跟随 OpenList / 浏览器语言切换简体中文与 English（其他语言默认兜底英文），站长也可通过 `lang: "zh" | "en"` 锁定。
-- **移动端体验**：底部 Tab 栏（下滑收起、切页自动复原）、原生 Modal 自动转 Bottom Sheet、主题抽屉支持**真实下拉手势关闭**、48px 触控行高、自动隐藏桌面端 `Ctrl K` 提示、下拉刷新（72px 阻尼阈值）与**已安装 PWA 独立模式专属**的边缘侧滑返回（普通浏览器下完全避让 Edge/Safari 原生手势）。
-- **桌面端效率 & 大目录性能护航**：常驻可拖拽调宽（200–360px）目录树侧栏（懒加载、自动展开当前路径、收藏单条移除 + Toast 反馈、在 `/@media` 自动让位）；平板/半屏（769–1119px）及侧栏折叠时左下角提供轻量悬浮入口；大目录（≥120 项）启用 `content-visibility: auto` 并自动降级重磨砂与背景动画；快捷键（`Ctrl/Cmd+K` 搜索、`Alt+←` 上级、`Ctrl/Cmd+B` 侧栏、`Ctrl/Cmd+,` 外观、`Shift+?` 速查、`R` 目录刷新、`Esc` 关闭）在 `/@manage` 自动隔离。
+- **移动端体验**：底部 Tab 栏（下滑收起、切页自动复原、自动探测媒体库入口并避让全局音乐播放条）、原生 Modal 自动转可滚动 Bottom Sheet、主题抽屉支持**真实下拉手势关闭**、48px 触控行高、自动隐藏桌面端 `Ctrl K` 提示、触控设备下拉刷新（72px 阻尼阈值）与**已安装 PWA 独立模式专属**的边缘侧滑返回（普通浏览器下完全避让 Edge/Safari 原生手势）。
+- **桌面端效率 & 大目录性能护航**：常驻可拖拽调宽（200–360px）目录树侧栏（优先走轻量 `/api/fs/dirs` 并在 v4.2.9 无插件环境自动直连 API 降级、自动展开当前路径、收藏/最近目录单条移除 + 一键清空、在 `/@media` 自动让位）；桌面与平板（≥769px）右下角提供**统一融合玻璃 Dock**（聚合收藏、外观与 OpenList 原生「更多」工具栏）；大目录（≥120 项）启用 `content-visibility: auto` 并自动降级重磨砂与背景动画；快捷键（`Ctrl/Cmd+K` 搜索、`Alt+←` 上级、`Ctrl/Cmd+B` 侧栏、`Ctrl/Cmd+,` 外观、`Shift+?` 速查、`R` 目录刷新、`Esc` 逐层关闭）在 `/@manage` 自动隔离。
 
 ### 4. 分级 PWA 解锁
 

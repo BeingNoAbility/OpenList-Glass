@@ -168,8 +168,27 @@ function emitPrefs(prefs: UserPreferences): void {
   }
 }
 
+function readLegacyHopeColorMode(): ColorModePreference | null {
+  try {
+    const raw = window.localStorage.getItem("hope-ui-color-mode");
+    return raw === "light" || raw === "dark" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
 export function getUserPrefs(): UserPreferences {
-  if (!cachedPrefs) cachedPrefs = sanitizePrefs(readStoredPrefs(), defaultPrefsForSite());
+  if (!cachedPrefs) {
+    const stored = readStoredPrefs();
+    const base = defaultPrefsForSite();
+    if (!isColorMode(stored.colorMode)) {
+      // Preserve an existing Hope UI dark/light selection when the visitor edits
+      // unrelated preferences (e.g. toggling the sidebar) before touching color mode.
+      const legacy = readLegacyHopeColorMode();
+      if (legacy) base.colorMode = legacy;
+    }
+    cachedPrefs = sanitizePrefs(stored, base);
+  }
   return cachedPrefs;
 }
 

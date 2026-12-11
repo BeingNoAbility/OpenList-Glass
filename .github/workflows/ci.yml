@@ -50,11 +50,14 @@ jobs:
       - name: Contract & budget gate
         run: npm run check:contract
 
-      - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright browsers (Chromium + WebKit)
+        run: npx playwright install --with-deps chromium webkit
 
-      - name: Playwright E2E (desktop + mobile)
+      - name: Playwright E2E (desktop + mobile Chromium)
         run: npm run test:e2e
+
+      - name: Playwright WebKit smoke (Safari/iOS engine)
+        run: npm run test:e2e:webkit
 
       - name: Upload Playwright report
         if: failure()

@@ -12,14 +12,28 @@ let currentPath = "/";
 let started = false;
 let contentObserver: MutationObserver | null = null;
 let observedBox: Element | null = null;
+let domSyncRaf = 0;
+const domMutationListeners = new Set<() => void>();
+
+/** Subscribe to rAF-throttled `#root` structural updates (e.g. `.left-toolbar-box` toggle). */
+export function onAppDomChange(listener: () => void): () => void {
+  domMutationListeners.add(listener);
+  return () => domMutationListeners.delete(listener);
+}
 
 /** True when `.obj-box` currently renders a single file preview instead of a folder. */
 function isFilePreview(): boolean {
   const box = query(SELECTORS.objBox);
   if (!box) return false;
-  if (box.querySelector(SELECTORS.list) || box.querySelector(SELECTORS.viselectContainer)) return false;
+  if (
+    box.querySelector(SELECTORS.list) ||
+    box.querySelector(SELECTORS.viselectContainer) ||
+    box.querySelector(SELECTORS.imageItem)
+  ) {
+    return false;
+  }
   // A preview renders a player / markdown / iframe; a folder always renders one of
-  // the list containers. `data-ol-route` is also set by us, so check live markup.
+  // the list/grid/image containers. `data-ol-route` is also set by us, so check live markup.
   return box.children.length > 0;
 }
 
@@ -64,6 +78,29 @@ function emitRoute(route: RouteKind, pathname: string): void {
   }
 }
 
+function scheduleDomSync(): void {
+  if (domSyncRaf) return;
+  domSyncRaf = window.requestAnimationFrame(() => {
+    domSyncRaf = 0;
+    const box = query(SELECTORS.objBox);
+    if (box !== observedBox || window.location.pathname !== currentPath) {
+      applyRoute();
+    } else {
+      const route = classifyRoute(window.location.pathname);
+      if (route !== currentRoute) applyRoute();
+      else checkLargeList();
+    }
+    getBridge().probeMediaEnabled();
+    for (const listener of domMutationListeners) {
+      try {
+        listener();
+      } catch {
+        /* ignore */
+      }
+    }
+  });
+}
+
 function ensureBoxObserver(): void {
   const box = query(SELECTORS.objBox);
   if (box === observedBox) return;
@@ -71,8 +108,7 @@ function ensureBoxObserver(): void {
   observedBox = box;
   if (!box) return;
   contentObserver = new MutationObserver(() => {
-    applyRoute();
-    scheduleLargeListCheck();
+    scheduleDomSync();
   });
   contentObserver.observe(box, { childList: true, subtree: true });
 }
@@ -90,6 +126,7 @@ function applyRoute(): void {
   root.dataset.olRoute = route;
   root.dataset.olPath = stripBasePath(pathname) || "/";
   scheduleLargeListCheck();
+  getBridge().probeMediaEnabled();
 
   if (changed) emitRoute(route, pathname);
 }
@@ -99,7 +136,9 @@ let largeListRaf = 0;
 function checkLargeList(): void {
   largeListRaf = 0;
   const box = query(SELECTORS.objBox);
-  const count = box ? box.querySelectorAll(`${SELECTORS.listItem}, ${SELECTORS.gridItem}`).length : 0;
+  const count = box
+    ? box.querySelectorAll(`${SELECTORS.listItem}, ${SELECTORS.gridItem}, ${SELECTORS.imageItem}`).length
+    : 0;
   if (count >= 120) {
     document.documentElement.dataset.olLargeList = "true";
   } else {
@@ -135,14 +174,11 @@ export function startRouteTracking(): void {
     window.removeEventListener("hashchange", onPop);
   });
 
-  // 3) Re-attach `.obj-box` observer whenever SolidJS mounts or recreates it
-  //    (e.g. initial boot or returning from /@media or /@manage).
+  // 3) Single rAF-throttled observer on `#root` detects `.obj-box` remounts,
+  //    async media sidebar triggers, and floating toolbar mounts without duplicate observers.
   const appRoot = query(SELECTORS.appRoot) ?? document.body;
   const bootObserver = new MutationObserver(() => {
-    const box = query(SELECTORS.objBox);
-    if (box && box !== observedBox) {
-      applyRoute();
-    }
+    scheduleDomSync();
   });
   bootObserver.observe(appRoot, { childList: true, subtree: true });
   unsubscribers.push(() => bootObserver.disconnect());
@@ -154,10 +190,15 @@ export function stopRouteTracking(): void {
     window.cancelAnimationFrame(largeListRaf);
     largeListRaf = 0;
   }
+  if (domSyncRaf) {
+    window.cancelAnimationFrame(domSyncRaf);
+    domSyncRaf = 0;
+  }
   contentObserver?.disconnect();
   contentObserver = null;
   observedBox = null;
   listeners.clear();
+  domMutationListeners.clear();
   started = false;
   delete document.documentElement.dataset.olLargeList;
 }

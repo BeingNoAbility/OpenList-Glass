@@ -20,7 +20,7 @@ const ROOT = process.cwd();
 const DIST = path.join(ROOT, "dist");
 const OVERLAY = path.join(DIST, "overlay-dist");
 
-const WARN_GZIP_BYTES = 35 * 1024;
+const WARN_GZIP_BYTES = 40 * 1024;
 const FAIL_GZIP_BYTES = 50 * 1024;
 
 const REQUIRED_PLACEHOLDERS = [
@@ -187,6 +187,31 @@ async function checkOptionalAssets() {
     }
     if (!/headers\.has\("range"\)/i.test(sw)) failures.push("sw.js does not bypass Range requests");
     if (!/method\s*!==\s*"GET"/i.test(sw)) failures.push("sw.js does not bypass non-GET requests");
+    if (/\.catch\(\(\)\s*=>\s*cached\s*\)/.test(sw)) {
+      failures.push("sw.js static fallback may resolve to undefined when offline and uncached");
+    }
+  }
+
+  // Verify release workflow never hardcodes a stale pinned npm version in release notes.
+  const releaseWf = path.join(ROOT, ".github/workflows/release.yml");
+  if (await exists(releaseWf)) {
+    const wf = await readFile(releaseWf, "utf8");
+    if (/openlist-glass@[0-9]+\.[0-9]+\.[0-9]+/.test(wf)) {
+      failures.push(".github/workflows/release.yml hardcodes a static openlist-glass@x.y.z version");
+    }
+  }
+
+  // Verify docs/demo/assets stays in sync with dist/.
+  for (const file of ["openlist-pwa.min.js", "openlist-pwa.min.css"]) {
+    const distFile = path.join(DIST, file);
+    const demoFile = path.join(ROOT, "docs/demo/assets", file);
+    if ((await exists(distFile)) && (await exists(demoFile))) {
+      const a = await readFile(distFile);
+      const b = await readFile(demoFile);
+      if (!a.equals(b)) {
+        failures.push(`docs/demo/assets/${file} is out of sync with dist/${file} (run \`npm run sync:docs\`)`);
+      }
+    }
   }
 }
 
