@@ -7,6 +7,8 @@
 
 export const SELECTORS = {
   appRoot: "#root",
+  header: ".header",
+  headerLeft: ".header-left",
   headerRight: ".header-right",
   objBox: ".obj-box",
   list: ".list",
@@ -17,6 +19,8 @@ export const SELECTORS = {
   hopeModalContent: ".hope-modal__content",
   hopeDrawerContent: ".hope-drawer__content",
   hopeCheckbox: ".hope-checkbox",
+  hopeSpinner: ".hope-spinner",
+  passwordInput: 'input[type="password"]',
   refreshTip: '[tips="refresh"]',
   localSettingsTip: '[tips="local_settings"]',
   leftToolbarBox: ".left-toolbar-box",
@@ -30,7 +34,8 @@ export const SELECTORS = {
   /**
    * OpenList renders its media-library sidebar as an unclassed `<aside>` inside
    * `#root` (see App.tsx → `<MediaSidebar />`). It appears on every route when
-   * the media library is enabled, so the theme's own sidebar must yield to it.
+   * the media library is enabled, so the theme's own sidebar must yield to it
+   * on `/@media` and collapse it on file-browsing routes.
    */
   nativeSidebar: "#root aside",
   videoPlayer: ".art-video-player",

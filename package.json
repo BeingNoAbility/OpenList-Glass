@@ -44,7 +44,7 @@
     "capture:screenshots": "node scripts/capture-screenshots.mjs",
     "fetch:upstream": "node scripts/fetch-upstream.mjs",
     "dev:mock": "node dev/mock-server.mjs",
-    "build:dist-overlay": "npm run build && node scripts/build-dist-overlay.mjs",
+    "build:dist-overlay": "npm run build && npm run sync:docs && node scripts/build-dist-overlay.mjs",
     "check:contract": "node scripts/check-upstream-contract.mjs",
     "test:e2e": "playwright test --project=desktop-chromium --project=mobile-chromium",
     "test:e2e:webkit": "playwright test --project=mobile-webkit"

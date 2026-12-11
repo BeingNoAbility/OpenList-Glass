@@ -78,6 +78,8 @@ const DICT = {
   "sidebar.recent": ["最近访问", "Recent"],
   "sidebar.dirs": ["目录", "Folders"],
   "sidebar.empty": ["暂无子目录", "No subfolders"],
+  "sidebar.loading": ["加载中…", "Loading…"],
+  "sidebar.retry": ["加载失败，点击重试", "Failed to load — click to retry"],
   "sidebar.collapse": ["折叠侧栏", "Collapse sidebar"],
   "sidebar.expand": ["展开侧栏", "Expand sidebar"],
   "sidebar.resize": ["调整侧栏宽度", "Resize sidebar"],

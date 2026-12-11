@@ -21,20 +21,35 @@ export function onAppDomChange(listener: () => void): () => void {
   return () => domMutationListeners.delete(listener);
 }
 
-/** True when `.obj-box` currently renders a single file preview instead of a folder. */
-function isFilePreview(): boolean {
-  const box = query(SELECTORS.objBox);
-  if (!box) return false;
-  if (
-    box.querySelector(SELECTORS.list) ||
-    box.querySelector(SELECTORS.viselectContainer) ||
-    box.querySelector(SELECTORS.imageItem)
-  ) {
-    return false;
+function readLocationPath(): string {
+  const hash = window.location.hash;
+  if (typeof hash === "string" && hash.startsWith("#/")) {
+    return hash.slice(1).split("?")[0] || "/";
   }
-  // A preview renders a player / markdown / iframe; a folder always renders one of
-  // the list/grid/image containers. `data-ol-route` is also set by us, so check live markup.
-  return box.children.length > 0;
+  return window.location.pathname || "/";
+}
+
+/** True when `.obj-box` currently mounts one of OpenList's folder listing containers. */
+export function hasFolderContainer(): boolean {
+  const box = query(SELECTORS.objBox);
+  return Boolean(
+    box &&
+      (box.querySelector(SELECTORS.list) ||
+        box.querySelector(SELECTORS.viselectContainer) ||
+        box.querySelector(SELECTORS.imageItem)),
+  );
+}
+
+/** True when `.obj-box` currently renders a single file preview instead of a folder. */
+function isFilePreview(logicalPath: string): boolean {
+  if (!logicalPath || logicalPath === "/") return false;
+  const box = query(SELECTORS.objBox);
+  if (!box || box.children.length === 0) return false;
+  if (hasFolderContainer()) return false;
+  // Never misclassify transient folder loading spinners (<FullLoading />) or folder password prompts (<Password />) as file previews.
+  if (box.querySelector(SELECTORS.passwordInput)) return false;
+  if (box.children.length === 1 && box.querySelector(SELECTORS.hopeSpinner)) return false;
+  return true;
 }
 
 export function classifyRoute(pathname: string): RouteKind {
@@ -44,7 +59,7 @@ export function classifyRoute(pathname: string): RouteKind {
   if (path.startsWith("/@media")) return "media";
   if (path.startsWith("/@login") || path.startsWith("/@init")) return "login";
   if (path.startsWith("/@s/") || path.startsWith("/%40s/") || path === "/@s") return "share";
-  if (isFilePreview()) return "file";
+  if (isFilePreview(path)) return "file";
   return "home";
 }
 
@@ -58,9 +73,18 @@ export function getCurrentPath(): string {
 
 /** Path stripped of OpenList's `base_path`, used by navigation / sidebar / bottom-nav. */
 export function getCurrentDirPath(): string {
-  const path = stripBasePath(window.location.pathname);
+  const raw = readLocationPath();
+  const path = stripBasePath(raw);
   if (!path || path === "/") return "/";
   return path;
+}
+
+/** Directory path suitable for folder bookmarking / active folder highlighting (resolves parent dir on file previews). */
+export function getCurrentFolderTargetPath(): string {
+  if (currentRoute === "file") {
+    return getBridge().parentPath() ?? "/";
+  }
+  return getCurrentDirPath();
 }
 
 export function onRouteChange(listener: RouteListener): () => void {
@@ -83,10 +107,11 @@ function scheduleDomSync(): void {
   domSyncRaf = window.requestAnimationFrame(() => {
     domSyncRaf = 0;
     const box = query(SELECTORS.objBox);
-    if (box !== observedBox || window.location.pathname !== currentPath) {
+    const livePath = readLocationPath();
+    if (box !== observedBox || livePath !== currentPath) {
       applyRoute();
     } else {
-      const route = classifyRoute(window.location.pathname);
+      const route = classifyRoute(livePath);
       if (route !== currentRoute) applyRoute();
       else checkLargeList();
     }
@@ -116,7 +141,7 @@ function ensureBoxObserver(): void {
 function applyRoute(): void {
   ensureBoxObserver();
 
-  const pathname = window.location.pathname;
+  const pathname = readLocationPath();
   const route = classifyRoute(pathname);
   const changed = route !== currentRoute || pathname !== currentPath;
   currentRoute = route;
@@ -165,7 +190,30 @@ export function startRouteTracking(): void {
   const bridge = getBridge();
   unsubscribers.push(bridge.onPathnameChange(() => applyRoute()));
 
-  // 2) History / hash fallbacks for early loads and non-router navigations.
+  // 2) Intercept History pushState/replaceState so SPA transitions fire deterministically
+  //    even on OpenList v4.2.9 (no OpenListPlugin) or before OpenListPlugin finishes loading.
+  const origPushState = window.history.pushState;
+  const origReplaceState = window.history.replaceState;
+  const patchedPush: History["pushState"] = function (this: History, data, unused, url) {
+    origPushState.call(this, data, unused, url);
+    applyRoute();
+  };
+  const patchedReplace: History["replaceState"] = function (this: History, data, unused, url) {
+    origReplaceState.call(this, data, unused, url);
+    applyRoute();
+  };
+  try {
+    window.history.pushState = patchedPush;
+    window.history.replaceState = patchedReplace;
+    unsubscribers.push(() => {
+      if (window.history.pushState === patchedPush) window.history.pushState = origPushState;
+      if (window.history.replaceState === patchedReplace) window.history.replaceState = origReplaceState;
+    });
+  } catch {
+    /* ignore restricted History environments */
+  }
+
+  // 3) Popstate / hashchange fallbacks for Back/Forward and hash-routed static demos.
   const onPop = (): void => applyRoute();
   window.addEventListener("popstate", onPop);
   window.addEventListener("hashchange", onPop);
@@ -174,7 +222,7 @@ export function startRouteTracking(): void {
     window.removeEventListener("hashchange", onPop);
   });
 
-  // 3) Single rAF-throttled observer on `#root` detects `.obj-box` remounts,
+  // 4) Single rAF-throttled observer on `#root` detects `.obj-box` remounts,
   //    async media sidebar triggers, and floating toolbar mounts without duplicate observers.
   const appRoot = query(SELECTORS.appRoot) ?? document.body;
   const bootObserver = new MutationObserver(() => {
@@ -203,7 +251,7 @@ export function stopRouteTracking(): void {
   delete document.documentElement.dataset.olLargeList;
 }
 
-/** True for routes where a folder listing is on screen (drives the sidebar etc.). */
+/** True for routes where file/folder browsing is on screen (drives the sidebar etc.). */
 export function isBrowsingRoute(route: RouteKind = currentRoute): boolean {
   return route === "home" || route === "file";
 }

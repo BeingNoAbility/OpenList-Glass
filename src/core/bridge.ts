@@ -6,9 +6,11 @@ import type {
 } from "../types/openlist";
 import { query, SELECTORS } from "./selectors";
 
-/** How long we wait for OpenList to install `window.OpenListPlugin`. */
+/** How long one-shot `ready()` waits for OpenList to install `window.OpenListPlugin`. */
 const PLUGIN_WAIT_TIMEOUT = 3000;
 const PLUGIN_WAIT_INTERVAL = 50;
+/** Extended window for event bus subscriptions on slow connections / heavy bundles. */
+const PLUGIN_SUBSCRIBE_MAX_WAIT = 30000;
 
 interface Bridge {
   getPlugin(): OpenListPluginApi | undefined;
@@ -18,7 +20,7 @@ interface Bridge {
   openSearch(): void;
   openLocalSettings(): void;
   openTool(tool: OpenListToolName): void;
-  triggerRefresh(): void;
+  triggerRefresh(allowHardReload?: boolean): boolean;
   listDirs(path: string): Promise<OpenListObj[] | null>;
   list(path: string): Promise<OpenListFsListResult | null>;
   notify(kind: "info" | "success" | "error", message: string): void;
@@ -34,9 +36,10 @@ interface Bridge {
 /* ------------------------------ base path --------------------------------- */
 
 export function normalizedBasePath(): string {
-  const raw = window.OPENLIST_CONFIG?.base_path || "";
+  const raw = (window.OPENLIST_CONFIG?.base_path || "").trim();
   if (!raw || raw === "/") return "";
-  return raw.endsWith("/") ? raw.slice(0, -1) : raw;
+  const prefixed = raw.startsWith("/") ? raw : `/${raw}`;
+  return prefixed.endsWith("/") ? prefixed.slice(0, -1) : prefixed;
 }
 
 export function getApiBase(): string {
@@ -136,8 +139,12 @@ function navigate(path: string): void {
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
-/** Directory currently displayed (stripped of base_path with exact boundary check). */
+/** Directory currently displayed (stripped of base_path, supporting `#/...` static demo hashes). */
 function currentPath(): string {
+  const hash = window.location.hash;
+  if (typeof hash === "string" && hash.startsWith("#/")) {
+    return hash.slice(1).split("?")[0] || "/";
+  }
   return stripBasePath(window.location.pathname || "/");
 }
 
@@ -192,20 +199,29 @@ function openLocalSettings(): void {
   openTool("local_settings");
 }
 
-function triggerRefresh(): void {
-  // OpenList-Frontend does NOT register a bus handler for `tool: "refresh"` —
-  // Right.tsx calls `usePath().refresh(undefined, true)` directly on click of
-  // the `[tips="refresh"]` icon (rendered only when the floating toolbar is open
-  // and the user has write permission).
-  const tip = query<HTMLElement>(SELECTORS.refreshTip);
+function triggerRefresh(allowHardReload = true): boolean {
+  // OpenList-Frontend renders `[tips="refresh"]` as an `<svg>` (`SVGElement`, which has
+  // no `.click()` method in standard SVG DOM) inside `Right.tsx` when the toolbar is open.
+  const tip = query<Element>(SELECTORS.refreshTip);
   if (tip) {
-    tip.click();
-    return;
+    tip.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    return true;
   }
-  // When no in-DOM refresh trigger exists (collapsed toolbar or read-only user),
-  // a real page reload is the only reliable way to fetch fresh directory contents
-  // without mutating SolidJS internals.
-  window.location.reload();
+  const plugin = getPlugin();
+  if (!allowHardReload && plugin) {
+    // Static demo registers a bus `tool: "refresh"` handler; real OpenList ignores unknown tools safely.
+    try {
+      plugin.bus.emit("tool", "refresh");
+    } catch {
+      /* ignore */
+    }
+    return false;
+  }
+  if (allowHardReload) {
+    window.location.reload();
+    return true;
+  }
+  return false;
 }
 
 /* ------------------------------- filesystem ------------------------------- */
@@ -232,17 +248,19 @@ export function getFolderPassword(): string {
 }
 
 export function decodeApiPath(raw: string): string {
-  return raw
-    .split("/")
-    .map((seg) => {
-      if (!seg) return "";
-      try {
-        return decodeURIComponent(seg);
-      } catch {
-        return seg;
-      }
-    })
-    .join("/") || "/";
+  return (
+    raw
+      .split("/")
+      .map((seg) => {
+        if (!seg) return "";
+        try {
+          return decodeURIComponent(seg);
+        } catch {
+          return seg;
+        }
+      })
+      .join("/") || "/"
+  );
 }
 
 let notifyFallback: ((message: string) => void) | null = null;
@@ -262,16 +280,23 @@ async function listDirs(path: string): Promise<OpenListObj[] | null> {
     try {
       const res = (await syncPlugin.fs.dirs(decoded)) as unknown as
         | OpenListObj[]
-        | { code?: number; data?: OpenListObj[] };
-      const arr = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : null;
-      if (arr) return arr.map((item) => ({ ...item, is_dir: true }));
+        | { code?: number; data?: OpenListObj[] | null }
+        | null;
+      if (Array.isArray(res)) return res.map((item) => ({ ...item, is_dir: true }));
+      if (res && typeof res === "object") {
+        if ((res.code === undefined || res.code === 200) && Array.isArray(res.data)) {
+          return res.data.map((item) => ({ ...item, is_dir: true }));
+        }
+        if (res.code === 200 && res.data === null) return [];
+      }
     } catch {
       /* fall through */
     }
   }
 
   // Prefer OpenList's lightweight POST /api/fs/dirs: avoids downloading thousands of
-  // file records in large folders and works natively on OpenList v4.2.9 without OpenListPlugin.
+  // file records in large folders and works natively on OpenList v4.2.9+ without OpenListPlugin.
+  // Note: Go's `filterDirs` returns a nil slice (`"data": null`) when a folder has 0 subfolders.
   try {
     const resp = await window.fetch(`${getApiBase()}/api/fs/dirs`, {
       method: "POST",
@@ -281,9 +306,15 @@ async function listDirs(path: string): Promise<OpenListObj[] | null> {
     if (resp.ok) {
       const ct = (resp.headers.get("content-type") || "").toLowerCase();
       if (ct.includes("json")) {
-        const json = (await resp.json()) as { code?: number; data?: OpenListObj[] };
-        if ((json.code === undefined || json.code === 200) && Array.isArray(json.data)) {
-          return json.data.map((item) => ({ ...item, is_dir: true }));
+        const json = (await resp.json()) as { code?: number; data?: OpenListObj[] | null };
+        if (json.code === undefined || json.code === 200) {
+          if (Array.isArray(json.data)) {
+            return json.data.map((item) => ({ ...item, is_dir: true }));
+          }
+          if (json.data === null) return [];
+        } else if (json.code !== 404) {
+          // Definitive auth / password / storage failure — return null so caller can retry on recovery.
+          return null;
         }
       }
     }
@@ -299,18 +330,24 @@ async function listDirs(path: string): Promise<OpenListObj[] | null> {
 async function list(path: string): Promise<OpenListFsListResult | null> {
   const decoded = decodeApiPath(path);
   const pwd = getFolderPassword();
-  const plugin = getPlugin() ?? (await ready());
+  // Check synchronously without stalling 3s on ready() when direct HTTP fallback is available.
+  const plugin = getPlugin();
   if (plugin?.fs?.list) {
     try {
       const res = (await plugin.fs.list(decoded, pwd, 1, 0)) as unknown as
         | OpenListFsListResult
-        | { code?: number; data?: OpenListFsListResult };
-      return "content" in res ? res : (res.data ?? null);
+        | { code?: number; data?: OpenListFsListResult | null }
+        | null;
+      if (res && typeof res === "object") {
+        if ("content" in res) return res;
+        if (res.code !== undefined && res.code !== 200) return null;
+        return res.data ?? null;
+      }
     } catch (err) {
       console.warn("[ol-pwa] plugin fs.list failed, falling back to HTTP API", err);
     }
   }
-  // OpenList v4.2.9 fallback (no window.OpenListPlugin).
+  // Direct HTTP fallback (OpenList v4.2.9 or before OpenListPlugin initializes).
   try {
     const resp = await window.fetch(`${getApiBase()}/api/fs/list`, {
       method: "POST",
@@ -318,7 +355,7 @@ async function list(path: string): Promise<OpenListFsListResult | null> {
       body: JSON.stringify({ path: decoded, password: pwd, page: 1, per_page: 0, refresh: false }),
     });
     if (!resp.ok) return null;
-    const json = (await resp.json()) as { code?: number; data?: OpenListFsListResult };
+    const json = (await resp.json()) as { code?: number; data?: OpenListFsListResult | null };
     if (json.code !== undefined && json.code !== 200) return null;
     return json.data ?? null;
   } catch (err) {
@@ -354,9 +391,10 @@ function notify(kind: "info" | "success" | "error", message: string): void {
 function onPathnameChange(cb: (pathname: string) => void): () => void {
   let disposed = false;
   let off: (() => void) | null = null;
+  let pollTimer = 0;
 
-  void ready().then((plugin) => {
-    if (disposed || !plugin) return;
+  const attach = (plugin: OpenListPluginApi): void => {
+    if (disposed || off) return;
     try {
       plugin.bus.on("pathname", cb);
       off = () => {
@@ -369,10 +407,30 @@ function onPathnameChange(cb: (pathname: string) => void): () => void {
     } catch (err) {
       console.warn("[ol-pwa] pathname subscription failed", err);
     }
-  });
+  };
+
+  const immediate = getPlugin();
+  if (immediate) {
+    attach(immediate);
+  } else {
+    const startedAt = Date.now();
+    const poll = (): void => {
+      if (disposed) return;
+      const plugin = getPlugin();
+      if (plugin) {
+        attach(plugin);
+        return;
+      }
+      const elapsed = Date.now() - startedAt;
+      if (elapsed >= PLUGIN_SUBSCRIBE_MAX_WAIT) return;
+      pollTimer = window.setTimeout(poll, elapsed < PLUGIN_WAIT_TIMEOUT ? PLUGIN_WAIT_INTERVAL : 350);
+    };
+    pollTimer = window.setTimeout(poll, PLUGIN_WAIT_INTERVAL);
+  }
 
   return () => {
     disposed = true;
+    if (pollTimer) window.clearTimeout(pollTimer);
     off?.();
   };
 }

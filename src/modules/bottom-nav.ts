@@ -217,12 +217,6 @@ export function createBottomNav(): ModuleLifecycle {
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     disposer.add(() => window.removeEventListener("scroll", onScroll));
-
-    document.documentElement.style.setProperty(
-      "--ol-tabbar-h",
-      `${bar.getBoundingClientRect().height || 60}px`,
-    );
-    disposer.add(() => document.documentElement.style.removeProperty("--ol-tabbar-h"));
   }
 
   function unmount(): void {

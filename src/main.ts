@@ -1,7 +1,7 @@
 import "./styles/index.css";
 import "./types/openlist";
 
-import { pushRecentDir } from "./core/bookmarks";
+import { pushRecentDir, removeRecentDir } from "./core/bookmarks";
 import { invalidateBridgeCache, setNotifyFallback } from "./core/bridge";
 import { getSiteConfig, getUserPrefs, hasStoredColorMode, isModuleEnabled, subscribePrefs } from "./core/config";
 import { getPwaRoot, onDomReady } from "./core/dom-root";
@@ -135,6 +135,7 @@ function start(): void {
   mediaUnsubscribes.push(
     onRouteChange((route) => {
       if (route === "home") pushRecentDir(getCurrentDirPath());
+      else if (route === "file") removeRecentDir(getCurrentDirPath());
     }),
   );
 
@@ -219,6 +220,10 @@ export function destroy(): void {
   root.classList.remove("ol-pwa-active");
   root.style.removeProperty("--ol-wallpaper");
   root.style.removeProperty("--ol-wallpaper-opacity");
+  root.style.removeProperty("--ol-header-live-h");
+  root.style.removeProperty("--ol-header-top");
+  root.style.removeProperty("--ol-header-pad");
+  root.style.removeProperty("--ol-sidebar-w");
   for (const key of Object.keys(root.dataset)) {
     if (key.startsWith("ol")) delete root.dataset[key];
   }
