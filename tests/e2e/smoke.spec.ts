@@ -207,7 +207,9 @@ test.describe("theme smoke", () => {
   });
 
   test("theme survives a hard reload on a deep link", async ({ page }) => {
-    await page.goto("/Documents");
+    // Let initial lazy ES module chunks from beforeEach settle so WebKit doesn't log aborted imports.
+    await expect(page.locator(".list-item").first()).toBeVisible({ timeout: 10_000 });
+    await page.goto("/Documents", { waitUntil: "networkidle" });
     await waitForTheme(page);
     await expect(page.locator("html")).toHaveAttribute("data-ol-route", /home|file/);
     // Exactly one of the two shells is mounted for the current viewport.
@@ -323,12 +325,13 @@ test.describe("mobile layout", () => {
     await expect(drawer).toHaveAttribute("data-open", "true");
     await expect(drawer).toHaveAttribute("data-form", "sheet");
 
-    const geometry = await drawer.evaluate((node) => {
-      const rect = node.getBoundingClientRect();
-      return { bottomGap: Math.round(window.innerHeight - rect.bottom), width: Math.round(rect.width) };
-    });
-    expect(geometry.bottomGap).toBeLessThanOrEqual(1);
-    expect(geometry.width).toBeGreaterThan(300);
+    await expect
+      .poll(async () =>
+        drawer.evaluate((node) => Math.abs(Math.round(window.innerHeight - node.getBoundingClientRect().bottom))),
+      )
+      .toBeLessThanOrEqual(1);
+    const width = await drawer.evaluate((node) => Math.round(node.getBoundingClientRect().width));
+    expect(width).toBeGreaterThan(300);
 
     // Scrim dismisses it.
     await page.locator('.ol-pwa-scrim[data-open="true"]').click({ position: { x: 10, y: 10 }, force: true });
@@ -363,15 +366,14 @@ test.describe("mobile layout", () => {
 
     const modal = page.locator(".hope-modal__content").first();
     await expect(modal).toBeVisible({ timeout: 10_000 });
-    const geometry = await modal.evaluate((node) => {
-      const rect = node.getBoundingClientRect();
-      return {
-        bottomGap: Math.round(window.innerHeight - rect.bottom),
-        radiusTop: Number.parseFloat(getComputedStyle(node).borderTopLeftRadius),
-      };
-    });
-    expect(geometry.bottomGap).toBeLessThanOrEqual(2);
-    expect(geometry.radiusTop).toBeGreaterThan(10);
+    // Poll until the spring entry animation (`ol-pwa-sheet-in`, incl. Apple overshoot) settles at translateY(0).
+    await expect
+      .poll(async () =>
+        modal.evaluate((node) => Math.abs(Math.round(window.innerHeight - node.getBoundingClientRect().bottom))),
+      )
+      .toBeLessThanOrEqual(2);
+    const radiusTop = await modal.evaluate((node) => Number.parseFloat(getComputedStyle(node).borderTopLeftRadius));
+    expect(radiusTop).toBeGreaterThan(10);
     await page.keyboard.press("Escape");
   });
 
