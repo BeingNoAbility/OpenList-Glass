@@ -571,4 +571,231 @@ test.describe("chief architect hardening regressions", () => {
       await expect(sidebar.locator('[data-ol-recent-clear="true"]')).toHaveCount(0);
     }
   });
+
+  test("collapsed expand-sidebar button stays vertically centered inside .header without overlapping .header-left or popping native MediaSidebar", async ({
+    page,
+  }) => {
+    test.skip(isMobile(), "desktop-only header & sidebar geometry regression");
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+
+    // Collapse sidebar via Ctrl+B
+    await page.keyboard.press("Control+b");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-sidebar", "closed");
+    const toggle = page.locator(".ol-pwa-sidebar-toggle");
+    await expect(toggle).toHaveAttribute("data-visible", "true");
+
+    // Native MediaSidebar (<aside>) and native media sidebar toggle button MUST stay suppressed on file/folder routes even when collapsed!
+    const nativeHidden = await page.evaluate(() => {
+      const aside = document.querySelector<HTMLElement>("#root > div > aside");
+      const mediaBtn = document.querySelector<HTMLElement>('.header-left button[aria-label="media sidebar"]');
+      return {
+        asideHidden: !aside || getComputedStyle(aside).display === "none",
+        mediaBtnHidden: !mediaBtn || getComputedStyle(mediaBtn).display === "none",
+      };
+    });
+    expect(nativeHidden.asideHidden, "native MediaSidebar must not pop open when theme sidebar collapses").toBe(true);
+    expect(nativeHidden.mediaBtnHidden, "native media sidebar header button must stay hidden on home/file routes").toBe(
+      true,
+    );
+
+    // Check vertical centering inside .header across all 3 platform skins.
+    await page.locator('.ol-pwa-launcher [data-ol-action="appearance"]').click();
+    const drawer = page.locator(".ol-pwa-drawer");
+    await expect(drawer).toHaveAttribute("data-open", "true");
+
+    for (const skin of ["apple", "material", "fluent"] as const) {
+      await drawer.locator(`.ol-pwa-segmented button[data-value="${skin}"]`).click();
+      await expect(page.locator("html")).toHaveAttribute("data-ol-platform", skin);
+
+      const geom = await page.evaluate(() => {
+        const h = document.querySelector<HTMLElement>(".header")?.getBoundingClientRect();
+        const t = document.querySelector<HTMLElement>(".ol-pwa-sidebar-toggle")?.getBoundingClientRect();
+        const l = document.querySelector<HTMLElement>(".header-left")?.getBoundingClientRect();
+        const firstChild = Array.from(document.querySelectorAll<HTMLElement>(".header-left > *")).find((n) => getComputedStyle(n).display !== "none" && n.getBoundingClientRect().width > 0)?.getBoundingClientRect();
+        if (!h || !t || !l) return null;
+        return {
+          insideTop: t.top >= h.top,
+          insideBottom: t.bottom <= h.bottom,
+          centerDelta: Math.abs((t.top + t.height / 2) - (h.top + h.height / 2)),
+          logoClearOfToggle: firstChild ? firstChild.left >= t.right + 8 : l.left >= t.right + 8,
+        };
+      });
+      expect(geom).not.toBeNull();
+      expect(geom?.insideTop, `skin=${skin} toggle top inside .header`).toBe(true);
+      expect(geom?.insideBottom, `skin=${skin} toggle bottom inside .header`).toBe(true);
+      expect(geom?.centerDelta ?? 99, `skin=${skin} toggle vertically centered in .header`).toBeLessThanOrEqual(2);
+      expect(geom?.logoClearOfToggle, `skin=${skin} toggle must not overlap header logo`).toBe(true);
+    }
+
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveAttribute("data-open", "false");
+
+    // Simulate a full-width header where .header-left starts at x=16px (< 64px): must apply data-ol-header-pad so logo clears toggle.
+    await page.evaluate(() => {
+      const container = document.querySelector<HTMLElement>(".header > div");
+      if (container) { container.style.width = "100%"; container.style.maxWidth = "100%"; }
+      window.dispatchEvent(new Event("resize"));
+    });
+    await expect(page.locator("html")).toHaveAttribute("data-ol-header-pad", "true");
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const t = document.querySelector<HTMLElement>(".ol-pwa-sidebar-toggle")?.getBoundingClientRect();
+          const firstChild = Array.from(document.querySelectorAll<HTMLElement>(".header-left > *"))
+            .find((n) => getComputedStyle(n).display !== "none" && n.getBoundingClientRect().width > 0)
+            ?.getBoundingClientRect();
+          return Boolean(t && firstChild && firstChild.left >= t.right + 8);
+        }),
+      )
+      .toBe(true);
+  });
+
+  test("sidebar directory tree survives repeated collapse/expand/navigate/reload cycles and handles Go nil-slice empty folders without /api/fs/list fallback", async ({
+    page,
+  }) => {
+    test.skip(isMobile(), "desktop-only sidebar tree persistence regression");
+    const fsListPaths: string[] = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/api/fs/list") && req.method() === "POST") {
+        try {
+          const body = req.postDataJSON() as { path?: string; per_page?: number };
+          if (body?.per_page === 0 && body?.path) fsListPaths.push(body.path);
+        } catch {
+          /* ignore */
+        }
+      }
+    });
+
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+
+    const docItem = page.locator('.ol-pwa-sidebar-tree .ol-pwa-sidebar-item[data-path="/Documents"]');
+    const photosItem = page.locator('.ol-pwa-sidebar-tree .ol-pwa-sidebar-item[data-path="/Photos"]');
+    await expect(docItem).toBeVisible();
+    await expect(photosItem).toBeVisible();
+
+    // Expand leaf folder /Documents (0 subdirectories -> mock-server returns Go's `data: null`)
+    await page.locator('.ol-pwa-sidebar-twisty[data-twisty-path="/Documents"]').click();
+    await expect(page.locator(".ol-pwa-sidebar-tree .ol-pwa-sidebar-empty")).toBeVisible();
+    // Bridge must NOT fall back to per_page:0 `/api/fs/list` when `/api/fs/dirs` returns `{ code: 200, data: null }`.
+    expect(fsListPaths).not.toContain("/Documents");
+
+    // Cycle 1: collapse -> reload (persisted closed state) -> re-expand via in-header button -> tree MUST load!
+    await page.locator('.ol-pwa-sidebar-head button').click();
+    await expect(page.locator("html")).toHaveAttribute("data-ol-sidebar", "closed");
+
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-sidebar", "closed");
+    await expect(page.locator(".ol-pwa-sidebar-toggle")).toHaveAttribute("data-visible", "true");
+
+    await page.locator(".ol-pwa-sidebar-toggle").click();
+    await expect(page.locator("html")).toHaveAttribute("data-ol-sidebar", "open");
+    await expect(docItem).toBeVisible();
+    await expect(photosItem).toBeVisible();
+
+    // Cycle 2: navigate via tree -> collapse -> navigate in main list -> expand -> tree stays intact
+    await photosItem.click();
+    await expect(page.locator("html")).toHaveAttribute("data-ol-path", "/Photos");
+    await page.keyboard.press("Control+b");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-sidebar", "closed");
+    await page.goto("/Movies");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await page.locator(".ol-pwa-sidebar-toggle").click();
+    await expect(page.locator('.ol-pwa-sidebar-tree .ol-pwa-sidebar-item[data-path="/Movies"]')).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  test("sidebar directory tree exposes retry UI on /api/fs/dirs 403 and auto-recovers when browser-password cookie unlocks", async ({
+    page,
+  }) => {
+    test.skip(isMobile(), "desktop-only sidebar auth recovery regression");
+
+    await page.route("**/api/fs/dirs", async (route) => {
+      const body = route.request().postDataJSON() as { path?: string; password?: string };
+      if (body?.path === "/Documents" && body?.password !== "unlock77") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ code: 403, message: "password is incorrect", data: null }),
+        });
+        return;
+      }
+      if (body?.path === "/Documents" && body?.password === "unlock77") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: 200,
+            message: "success",
+            data: [{ name: "SecretVault", modified: "2026-02-01T00:00:00Z" }],
+          }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator('.ol-pwa-sidebar-twisty[data-twisty-path="/Documents"]')).toBeVisible();
+
+    // Expanding locked /Documents shows explicit retry button rather than false "No subfolders"
+    await page.locator('.ol-pwa-sidebar-twisty[data-twisty-path="/Documents"]').click();
+    const retryBtn = page.locator('.ol-pwa-sidebar-retry[data-retry-path="/Documents"]');
+    await expect(retryBtn).toBeVisible();
+
+    // Simulate OpenList storing folder password in same-tab `browser-password` cookie (which fires no StorageEvent)
+    await page.evaluate(() => {
+      document.cookie = "browser-password=unlock77; path=/";
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    await expect(
+      page.locator('.ol-pwa-sidebar-tree .ol-pwa-sidebar-item[data-path="/Documents/SecretVault"]'),
+    ).toBeVisible();
+  });
+
+  test("file preview purges file path from Recent Folders, stars parent directory, and sidebar Refresh updates in place without page reload", async ({
+    page,
+  }) => {
+    test.skip(isMobile(), "desktop-only file preview bookmarking & sidebar refresh check");
+    await page.goto("/Documents");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
+
+    // Click Notes.md to enter file preview
+    await page.locator(".obj-box .list-item", { hasText: "Notes.md" }).first().click();
+    await expect(page.locator("html")).toHaveAttribute("data-ol-route", "file");
+
+    // Recent Folders must contain /Documents, NOT /Documents/Notes.md
+    await expect(page.locator('.ol-pwa-sidebar [data-recent-remove="/Documents"]')).toBeAttached();
+    await expect(page.locator('.ol-pwa-sidebar [data-recent-remove="/Documents/Notes.md"]')).toHaveCount(0);
+
+    // Parent folder /Documents stays highlighted in directory tree
+    await expect(page.locator('.ol-pwa-sidebar-tree .ol-pwa-sidebar-item[data-path="/Documents"]')).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    // Clicking sidebar Star button bookmarks /Documents (parent folder), not the file
+    await page.locator(".ol-pwa-sidebar-foot button").first().click();
+    const favPaths = await page.evaluate(() => {
+      const raw = localStorage.getItem("ol_pwa_favorites_v1");
+      return raw ? (JSON.parse(raw) as Array<{ path: string }>).map((x) => x.path) : [];
+    });
+    expect(favPaths).toContain("/Documents");
+    expect(favPaths).not.toContain("/Documents/Notes.md");
+
+    // Clicking sidebar Refresh button refreshes tree in place without window.location.reload()
+    const beforeOrigin = await page.evaluate(() => performance.timeOrigin);
+    await page.locator(".ol-pwa-sidebar-foot button").nth(1).click();
+    const afterOrigin = await page.evaluate(() => performance.timeOrigin);
+    expect(afterOrigin).toBe(beforeOrigin);
+    await expect(page.locator('.ol-pwa-sidebar-tree .ol-pwa-sidebar-item[data-path="/Documents"]')).toBeVisible();
+  });
+
 });

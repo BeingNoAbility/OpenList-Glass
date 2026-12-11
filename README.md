@@ -6,7 +6,7 @@
 > 桌面端常驻分栏目录树，以及分级解锁的 PWA 安装体验 —— **零前端框架运行时依赖**。
 
 <p align="center">
-  <b>~38 KB gzip</b> · OpenList ≥ 4.2.9 · MIT · 零运行时依赖 · 无需改动后端 · 100+ Playwright E2E + 核心单测护航
+  <b>~40 KB gzip</b> · OpenList ≥ 4.2.9 · MIT · 零运行时依赖 · 无需改动后端 · 100+ Playwright E2E + 核心单测护航
 </p>
 
 <p align="center">

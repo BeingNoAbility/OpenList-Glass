@@ -6,7 +6,7 @@
 > a resizable desktop folder sidebar, and tiered PWA installation — with **zero runtime dependencies**.
 
 <p align="center">
-  <b>~38 KB gzip</b> · OpenList ≥ 4.2.9 · MIT · Zero Framework Deps · No Backend Changes · 100+ Playwright E2E &amp; Unit Tests
+  <b>~40 KB gzip</b> · OpenList ≥ 4.2.9 · MIT · Zero Framework Deps · No Backend Changes · 100+ Playwright E2E &amp; Unit Tests
 </p>
 
 <p align="center">
