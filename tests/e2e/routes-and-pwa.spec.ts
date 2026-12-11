@@ -134,8 +134,24 @@ test.describe("v1.1.0 routes, media compat, Lightbox, v4.2.9 & real SW coverage"
       expect(navFocusable).toBe(true);
     }
 
+    const waitForLightboxClosed = async (): Promise<void> => {
+      await expect(lb).toHaveAttribute("data-open", "false");
+      // Wait for close()'s async history.back() popstate to settle before opening Hope UI menus.
+      await expect
+        .poll(() => page.evaluate(() => !(window.history.state as { olPwaLb?: boolean } | null)?.olPwaLb))
+        .toBe(true);
+    };
+
+    const pickLayout = async (pattern: RegExp): Promise<void> => {
+      const switcher = page.locator('[aria-label="switch layout"]').first();
+      const option = page.locator('.hope-menu__content [role="menuitem"]', { hasText: pattern }).first();
+      await switcher.click();
+      await expect(option).toBeVisible();
+      await option.click();
+    };
+
     await page.keyboard.press("Escape");
-    await expect(lb).toHaveAttribute("data-open", "false");
+    await waitForLightboxClosed();
 
     // 4. Cross-origin raw_url sets target="_blank" and rel="noopener noreferrer" on Download link.
     await page.route("**/api/fs/get", (route) =>
@@ -157,27 +173,23 @@ test.describe("v1.1.0 routes, media compat, Lightbox, v4.2.9 & real SW coverage"
     await expect(lb.locator("a.ol-pwa-lb-btn[download]")).toHaveAttribute("target", "_blank");
     await expect(lb.locator("a.ol-pwa-lb-btn[download]")).toHaveAttribute("rel", "noopener noreferrer");
     await page.keyboard.press("Escape");
-    await expect(lb).toHaveAttribute("data-open", "false");
+    await waitForLightboxClosed();
     await page.unroute("**/api/fs/get");
     await page.unroute("https://oss.example.invalid/**");
 
     // 5. Switch to OpenList Image View and confirm clicking `.image-item` opens our Lightbox (not lightGallery).
-    const switcher = page.locator('[aria-label="switch layout"]').first();
-    await switcher.click();
-    const imageOption = page.locator('.hope-menu__content [role="menuitem"]', { hasText: /image/i }).first();
-    await expect(imageOption).toBeVisible();
-    await imageOption.click();
+    await pickLayout(/image/i);
     await expect(page.locator(".obj-box .image-item").first()).toBeVisible({ timeout: 10_000 });
 
     await page.locator(".obj-box .image-item").first().click();
     await expect(lb).toHaveAttribute("data-open", "true");
     await expect(page.locator(".lg-outer")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(lb).toHaveAttribute("data-open", "false");
+    await waitForLightboxClosed();
 
-    // Restore list layout for cleanliness.
-    await switcher.click();
-    await page.locator('.hope-menu__content [role="menuitem"]', { hasText: /list/i }).first().click();
+    // Restore list layout and verify list rows return cleanly.
+    await pickLayout(/list/i);
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible({ timeout: 10_000 });
   });
 
   test("OpenList v4.2.9 without window.OpenListPlugin still populates Desktop Sidebar via /api/fs/dirs", async ({
