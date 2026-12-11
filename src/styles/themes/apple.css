@@ -93,6 +93,12 @@ html[data-ol-platform="apple"] .header-right > button {
   border: 0.5px solid var(--ol-border) !important;
 }
 
+html[data-ol-platform="apple"] .ol-pwa-sidebar-toggle {
+  border-radius: var(--ol-radius-pill);
+  background: color-mix(in srgb, var(--ol-surface) 64%, transparent);
+  border: 0.5px solid var(--ol-border);
+}
+
 /* Translucent frosted glass file container */
 html[data-ol-platform="apple"] .obj-box,
 html[data-ol-platform="apple"] .ol-pwa-card {
@@ -137,6 +143,10 @@ html[data-ol-platform="apple"] .ol-pwa-sidebar {
   backdrop-filter: var(--ol-blur-strong);
   -webkit-backdrop-filter: var(--ol-blur-strong);
   border-right: 0.5px solid var(--ol-border);
+}
+
+html[data-ol-platform="apple"] .ol-pwa-sidebar-head {
+  border-bottom-width: 0.5px;
 }
 
 html[data-ol-platform="apple"] .ol-pwa-sidebar-item {

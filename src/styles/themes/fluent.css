@@ -54,6 +54,12 @@ html[data-ol-platform="fluent"] .header-right > button {
   border: 1px solid var(--ol-border) !important;
 }
 
+html[data-ol-platform="fluent"] .ol-pwa-sidebar-toggle {
+  border-radius: var(--ol-radius-sm);
+  background: var(--ol-surface);
+  border: 1px solid var(--ol-border);
+}
+
 /* Win11 Explorer surface card */
 html[data-ol-platform="fluent"] .obj-box {
   background-color: color-mix(in srgb, var(--ol-surface) 92%, transparent) !important;

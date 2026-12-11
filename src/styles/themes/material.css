@@ -59,6 +59,12 @@ html[data-ol-platform="material"] .header-right > button {
   border-color: transparent !important;
 }
 
+html[data-ol-platform="material"] .ol-pwa-sidebar-toggle {
+  border-radius: var(--ol-radius-pill);
+  background: var(--ol-m3-surface-3);
+  border-color: transparent;
+}
+
 /* High-contrast elevated container card on tonal canvas */
 html[data-ol-platform="material"] .obj-box {
   background-color: var(--ol-m3-surface-1) !important;
@@ -190,6 +196,10 @@ html[data-ol-platform="material"] .ol-pwa-sheet-handle {
 html[data-ol-platform="material"] .ol-pwa-sidebar {
   background: var(--ol-m3-surface-2);
   border-right: 1px solid color-mix(in srgb, var(--ol-accent) 12%, var(--ol-border));
+}
+
+html[data-ol-platform="material"] .ol-pwa-sidebar-head {
+  border-bottom-color: color-mix(in srgb, var(--ol-accent) 14%, var(--ol-border));
 }
 
 html[data-ol-platform="material"] .ol-pwa-sidebar-item {

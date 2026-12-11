@@ -552,7 +552,9 @@ html[data-ol-music-bar="visible"] .ol-pwa-tabbar {
   align-items: center;
   justify-content: space-between;
   gap: var(--ol-space-2);
-  padding: var(--ol-space-3) var(--ol-space-3) var(--ol-space-2);
+  min-height: var(--ol-header-live-h, calc(var(--ol-header-h) + var(--ol-safe-top)));
+  padding: var(--ol-safe-top) var(--ol-space-3) 0;
+  border-bottom: 1px solid var(--ol-border);
   flex: 0 0 auto;
 }
 
@@ -585,19 +587,25 @@ html[data-ol-music-bar="visible"] .ol-pwa-tabbar {
 
 .ol-pwa-sidebar-body {
   flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 var(--ol-space-2) var(--ol-space-2);
+  padding: var(--ol-space-2);
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
 .ol-pwa-sidebar-section {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 1px;
   padding-block: var(--ol-space-1);
+}
+
+.ol-pwa-sidebar-section[hidden] {
+  display: none;
 }
 
 .ol-pwa-sidebar-section-head {
@@ -773,6 +781,37 @@ html[data-ol-theme="dark"] .ol-pwa-sidebar-item[aria-current="page"] {
   color: var(--ol-text-faint);
 }
 
+.ol-pwa-sidebar-retry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px var(--ol-space-2);
+  border: 1px dashed var(--ol-border-strong);
+  border-radius: var(--ol-radius-sm);
+  background: transparent;
+  color: var(--ol-text-muted);
+  font: inherit;
+  font-size: var(--ol-font-size-xs);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ol-duration-fast) var(--ol-ease-out),
+    color var(--ol-duration-fast) var(--ol-ease-out),
+    border-color var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.ol-pwa-sidebar-retry .ol-pwa-icon {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+
+.ol-pwa-sidebar-retry:hover {
+  background: var(--ol-surface-hover);
+  color: var(--ol-text);
+  border-color: var(--ol-accent);
+}
+
 .ol-pwa-sidebar-foot {
   flex: 0 0 auto;
   display: flex;
@@ -810,29 +849,49 @@ html[data-ol-theme="dark"] .ol-pwa-sidebar-item[aria-current="page"] {
   background: var(--ol-accent);
 }
 
-/* collapsed pill button — sits cleanly below the sticky header so it never overlaps .header-left */
+/* Expand-sidebar button — vertically centered inside the sticky top header bar */
 .ol-pwa-sidebar-toggle {
   position: fixed;
-  top: calc(var(--ol-header-h) + var(--ol-safe-top) + 12px);
-  left: 12px;
-  z-index: 56;
+  top: calc(
+    var(--ol-header-top, 0px) + var(--ol-safe-top) +
+      (var(--ol-header-live-h, calc(var(--ol-header-h) + var(--ol-safe-top))) - var(--ol-safe-top) - 36px) / 2
+  );
+  left: max(var(--ol-safe-left), 16px);
+  z-index: 41;
   display: none;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   align-items: center;
   justify-content: center;
   border-radius: var(--ol-radius-sm);
   border: 1px solid var(--ol-border);
-  background: var(--ol-chrome-bg-translucent);
-  backdrop-filter: var(--ol-blur);
-  -webkit-backdrop-filter: var(--ol-blur);
+  background: var(--ol-surface-hover);
   color: var(--ol-text-secondary);
-  box-shadow: var(--ol-shadow-card);
   cursor: pointer;
+  transition: background var(--ol-duration-fast) var(--ol-ease-out),
+    color var(--ol-duration-fast) var(--ol-ease-out),
+    border-color var(--ol-duration-fast) var(--ol-ease-out),
+    transform var(--ol-duration-fast) var(--ol-ease-out);
+}
+
+.ol-pwa-sidebar-toggle:hover {
+  background: var(--ol-surface-active);
+  border-color: var(--ol-border-strong);
+  color: var(--ol-text);
+}
+
+.ol-pwa-sidebar-toggle:active {
+  transform: scale(0.95);
 }
 
 .ol-pwa-sidebar-toggle[data-visible="true"] {
   display: inline-flex;
+}
+
+html[data-ol-lightbox="open"] .ol-pwa-sidebar-toggle {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* Unified bottom-right dock (desktop & tablet >=769px): merges Favorites, Appearance & More */
@@ -1108,6 +1167,12 @@ html[data-ol-lightbox="open"] .ol-pwa-launcher {
 .ol-pwa-toast[data-open="true"] {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+}
+
+@media (min-width: 769px) {
+  .ol-pwa-toast {
+    bottom: calc(max(var(--ol-safe-bottom), 24px) + var(--ol-music-bar-offset));
+  }
 }
 
 /* ==========================================================================
