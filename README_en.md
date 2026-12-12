@@ -25,11 +25,11 @@
 
 Works with **OpenList ≥ 4.2.9** (4.2.10 or newer recommended).
 
-Open OpenList Admin → **Settings → Global → Custom head**, paste these two lines, and save (keeping a pinned version like `@1.1.2` is recommended for everyday stability):
+Open OpenList Admin → **Settings → Global → Custom head**, paste these two lines, and save (keeping a pinned version like `@1.1.3` is recommended for everyday stability):
 
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.2/dist/openlist-pwa.min.css">
-<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.2/dist/openlist-pwa.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.3/dist/openlist-pwa.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.3/dist/openlist-pwa.min.js"></script>
 ```
 
 <details>

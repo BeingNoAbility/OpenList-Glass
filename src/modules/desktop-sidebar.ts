@@ -11,7 +11,7 @@ import {
 } from "../core/bookmarks";
 import { encodeNavPath, getBridge, getFolderPassword, isSystemAtPath } from "../core/bridge";
 import { getUserPrefs, subscribePrefs, updateUserPrefs } from "../core/config";
-import { el, getPwaRoot, listen, lsGet } from "../core/dom-root";
+import { boolStr, el, focusQuiet, getPwaRoot, listen, lsGet, bindClick } from "../core/dom-root";
 import { formatTruncated, t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isMobileViewport, watchMedia } from "../core/platform";
@@ -125,7 +125,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
     const prevToken = lastToken;
     const tokenChanged = token !== prevToken;
     lastToken = token;
-    const sig = `${token}|${getFolderPassword()}`;
+    const sig = readAuthSignature();
     const sigChanged = sig !== lastAuthSig;
     if (sigChanged) {
       lastAuthSig = sig;
@@ -152,16 +152,12 @@ export function createDesktopSidebar(): ModuleLifecycle {
     return window.innerWidth >= DESKTOP_MIN && !isMobileViewport();
   }
 
-  function isVisibleRoute(): boolean {
-    return isBrowsingRoute();
-  }
-
   function isOpen(): boolean {
     return getUserPrefs().desktopSidebarOpen;
   }
 
   function isSidebarActive(): boolean {
-    return isDesktop() && isVisibleRoute() && isOpen();
+    return isDesktop() && isBrowsingRoute() && isOpen();
   }
 
   function syncInstallButton(): void {
@@ -172,7 +168,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
   function syncStarButton(): void {
     if (!starBtn) return;
     const starred = isFavorite(getCurrentFolderTargetPath());
-    starBtn.setAttribute("aria-pressed", starred ? "true" : "false");
+    starBtn.setAttribute("aria-pressed", boolStr(starred));
     starBtn.title = starred ? t("fav.addedCurrent") : t("fav.addCurrent");
   }
 
@@ -189,15 +185,13 @@ export function createDesktopSidebar(): ModuleLifecycle {
 
   function clearHeaderProperties(): void {
     const root = document.documentElement;
-    root.style.removeProperty("--ol-header-live-h");
-    root.style.removeProperty("--ol-header-top");
-    root.style.removeProperty("--ol-header-pad");
+    for (const k of ["--ol-header-live-h", "--ol-header-top", "--ol-header-pad"]) root.style.removeProperty(k);
     delete root.dataset.olHeaderPad;
   }
 
   function syncHeaderMetrics(): void {
     const root = document.documentElement;
-    const mounted = isDesktop() && isVisibleRoute();
+    const mounted = isDesktop() && isBrowsingRoute();
     const headerEl = mounted ? query<HTMLElement>(SELECTORS.header) : null;
     ensureHeaderObserver(headerEl);
 
@@ -206,40 +200,30 @@ export function createDesktopSidebar(): ModuleLifecycle {
       return;
     }
 
+    const setVar = (k: string, val: string): void => {
+      if (root.style.getPropertyValue(k) !== val) root.style.setProperty(k, val);
+    };
     const rect = headerEl.getBoundingClientRect();
     if (rect.height > 0) {
-      const nextH = `${Math.round(rect.height)}px`;
-      const nextTop = `${Math.max(0, Math.round(rect.top))}px`;
-      if (root.style.getPropertyValue("--ol-header-live-h") !== nextH) {
-        root.style.setProperty("--ol-header-live-h", nextH);
-      }
-      if (root.style.getPropertyValue("--ol-header-top") !== nextTop) {
-        root.style.setProperty("--ol-header-top", nextTop);
-      }
+      setVar("--ol-header-live-h", `${Math.round(rect.height)}px`);
+      setVar("--ol-header-top", `${Math.max(0, Math.round(rect.top))}px`);
     }
 
-    if (!isOpen()) {
-      const leftEl = query<HTMLElement>(SELECTORS.headerLeft, headerEl);
-      if (leftEl) {
-        const leftX = Math.round(leftEl.getBoundingClientRect().left);
-        if (leftX < TOGGLE_CLEARANCE_X) {
-          const pad = `${Math.max(0, TOGGLE_CLEARANCE_X - leftX)}px`;
-          if (root.dataset.olHeaderPad !== "true") root.dataset.olHeaderPad = "true";
-          if (root.style.getPropertyValue("--ol-header-pad") !== pad) {
-            root.style.setProperty("--ol-header-pad", pad);
-          }
-          return;
-        }
-      }
+    const leftEl = !isOpen() ? query<HTMLElement>(SELECTORS.headerLeft, headerEl) : null;
+    const leftX = leftEl ? Math.round(leftEl.getBoundingClientRect().left) : TOGGLE_CLEARANCE_X;
+    if (leftX < TOGGLE_CLEARANCE_X) {
+      root.dataset.olHeaderPad = "true";
+      setVar("--ol-header-pad", `${Math.max(0, TOGGLE_CLEARANCE_X - leftX)}px`);
+      return;
     }
 
-    if (root.dataset.olHeaderPad) delete root.dataset.olHeaderPad;
+    delete root.dataset.olHeaderPad;
     root.style.removeProperty("--ol-header-pad");
   }
 
   function applyState(): void {
     const root = document.documentElement;
-    const mounted = isDesktop() && isVisibleRoute();
+    const mounted = isDesktop() && isBrowsingRoute();
     const active = mounted && isOpen();
     root.dataset.olSidebar = active ? "open" : "closed";
     const w = getUserPrefs().desktopSidebarWidth;
@@ -250,20 +234,20 @@ export function createDesktopSidebar(): ModuleLifecycle {
     const trapped = hasActiveFocusTrap();
     if (toggleButton) {
       const showToggle = mounted && !isOpen();
-      toggleButton.dataset.visible = showToggle ? "true" : "false";
+      toggleButton.dataset.visible = boolStr(showToggle);
       toggleButton.inert = !showToggle || trapped;
     }
     if (sidebar) {
       if (!active && sidebar.contains(document.activeElement)) {
-        if (mounted) toggleButton?.focus({ preventScroll: true });
+        if (mounted) focusQuiet(toggleButton);
         else (document.activeElement as HTMLElement | null)?.blur?.();
       }
-      sidebar.dataset.mounted = mounted ? "true" : "false";
-      sidebar.dataset.open = active ? "true" : "false";
-      sidebar.setAttribute("aria-hidden", active ? "false" : "true");
+      sidebar.dataset.mounted = boolStr(mounted);
+      sidebar.dataset.open = boolStr(active);
+      sidebar.setAttribute("aria-hidden", boolStr(!active));
       sidebar.inert = !active || trapped;
       if (active && focusWasOnToggle) {
-        sidebar.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+        focusQuiet(query("button", sidebar));
       }
     }
     syncInstallButton();
@@ -277,15 +261,12 @@ export function createDesktopSidebar(): ModuleLifecycle {
     onClick: () => void,
     isActive: boolean,
   ): HTMLElement {
-    const button = el("button", {
-      class: "ol-pwa-sidebar-item",
-      type: "button",
-      "aria-current": isActive ? "page" : null,
-      title: label,
-    });
-    button.appendChild(icon(iconName));
-    button.appendChild(el("span", { class: "ol-pwa-sidebar-label", text: label }));
-    button.addEventListener("click", onClick);
+    const button = el(
+      "button",
+      { class: "ol-pwa-sidebar-item", "aria-current": isActive ? "page" : null, title: label },
+      [icon(iconName), el("span", { class: "ol-pwa-sidebar-label", text: label })],
+    );
+    bindClick(button, onClick);
     return button;
   }
 
@@ -298,22 +279,19 @@ export function createDesktopSidebar(): ModuleLifecycle {
     onRemove: () => void,
     removeAttr?: Record<string, string>,
   ): HTMLElement {
-    const row = el("div", { class: "ol-pwa-sidebar-row ol-pwa-sidebar-fav-row" });
-    row.appendChild(sidebarItem(label, iconName, onNav, isActive));
-    const rm = el("button", {
-      class: "ol-pwa-sidebar-remove",
-      type: "button",
-      "aria-label": `${removeLabel} ${label}`,
-      title: removeLabel,
-      ...removeAttr,
-    });
-    rm.appendChild(icon("close"));
-    rm.addEventListener("click", (event) => {
+    const rm = el(
+      "button",
+      { class: "ol-pwa-sidebar-remove", "aria-label": `${removeLabel} ${label}`, title: removeLabel, ...removeAttr },
+      icon("close"),
+    );
+    bindClick(rm, (event) => {
       event.stopPropagation();
       onRemove();
     });
-    row.appendChild(rm);
-    return row;
+    return el("div", { class: "ol-pwa-sidebar-row ol-pwa-sidebar-fav-row" }, [
+      sidebarItem(label, iconName, onNav, isActive),
+      rm,
+    ]);
   }
 
   function ensureLoaded(path: string, force = false): void {
@@ -330,21 +308,15 @@ export function createDesktopSidebar(): ModuleLifecycle {
     const epoch = cacheEpoch;
     const req = bridge
       .listDirs(path, true)
+      .catch(() => null)
       .then((dirs) => {
         if (epoch !== cacheEpoch || !sidebar) return;
         inflight.delete(path);
-        if (dirs === null) {
-          failedPaths.add(path);
-        } else {
+        if (dirs === null) failedPaths.add(path);
+        else {
           failedPaths.delete(path);
           dirCache.set(path, dirs);
         }
-        if (isSidebarActive()) syncTree();
-      })
-      .catch(() => {
-        if (epoch !== cacheEpoch || !sidebar) return;
-        inflight.delete(path);
-        failedPaths.add(path);
         if (isSidebarActive()) syncTree();
       });
 
@@ -361,12 +333,11 @@ export function createDesktopSidebar(): ModuleLifecycle {
           "button",
           {
             class: "ol-pwa-sidebar-retry",
-            type: "button",
             "data-retry-path": path,
           },
           [icon("refresh"), el("span", { text: t("sidebar.retry") })],
         );
-        retryBtn.addEventListener("click", (event) => {
+        bindClick(retryBtn, (event) => {
           event.stopPropagation();
           ensureLoaded(path, true);
           syncTree();
@@ -401,14 +372,13 @@ export function createDesktopSidebar(): ModuleLifecycle {
 
       const twisty = el("button", {
         class: "ol-pwa-sidebar-twisty",
-        type: "button",
         "data-twisty-path": childPath,
-        "data-expanded": isExpanded ? "true" : "false",
-        "aria-expanded": isExpanded ? "true" : "false",
+        "data-expanded": boolStr(isExpanded),
+        "aria-expanded": boolStr(isExpanded),
         "aria-label": `${isExpanded ? t("sidebar.collapseFolder") : t("sidebar.expandFolder")} ${dir.name}`,
       });
       twisty.appendChild(icon("chevronRight"));
-      twisty.addEventListener("click", (event) => {
+      bindClick(twisty, (event) => {
         event.stopPropagation();
         if (expanded.has(childPath)) {
           expanded.delete(childPath);
@@ -510,11 +480,10 @@ export function createDesktopSidebar(): ModuleLifecycle {
     if (recent.length > 0) {
       const clearBtn = el("button", {
         class: "ol-pwa-sidebar-clear",
-        type: "button",
         "data-ol-recent-clear": "true",
         text: t("recent.clear"),
       });
-      clearBtn.addEventListener("click", () => {
+      bindClick(clearBtn, () => {
         clearRecentDirs();
         showToast(getPwaRoot(), t("recent.clearedToast"));
       });
@@ -560,7 +529,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
       : twistyPath
         ? `.ol-pwa-sidebar-twisty[data-twisty-path="${CSS.escape(twistyPath)}"]`
         : "";
-    if (targetSel) treeRoot.querySelector<HTMLElement>(targetSel)?.focus({ preventScroll: true });
+    if (targetSel) query(targetSel, treeRoot)?.focus({ preventScroll: true });
   }
 
   function render(restoreTwistyPath?: string, restoreItemPath?: string): void {
@@ -593,7 +562,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
     }
 
     const box = query(SELECTORS.objBox);
-    if (!box || box.querySelector(SELECTORS.hopeSpinner)) return;
+    if (!box || query(SELECTORS.hopeSpinner, box)) return;
     const items = queryAll<HTMLElement>(`${SELECTORS.folderListAnchor}, ${SELECTORS.gridItem}`, box);
     const sig = items.length
       ? items.map((item) => item.getAttribute("href") || item.textContent?.trim() || "").join("\n")
@@ -756,13 +725,12 @@ export function createDesktopSidebar(): ModuleLifecycle {
 
     toggleButton = el("button", {
       class: "ol-pwa-sidebar-toggle",
-      type: "button",
       "aria-label": t("sidebar.expand"),
       title: `${t("sidebar.expand")} (Ctrl/Cmd + B)`,
       "data-visible": "false",
     });
     toggleButton.appendChild(icon("sidebar"));
-    toggleButton.addEventListener("click", () => {
+    bindClick(toggleButton, () => {
       updateUserPrefs({ desktopSidebarOpen: true });
     });
     root.appendChild(toggleButton);
@@ -778,10 +746,10 @@ export function createDesktopSidebar(): ModuleLifecycle {
       if (syncAuthCache() && isSidebarActive()) render();
     };
     const onResizeOrScroll = (): void => {
-      if (!metricsRaf && isDesktop() && isVisibleRoute()) {
+      if (!metricsRaf && isDesktop() && isBrowsingRoute()) {
         metricsRaf = window.requestAnimationFrame(() => {
           metricsRaf = 0;
-          if (isDesktop() && isVisibleRoute()) syncHeaderMetrics();
+          if (isDesktop() && isBrowsingRoute()) syncHeaderMetrics();
         });
       }
     };
