@@ -24,6 +24,24 @@
     </script>
     <style>
       /* Minimal OpenList / Hope UI structural base so the real OpenList-Glass theme renders identically */
+      :root {
+        --dm-surface: #ffffff;
+        --dm-hover: rgba(15, 23, 42, 0.05);
+        --dm-border: rgba(15, 23, 42, 0.1);
+        --dm-border-strong: rgba(15, 23, 42, 0.16);
+        --dm-text: #10131a;
+        --dm-text-2: #3d4451;
+        --dm-muted: #525b6a;
+      }
+      html.hope-ui-dark {
+        --dm-surface: #1c202b;
+        --dm-hover: rgba(255, 255, 255, 0.06);
+        --dm-border: rgba(255, 255, 255, 0.1);
+        --dm-border-strong: rgba(255, 255, 255, 0.16);
+        --dm-text: #eef1f6;
+        --dm-text-2: #c3c9d4;
+        --dm-muted: #949bab;
+      }
       *, *::before, *::after { box-sizing: border-box; }
       body { margin: 0; min-height: 100vh; }
       #root {
@@ -59,7 +77,7 @@
         width: 28px;
         height: 28px;
         border-radius: 8px;
-        background: linear-gradient(135deg, #1890ff, #38bdf8);
+        background: linear-gradient(135deg, #004799, #0066cc);
         display: inline-grid;
         place-items: center;
         color: #fff;
@@ -72,9 +90,9 @@
         gap: 8px;
         padding: 6px 12px;
         border-radius: 10px;
-        border: 1px solid var(--ol-border, rgba(15,23,42,0.1));
-        background: var(--ol-surface-hover, rgba(15,23,42,0.05));
-        color: var(--ol-text-muted, #667085);
+        border: 1px solid var(--dm-border);
+        background: var(--dm-hover);
+        color: var(--dm-muted);
         font-size: 13px;
         cursor: pointer;
       }
@@ -83,18 +101,18 @@
         font-size: 11px;
         padding: 1px 5px;
         border-radius: 4px;
-        border: 1px solid var(--ol-border, rgba(15,23,42,0.12));
-        background: var(--ol-surface, #fff);
-        color: var(--ol-text-secondary, #47505f);
+        border: 1px solid var(--dm-border);
+        background: var(--dm-surface);
+        color: var(--dm-text-2);
       }
       .demo-icon-btn {
         height: 36px;
         min-width: 36px;
         padding: 0 8px;
         border-radius: 10px;
-        border: 1px solid var(--ol-border, rgba(15,23,42,0.1));
-        background: var(--ol-surface-hover, rgba(15,23,42,0.05));
-        color: var(--ol-text, #10131a);
+        border: 1px solid var(--dm-border);
+        background: var(--dm-hover);
+        color: var(--dm-text);
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -119,7 +137,7 @@
         padding: 0;
       }
       .nav-link {
-        color: var(--ol-text-muted, #667085);
+        color: var(--dm-muted);
         text-decoration: none;
         cursor: pointer;
         font-size: 14px;
@@ -195,7 +213,7 @@
         aspect-ratio: 16 / 10;
         display: grid;
         place-items: center;
-        background: var(--ol-surface-hover, rgba(15,23,42,0.04));
+        background: var(--dm-hover);
       }
       .grid-item .item-thumbnail img {
         width: 100%;
@@ -214,21 +232,21 @@
       .readme {
         margin-top: 16px;
         padding: 18px 20px;
-        border-radius: var(--ol-radius-lg, 16px);
+        border-radius: 16px;
         background: var(--ol-chrome-bg-translucent, rgba(255,255,255,0.72));
-        border: 1px solid var(--ol-border, rgba(15,23,42,0.08));
-        backdrop-filter: var(--ol-blur, blur(14px));
-        -webkit-backdrop-filter: var(--ol-blur, blur(14px));
+        border: 1px solid var(--dm-border);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
       }
       .readme[hidden] { display: none; }
       .readme h3 { margin: 0 0 10px; font-size: 15px; font-weight: 650; }
-      .readme ul { margin: 0; padding-left: 18px; color: var(--ol-text-secondary, #47505f); font-size: 13.5px; line-height: 1.75; }
+      .readme ul { margin: 0; padding-left: 18px; color: var(--dm-text-2); font-size: 13.5px; line-height: 1.75; }
       .readme code {
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 0.9em;
         padding: 1px 5px;
         border-radius: 5px;
-        background: var(--ol-surface-hover, rgba(15,23,42,0.06));
+        background: var(--dm-hover);
       }
       .left-toolbar-box {
         position: fixed;
@@ -251,12 +269,12 @@
         border: 0;
         border-radius: 8px;
         background: transparent;
-        color: var(--ol-text-secondary, #47505f);
+        color: var(--dm-text-2);
         cursor: pointer;
       }
       .left-toolbar button:hover {
-        background: var(--ol-surface-hover, rgba(15,23,42,0.06));
-        color: var(--ol-text, #10131a);
+        background: var(--dm-hover);
+        color: var(--dm-text);
       }
       .footer {
         display: flex;
@@ -289,25 +307,26 @@
       }
       .hope-modal__content {
         width: min(520px, 100%);
-        background: var(--ol-surface, #fff);
-        color: var(--ol-text, #10131a);
-        border: 1px solid var(--ol-border, rgba(15,23,42,0.1));
-        border-radius: var(--ol-radius-lg, 16px);
+        background: var(--dm-surface);
+        color: var(--dm-text);
+        border: 1px solid var(--dm-border);
+        border-radius: 16px;
         padding: 18px;
-        box-shadow: var(--ol-shadow-float);
+        box-shadow: 0 12px 32px -12px rgba(16, 19, 26, 0.28);
       }
       .hope-input {
         width: 100%;
         padding: 10px 14px;
         border-radius: 10px;
-        border: 1px solid var(--ol-border-strong, rgba(15,23,42,0.16));
-        background: var(--ol-surface-elevated, #fff);
-        color: var(--ol-text, #10131a);
+        border: 1px solid var(--dm-border-strong);
+        background: var(--dm-surface);
+        color: var(--dm-text);
         font: inherit;
         font-size: 14px;
       }
       .demo-search-results {
         margin-top: 12px;
+        padding: 4px;
         max-height: 280px;
         overflow-y: auto;
         display: flex;
@@ -329,7 +348,7 @@
       }
       .demo-preview pre {
         padding: 14px;
-        background: var(--ol-surface-hover, rgba(15,23,42,0.05));
+        background: var(--dm-hover);
         border-radius: 10px;
         overflow-x: auto;
       }
@@ -373,9 +392,9 @@
       <footer class="footer" id="demo-footer"></footer>
     </div>
 
-    <div class="demo-modal-overlay hope-modal__overlay" id="demo-search-modal" data-open="false">
+    <div class="demo-modal-overlay hope-modal__overlay" id="demo-search-modal" data-open="false" hidden>
       <div class="hope-modal__content" role="dialog" aria-modal="true" aria-label="Search">
-        <input class="hope-input" id="demo-search-input" type="search" />
+        <input class="hope-input" id="demo-search-input" type="search" aria-label="Search files" />
         <div class="demo-search-results" id="demo-search-results"></div>
       </div>
     </div>
@@ -391,8 +410,9 @@
             colName: "名称",
             colSize: "大小",
             colMod: "修改时间",
+            searchLabel: "搜索演示文件",
             searchPlaceholder: "输入文件名搜索（如 Photos、Aurora、README）...",
-            readmeTitle: "交互体验指引（纯前端静态演示，无需后端）",
+            readmeTitle: "在线体验小贴士（无需安装，直接点点看）",
             readmeTips: [
               "点开 Photos 目录中的任意图片，体验原生相册灯箱：支持鼠标滚轮缩放、按住拖拽、键盘切图，手机端支持丝滑下滑关闭与双指缩放。",
               "点击右下角悬浮球（或按 Ctrl/Cmd + , / 手机底栏「外观」），实时切换 Apple HIG / Material 3 / Fluent 2 三套皮肤与 4 种氛围背景。",
@@ -409,8 +429,9 @@
             colName: "Name",
             colSize: "Size",
             colMod: "Modified",
+            searchLabel: "Search demo files",
             searchPlaceholder: "Search files (e.g. Photos, Aurora, README)...",
-            readmeTitle: "Interactive Demo Guide (Zero-Backend Static Simulation)",
+            readmeTitle: "Quick Tour (Try Everything Right Here)",
             readmeTips: [
               "Open Photos and click any image to try the Native Lightbox: wheel zoom, drag pan, arrow-key navigation, and mobile swipe-down to dismiss.",
               "Click the bottom-right button (or press Ctrl/Cmd + , / mobile Style tab) to switch Apple HIG, Material 3, and Fluent 2 skins & 4 ambient backdrops.",
@@ -491,6 +512,12 @@
           ],
         };
 
+        function hasOwn(obj, k) { return Object.prototype.hasOwnProperty.call(obj, k); }
+        function normDemoPath(p) {
+          var raw = String(p || "/");
+          if (raw.charAt(0) !== "/") raw = "/" + raw;
+          return raw.replace(/\/+$/, "") || "/";
+        }
         var currentPath = "/";
         var layout = "list";
         var busListeners = {};
@@ -532,7 +559,9 @@
 
         function renderStaticChrome() {
           var c = COPY[LANG];
-          document.getElementById("demo-search-input").placeholder = c.searchPlaceholder;
+          var sIn = document.getElementById("demo-search-input");
+          sIn.placeholder = c.searchPlaceholder;
+          sIn.setAttribute("aria-label", c.searchLabel);
           document.getElementById("demo-lang-btn").textContent = c.langBtn;
 
           var readme = document.getElementById("demo-readme");
@@ -611,7 +640,7 @@
         function renderContent() {
           var box = document.getElementById("demo-obj-box");
           box.replaceChildren();
-          var entries = TREE[currentPath];
+          var entries = hasOwn(TREE, currentPath) ? TREE[currentPath] : null;
           var c = COPY[LANG];
 
           if (!entries) {
@@ -621,7 +650,7 @@
             h1.textContent = currentPath.split("/").pop();
             preview.appendChild(h1);
 
-            if (ARTWORKS[currentPath]) {
+            if (hasOwn(ARTWORKS, currentPath)) {
               var img = document.createElement("img");
               img.src = ARTWORKS[currentPath];
               img.alt = h1.textContent;
@@ -633,8 +662,8 @@
             var pre = document.createElement("pre");
             var code = document.createElement("code");
             code.textContent =
-              '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.1/dist/openlist-pwa.min.css">\n' +
-              '<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.1/dist/openlist-pwa.min.js"><\/script>';
+              '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.2/dist/openlist-pwa.min.css">\n' +
+              '<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.2/dist/openlist-pwa.min.js"><\/script>';
             pre.appendChild(code);
             preview.appendChild(p);
             preview.appendChild(pre);
@@ -731,7 +760,7 @@
         }
 
         function navigate(path) {
-          var clean = (path || "/").replace(/\/+$/, "") || "/";
+          var clean = normDemoPath(path);
           currentPath = clean;
           window.location.hash = "#" + clean;
           renderBreadcrumbs();
@@ -740,17 +769,38 @@
           emit("pathname", clean);
         }
 
+        var lastSearchFocus = null;
+
+        function setDemoBgInert(val) {
+          var app = document.getElementById("root");
+          var pwa = document.getElementById("ol-pwa-root");
+          if (app) app.inert = val;
+          if (pwa) pwa.inert = val;
+        }
+
         function openSearchModal() {
           var modal = document.getElementById("demo-search-modal");
           var input = document.getElementById("demo-search-input");
+          if (!modal.hidden) return;
+          lastSearchFocus = document.activeElement;
+          modal.hidden = false;
           modal.dataset.open = "true";
+          setDemoBgInert(true);
           input.value = "";
           renderSearch("");
-          setTimeout(function () { input.focus(); }, 30);
+          input.focus();
         }
 
         function closeSearchModal() {
-          document.getElementById("demo-search-modal").dataset.open = "false";
+          var modal = document.getElementById("demo-search-modal");
+          if (modal.hidden) return;
+          modal.dataset.open = "false";
+          modal.hidden = true;
+          setDemoBgInert(false);
+          if (lastSearchFocus && typeof lastSearchFocus.focus === "function") {
+            lastSearchFocus.focus();
+          }
+          lastSearchFocus = null;
         }
 
         function renderSearch(q) {
@@ -807,18 +857,18 @@
           },
           fs: {
             list: function (path) {
-              var key = (path || "/").replace(/\/+$/, "") || "/";
-              var content = TREE[key] || [];
+              var key = normDemoPath(path);
+              var content = hasOwn(TREE, key) ? TREE[key] : [];
               return Promise.resolve({ content: content, total: content.length });
             },
             dirs: function (path) {
-              var key = (path || "/").replace(/\/+$/, "") || "/";
-              var content = (TREE[key] || []).filter(function (item) { return item.is_dir; });
+              var key = normDemoPath(path);
+              var content = (hasOwn(TREE, key) ? TREE[key] : []).filter(function (item) { return item.is_dir; });
               return Promise.resolve(content);
             },
             get: function (path) {
-              var key = (path || "/").replace(/\/+$/, "") || "/";
-              if (ARTWORKS[key]) return Promise.resolve({ data: { raw_url: ARTWORKS[key] } });
+              var key = normDemoPath(path);
+              if (hasOwn(ARTWORKS, key)) return Promise.resolve({ data: { raw_url: ARTWORKS[key] } });
               return Promise.resolve({ data: {} });
             },
           },
@@ -833,7 +883,14 @@
           e.preventDefault();
           navigate("/");
         });
-        document.getElementById("demo-search-trigger").addEventListener("click", openSearchModal);
+        var searchTriggerEl = document.getElementById("demo-search-trigger");
+        searchTriggerEl.addEventListener("click", openSearchModal);
+        searchTriggerEl.addEventListener("keydown", function (e) {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openSearchModal();
+          }
+        });
         document.getElementById("demo-search-input").addEventListener("input", function (e) {
           renderSearch(e.target.value);
         });
@@ -841,7 +898,25 @@
           if (e.target === e.currentTarget) closeSearchModal();
         });
         document.addEventListener("keydown", function (e) {
-          if (e.key === "Escape") closeSearchModal();
+          var modal = document.getElementById("demo-search-modal");
+          if (modal.hidden) return;
+          if (e.key === "Escape") {
+            closeSearchModal();
+            return;
+          }
+          if (e.key === "Tab") {
+            var focusables = modal.querySelectorAll("input:not([disabled]), button:not([disabled]), [href], [tabindex]:not([tabindex='-1'])");
+            if (!focusables.length) return;
+            var first = focusables[0];
+            var last = focusables[focusables.length - 1];
+            if (e.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+              e.preventDefault();
+              last.focus();
+            } else if (!e.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+              e.preventDefault();
+              first.focus();
+            }
+          }
         });
         document.getElementById("demo-layout-btn").addEventListener("click", function () {
           layout = layout === "list" ? "grid" : "list";
@@ -876,11 +951,13 @@
         function renderDemoToolbar() {
           var box = document.getElementById("demo-toolbar-box");
           if (!box) return;
+          var hadFocus = box.contains(document.activeElement);
           box.replaceChildren();
           if (!toolbarOpen) {
             var toggle = document.createElement("button");
             toggle.className = "toolbar-toggle";
             toggle.type = "button";
+            toggle.setAttribute("aria-label", LANG === "zh" ? "更多工具" : "More tools");
             toggle.title = LANG === "zh" ? "更多工具" : "More tools";
             toggle.appendChild(makeToolbarIcon("M6 12h.01M12 12h.01M18 12h.01"));
             toggle.addEventListener("click", function () {
@@ -888,6 +965,7 @@
               renderDemoToolbar();
             });
             box.appendChild(toggle);
+            if (hadFocus) toggle.focus();
             return;
           }
           var menu = document.createElement("div");
@@ -909,6 +987,10 @@
             menu.appendChild(btn);
           });
           box.appendChild(menu);
+          if (hadFocus) {
+            var firstBtn = menu.querySelector("button");
+            if (firstBtn) firstBtn.focus();
+          }
         }
         renderDemoToolbar();
         document.getElementById("demo-lang-btn").addEventListener("click", function () {
@@ -920,7 +1002,7 @@
         });
 
         window.addEventListener("hashchange", function () {
-          var h = window.location.hash.replace(/^#/, "") || "/";
+          var h = normDemoPath(window.location.hash.replace(/^#/, ""));
           if (h !== currentPath) navigate(h);
         });
 
