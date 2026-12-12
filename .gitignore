@@ -1,8 +1,8 @@
-node_modules/
-dist/
-.upstream-cache/
-test-results/
-playwright-report/
-blob-report/
+node_modules
+dist
+.upstream-cache
+test-results
+playwright-report
+blob-report
 .DS_Store
 *.log

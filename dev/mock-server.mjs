@@ -393,6 +393,7 @@ function handleThemeAsset(req, res, pathname) {
       }
       return true;
     case "/__ol_pwa__/real-sw.js":
+    case "/real-sw.js":
       // Exposes the genuine public/optional-pwa/sw.js for opt-in SW E2E tests
       // without changing the default negative /sw.js probe behavior.
       if (existsSync(OPTIONAL_SW)) {
@@ -698,8 +699,15 @@ async function handleRequest(req, res) {
   // 2. Theme bundle + SW probe routes (always local).
   if (handleThemeAsset(req, res, pathname)) return;
 
-  // 2.5 Mock direct image downloads (/d/* and /p/*) for Lightbox & preview tests.
+  // 2.5 Mock direct downloads (/d/* and /p/*) for Lightbox, text & README preview tests.
   if (pathname.startsWith("/d/") || pathname.startsWith("/p/")) {
+    const rawRel = decodeURIComponent(pathname.slice(2)) || "/";
+    if (/\.(md|txt|json|ts|js|css|srt)$/i.test(rawRel)) {
+      const dir = rawRel.slice(0, rawRel.lastIndexOf("/")) || "/";
+      const md = readmeFor(dir) || `# ${rawRel.split("/").pop()}\n\nMock preview content for ${rawRel}.`;
+      send(req, res, 200, { "Content-Type": TEXT_TYPE, "Cache-Control": "no-store" }, md);
+      return;
+    }
     const label = decodeURIComponent(pathname.split("/").pop() || "image");
     const hue = Array.from(label).reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 195);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" width="1200" height="800">` +
