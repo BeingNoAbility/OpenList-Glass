@@ -43,16 +43,9 @@ function isColorMode(value: unknown): value is ColorModePreference {
   return COLOR_MODES.includes(value as ColorModePreference);
 }
 
-function clampOpacity(value: unknown, fallback: number): number {
+function clampNum(value: unknown, min: number, max: number, fallback: number, round = false): number {
   const n = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(n) ? Math.min(0.9, Math.max(0.05, n)) : fallback;
-}
-
-function clampSidebarWidth(value: unknown): number {
-  const n = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(n)
-    ? Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(n)))
-    : DEFAULT_PREFS.desktopSidebarWidth;
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, round ? Math.round(n) : n)) : fallback;
 }
 
 function asString(value: unknown, fallback: string): string {
@@ -96,7 +89,7 @@ export function getSiteConfig(): ResolvedConfig {
     lang: oneOf(raw.lang, LANGS, base.lang),
     accentColor: asString(raw.accentColor, base.accentColor),
     wallpaperUrl: asString(raw.wallpaperUrl, base.wallpaperUrl),
-    wallpaperOpacity: clampOpacity(raw.wallpaperOpacity, base.wallpaperOpacity),
+    wallpaperOpacity: clampNum(raw.wallpaperOpacity, 0.05, 0.9, base.wallpaperOpacity),
     swUrl: asString(raw.swUrl, base.swUrl).trim(),
   };
 
@@ -112,10 +105,6 @@ function readStoredPrefs(): Partial<UserPreferences> {
   }
 }
 
-function persistPrefs(prefs: UserPreferences): void {
-  lsSet(PREFS_STORAGE_KEY, JSON.stringify(prefs));
-}
-
 export function hasStoredColorMode(): boolean {
   return isColorMode(readStoredPrefs().colorMode);
 }
@@ -129,7 +118,7 @@ function sanitizePrefs(source: Partial<UserPreferences>, base: UserPreferences):
     gesturesEnabled: asBoolean(source.gesturesEnabled, base.gesturesEnabled),
     desktopSidebarOpen: asBoolean(source.desktopSidebarOpen, base.desktopSidebarOpen),
     desktopSidebarWidth:
-      source.desktopSidebarWidth === undefined ? base.desktopSidebarWidth : clampSidebarWidth(source.desktopSidebarWidth),
+      source.desktopSidebarWidth === undefined ? base.desktopSidebarWidth : clampNum(source.desktopSidebarWidth, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH, DEFAULT_PREFS.desktopSidebarWidth, true),
   };
 }
 
@@ -144,16 +133,6 @@ function defaultPrefsForSite(): UserPreferences {
     desktopSidebarOpen: site.desktopSidebarDefaultOpen,
     desktopSidebarWidth: DEFAULT_PREFS.desktopSidebarWidth,
   };
-}
-
-function emitPrefs(prefs: UserPreferences): void {
-  for (const listener of listeners) {
-    try {
-      listener(prefs);
-    } catch (err) {
-      console.warn("[ol-pwa] prefs listener failed", err);
-    }
-  }
 }
 
 /**
@@ -178,18 +157,25 @@ export function getUserPrefs(): UserPreferences {
   return cachedPrefs;
 }
 
+function commitPrefs(next: UserPreferences): UserPreferences {
+  cachedPrefs = next;
+  lsSet(PREFS_STORAGE_KEY, JSON.stringify(next));
+  for (const fn of listeners) {
+    try {
+      fn(next);
+    } catch {
+      /* ignore */
+    }
+  }
+  return next;
+}
+
 export function updateUserPrefs(partial: Partial<UserPreferences>): UserPreferences {
-  cachedPrefs = sanitizePrefs(partial, getUserPrefs());
-  persistPrefs(cachedPrefs);
-  emitPrefs(cachedPrefs);
-  return cachedPrefs;
+  return commitPrefs(sanitizePrefs(partial, getUserPrefs()));
 }
 
 export function resetUserPrefs(): UserPreferences {
-  cachedPrefs = defaultPrefsForSite();
-  persistPrefs(cachedPrefs);
-  emitPrefs(cachedPrefs);
-  return cachedPrefs;
+  return commitPrefs(defaultPrefsForSite());
 }
 
 export function subscribePrefs(listener: PrefsListener): () => void {

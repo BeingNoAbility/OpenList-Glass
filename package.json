@@ -1,6 +1,6 @@
 {
   "name": "openlist-glass",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "private": false,
   "type": "module",
   "description": "Native-feel adaptive PWA theme for OpenList (Apple HIG / Material 3 / Fluent), zero runtime dependencies.",
@@ -17,7 +17,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/BeingNoAbility/OpenList-Glass.git"
-  },
+  ],
   "main": "dist/openlist-pwa.min.js",
   "style": "dist/openlist-pwa.min.css",
   "files": [

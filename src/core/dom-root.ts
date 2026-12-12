@@ -17,6 +17,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   children?: Child | Child[],
 ): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
+  if (tag === "button") (node as HTMLButtonElement).type = "button";
 
   if (attrs) {
     for (const [key, value] of Object.entries(attrs)) {
@@ -137,7 +138,7 @@ export function trapFocus(container: HTMLElement): () => void {
     );
     if (focusables.length === 0) {
       event.preventDefault();
-      container.focus({ preventScroll: true });
+      focusQuiet(container);
       return;
     }
     const idx = focusables.indexOf(document.activeElement as HTMLElement);
@@ -153,4 +154,16 @@ export function trapFocus(container: HTMLElement): () => void {
   };
 
   return listen(document, "keydown", onKeyDown as EventListener, true);
+}
+
+export function focusQuiet(node: Element | null | undefined): void {
+  (node as HTMLElement | null | undefined)?.focus?.({ preventScroll: true });
+}
+
+export function bindClick(target: EventTarget, fn: (ev: MouseEvent) => void): () => void {
+  return listen(target, "click", fn as EventListener);
+}
+
+export function boolStr(v: unknown): "true" | "false" {
+  return v ? "true" : "false";
 }

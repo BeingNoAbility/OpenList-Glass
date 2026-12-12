@@ -48,6 +48,11 @@ export const SELECTORS = {
   canvasElement: "canvas",
   monacoEditor: ".monaco-editor",
   solidContextMenu: ".solid-contextmenu",
+  ctxItem: ".solid-contextmenu__item",
+  ctxDisabled: ".solid-contextmenu__item--disabled",
+  ctxSubmenu: ".solid-contextmenu__submenu",
+  ctxDirectSub: ":scope > .solid-contextmenu__submenu",
+  ctxDirectArrow: ":scope > .solid-contextmenu__item__content > .solid-contextmenu__submenu-arrow",
   previewRichMedia: "video, audio, iframe, canvas, img, pre, .markdown-body",
 
   /* ---- document <head> hooks (PWA module) -------------------------------- */

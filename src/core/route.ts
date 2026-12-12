@@ -29,11 +29,11 @@ function readLocationPath(): string {
 export function hasFolderContainer(): boolean {
   const box = query(SELECTORS.objBox);
   if (!box) return false;
-  if (box.querySelector(SELECTORS.imageItem)) return true;
-  if (box.querySelector(SELECTORS.listItem)) {
-    return box.querySelector(SELECTORS.folderListAnchor) !== null;
+  if (query(SELECTORS.imageItem, box)) return true;
+  if (query(SELECTORS.listItem, box)) {
+    return query(SELECTORS.folderListAnchor, box) !== null;
   }
-  return Boolean(box.querySelector(SELECTORS.viselectContainer));
+  return Boolean(query(SELECTORS.viselectContainer, box));
 }
 
 /** True when `.obj-box` renders an upstream `<Error />` state rather than a folder or file preview. */
@@ -42,10 +42,10 @@ export function isObjBoxErrorState(): boolean {
   return Boolean(
     box &&
       !hasFolderContainer() &&
-      box.querySelector(`:scope > ${SELECTORS.hopeCenter}`) &&
-      !box.querySelector(SELECTORS.passwordInput) &&
-      !box.querySelector(SELECTORS.hopeSpinner) &&
-      !box.querySelector(SELECTORS.previewRichMedia),
+      query(`:scope > ${SELECTORS.hopeCenter}`, box) &&
+      !query(SELECTORS.passwordInput, box) &&
+      !query(SELECTORS.hopeSpinner, box) &&
+      !query(SELECTORS.previewRichMedia, box),
   );
 }
 
@@ -53,8 +53,8 @@ function isFilePreview(logicalPath: string): boolean {
   if (!logicalPath || logicalPath === "/") return false;
   const box = query(SELECTORS.objBox);
   if (!box || box.children.length === 0 || hasFolderContainer()) return false;
-  if (box.querySelector(SELECTORS.passwordInput)) return false;
-  if (box.children.length === 1 && box.querySelector(SELECTORS.hopeSpinner)) return false;
+  if (query(SELECTORS.passwordInput, box)) return false;
+  if (box.children.length === 1 && query(SELECTORS.hopeSpinner, box)) return false;
   return !isObjBoxErrorState();
 }
 

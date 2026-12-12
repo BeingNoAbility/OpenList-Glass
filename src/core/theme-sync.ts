@@ -227,17 +227,17 @@ export function applyAccentColor(): void {
   const darkHover = (accentLum <= 0.179 && accentLum > 0.035) || accentLum > 0.45;
   const hover = mix(accent, darkHover ? { r: 0, g: 0, b: 0 } : { r: 255, g: 255, b: 255 }, 0.86);
   const style = document.documentElement.style;
-  const pairs: ReadonlyArray<readonly [string, string]> = [
-    ["--ol-accent", hex],
-    ["--ol-accent-hover", toHex(hover)],
-    ["--ol-accent-raw", hex],
-    ["--ol-accent-soft", toHex(soft)],
-    ["--ol-accent-soft-strong", toHex(softStrong)],
-    ["--ol-accent-fg", luminance(accent) > 0.179 ? "#000000" : "#ffffff"],
-    ["--ol-accent-text", toHex(textTone)],
-    ["--ol-accent-rgb", `${clamp255(accent.r)} ${clamp255(accent.g)} ${clamp255(accent.b)}`],
+  const vals = [
+    hex,
+    toHex(hover),
+    hex,
+    toHex(soft),
+    toHex(softStrong),
+    accentLum > 0.179 ? "#000000" : "#ffffff",
+    toHex(textTone),
+    `${clamp255(accent.r)} ${clamp255(accent.g)} ${clamp255(accent.b)}`,
   ];
-  for (const [k, v] of pairs) style.setProperty(k, v);
+  ACCENT_PROPS.forEach((k, i) => style.setProperty(k, vals[i]));
 }
 
 export function clearThemeInlineStyles(): void {

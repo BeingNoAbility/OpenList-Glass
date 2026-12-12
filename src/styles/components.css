@@ -150,12 +150,8 @@ button {
     transform var(--ol-duration-fast) var(--ol-ease-out);
 }
 
-.solid-contextmenu,
-.hope-menu__content,
-.hope-select__content,
-.hope-popover__content,
-.hope-modal__content,
-.hope-drawer__content {
+:is(.hope-menu__content, .hope-select__content, .hope-popover__content, .hope-modal__content, .hope-drawer__content),
+html[data-ol-route="login"] .hope-center > .hope-stack {
   background: var(--ol-chrome-bg-translucent) !important;
   backdrop-filter: var(--ol-blur-strong);
   -webkit-backdrop-filter: var(--ol-blur-strong);
@@ -164,15 +160,68 @@ button {
   box-shadow: var(--ol-shadow-float) !important;
 }
 
-.solid-contextmenu,
-.hope-menu__content,
-.hope-select__content,
-.hope-popover__content {
+:is(.hope-menu__content, .hope-select__content, .hope-popover__content) {
   border-radius: var(--ol-radius-md) !important;
 }
 
+/* Keep .solid-contextmenu free of backdrop-filter / transform / filter / contain
+   so nested position:fixed .solid-contextmenu__submenu stays viewport-anchored. */
 .solid-contextmenu {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transform: none !important;
+  border: 1px solid var(--ol-border) !important;
+  border-radius: var(--ol-radius-md) !important;
+  color: var(--ol-text) !important;
+  box-shadow: var(--ol-shadow-float) !important;
   padding: 5px !important;
+}
+
+.solid-contextmenu::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--ol-chrome-bg-translucent);
+  backdrop-filter: var(--ol-blur-strong);
+  -webkit-backdrop-filter: var(--ol-blur-strong);
+  pointer-events: none;
+}
+
+.solid-contextmenu[class*="-enter-active"] {
+  animation: ol-pwa-ctx-fade var(--ol-duration-fast) var(--ol-ease-out) !important;
+}
+
+.solid-contextmenu[class*="-exit-active"] {
+  animation: ol-pwa-ctx-fade var(--ol-duration-fast) var(--ol-ease-out) reverse !important;
+}
+
+@keyframes ol-pwa-ctx-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.solid-contextmenu__item:not(.solid-contextmenu__item--disabled) > .solid-contextmenu__submenu {
+  pointer-events: auto !important;
+  opacity: 1 !important;
+}
+
+.solid-contextmenu__item--disabled > .solid-contextmenu__submenu {
+  display: none !important;
+}
+
+.solid-contextmenu .solid-contextmenu__submenu::after {
+  content: "";
+  position: absolute;
+  inset: 0 -1px;
+  z-index: -2;
+}
+
+.solid-contextmenu__item {
+  background: transparent !important;
 }
 
 .solid-contextmenu__item__content {
@@ -180,7 +229,8 @@ button {
   border-radius: var(--ol-radius-sm) !important;
 }
 
-.solid-contextmenu__item__content:hover {
+.solid-contextmenu__item:not(.solid-contextmenu__item--disabled):is(:hover, :focus) > .solid-contextmenu__item__content,
+.solid-contextmenu__submenu--is-open > .solid-contextmenu__item__content {
   background: var(--ol-accent-soft) !important;
   color: var(--ol-accent-text) !important;
 }
@@ -305,13 +355,7 @@ html[data-ol-route="login"] #root > * {
 }
 
 html[data-ol-route="login"] .hope-center > .hope-stack {
-  background: var(--ol-chrome-bg-translucent) !important;
-  backdrop-filter: var(--ol-blur-strong);
-  -webkit-backdrop-filter: var(--ol-blur-strong);
-  border: 1px solid var(--ol-border) !important;
-  box-shadow: var(--ol-shadow-float) !important;
   border-radius: var(--ol-radius-xl) !important;
-  color: var(--ol-text) !important;
 }
 
 html[data-ol-route="login"][data-ol-theme="dark"] .hope-center > div:not(.hope-stack) {
@@ -328,20 +372,21 @@ html[data-ol-route="media"] .header {
   border-bottom-color: color-mix(in srgb, var(--ol-accent) 18%, var(--ol-border));
 }
 
-html[data-ol-route="media"] :is(.obj-box, .ol-pwa-card) {
+html[data-ol-route="media"] .obj-box {
   border-radius: var(--ol-radius-lg);
 }
 
-html[data-ol-route="media"] #root button:not(.hope-button) {
+html[data-ol-route="media"] #root :is(button:not(.hope-button), input) {
   border-radius: var(--ol-radius-pill) !important;
   border-color: var(--ol-border) !important;
+}
+
+html[data-ol-route="media"] #root button:not(.hope-button) {
   font-family: var(--ol-font-sans);
   font-weight: 500;
 }
 
 html[data-ol-route="media"] #root input {
-  border-radius: var(--ol-radius-pill) !important;
-  border-color: var(--ol-border) !important;
   background: var(--ol-surface) !important;
   color: var(--ol-text) !important;
 }
