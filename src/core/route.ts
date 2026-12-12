@@ -1,5 +1,6 @@
+import { listen } from "./dom-root";
 import type { RouteKind } from "../types/config";
-import { getBridge, stripBasePath } from "./bridge";
+import { getBridge, normalizeAtPath, stripBasePath } from "./bridge";
 import { query, SELECTORS } from "./selectors";
 
 type RouteListener = (route: RouteKind, pathname: string) => void;
@@ -10,12 +11,10 @@ const unsubscribers: Array<() => void> = [];
 let currentRoute: RouteKind = "home";
 let currentPath = "/";
 let started = false;
-let contentObserver: MutationObserver | null = null;
-let observedBox: Element | null = null;
 let domSyncRaf = 0;
+let largeListRaf = 0;
 const domMutationListeners = new Set<() => void>();
 
-/** Subscribe to rAF-throttled `#root` structural updates (e.g. `.left-toolbar-box` toggle). */
 export function onAppDomChange(listener: () => void): () => void {
   domMutationListeners.add(listener);
   return () => domMutationListeners.delete(listener);
@@ -23,44 +22,49 @@ export function onAppDomChange(listener: () => void): () => void {
 
 function readLocationPath(): string {
   const hash = window.location.hash;
-  if (typeof hash === "string" && hash.startsWith("#/")) {
-    return hash.slice(1).split("?")[0] || "/";
-  }
-  return window.location.pathname || "/";
+  return hash.startsWith("#/") ? hash.slice(1).split("?")[0] || "/" : window.location.pathname || "/";
 }
 
-/** True when `.obj-box` currently mounts one of OpenList's folder listing containers. */
+/** True when `.obj-box` currently mounts one of OpenList's genuine folder listing containers (including empty folders). */
 export function hasFolderContainer(): boolean {
+  const box = query(SELECTORS.objBox);
+  if (!box) return false;
+  if (box.querySelector(SELECTORS.imageItem)) return true;
+  if (box.querySelector(SELECTORS.listItem)) {
+    return box.querySelector(SELECTORS.folderListAnchor) !== null;
+  }
+  return Boolean(box.querySelector(SELECTORS.viselectContainer));
+}
+
+/** True when `.obj-box` renders an upstream `<Error />` state rather than a folder or file preview. */
+export function isObjBoxErrorState(): boolean {
   const box = query(SELECTORS.objBox);
   return Boolean(
     box &&
-      (box.querySelector(SELECTORS.list) ||
-        box.querySelector(SELECTORS.viselectContainer) ||
-        box.querySelector(SELECTORS.imageItem)),
+      !hasFolderContainer() &&
+      box.querySelector(`:scope > ${SELECTORS.hopeCenter}`) &&
+      !box.querySelector(SELECTORS.passwordInput) &&
+      !box.querySelector(SELECTORS.hopeSpinner) &&
+      !box.querySelector(SELECTORS.previewRichMedia),
   );
 }
 
-/** True when `.obj-box` currently renders a single file preview instead of a folder. */
 function isFilePreview(logicalPath: string): boolean {
   if (!logicalPath || logicalPath === "/") return false;
   const box = query(SELECTORS.objBox);
-  if (!box || box.children.length === 0) return false;
-  if (hasFolderContainer()) return false;
-  // Never misclassify transient folder loading spinners (<FullLoading />) or folder password prompts (<Password />) as file previews.
+  if (!box || box.children.length === 0 || hasFolderContainer()) return false;
   if (box.querySelector(SELECTORS.passwordInput)) return false;
   if (box.children.length === 1 && box.querySelector(SELECTORS.hopeSpinner)) return false;
-  return true;
+  return !isObjBoxErrorState();
 }
 
 export function classifyRoute(pathname: string): RouteKind {
-  const path = stripBasePath(pathname || "/");
-
-  if (path.startsWith("/@manage")) return "manage";
-  if (path.startsWith("/@media")) return "media";
-  if (path.startsWith("/@login") || path.startsWith("/@init")) return "login";
-  if (path.startsWith("/@s/") || path.startsWith("/%40s/") || path === "/@s") return "share";
-  if (isFilePreview(path)) return "file";
-  return "home";
+  const path = normalizeAtPath(stripBasePath(pathname || "/"));
+  if (/^\/@manage(?:\/|$)/i.test(path)) return "manage";
+  if (/^\/@media(?:\/|$)/i.test(path)) return "media";
+  if (/^\/@(?:login|init|test)(?:\/|$)/i.test(path)) return "login";
+  if (/^\/@s(?:\/|$)/i.test(path)) return "share";
+  return isFilePreview(path) ? "file" : "home";
 }
 
 export function getCurrentRoute(): RouteKind {
@@ -71,20 +75,12 @@ export function getCurrentPath(): string {
   return currentPath;
 }
 
-/** Path stripped of OpenList's `base_path`, used by navigation / sidebar / bottom-nav. */
 export function getCurrentDirPath(): string {
-  const raw = readLocationPath();
-  const path = stripBasePath(raw);
-  if (!path || path === "/") return "/";
-  return path;
+  return getBridge().currentPath() || "/";
 }
 
-/** Directory path suitable for folder bookmarking / active folder highlighting (resolves parent dir on file previews). */
 export function getCurrentFolderTargetPath(): string {
-  if (currentRoute === "file") {
-    return getBridge().parentPath() ?? "/";
-  }
-  return getCurrentDirPath();
+  return currentRoute === "file" ? (getBridge().parentPath() ?? "/") : getCurrentDirPath();
 }
 
 export function onRouteChange(listener: RouteListener): () => void {
@@ -92,28 +88,37 @@ export function onRouteChange(listener: RouteListener): () => void {
   return () => listeners.delete(listener);
 }
 
-function emitRoute(route: RouteKind, pathname: string): void {
-  for (const listener of listeners) {
-    try {
-      listener(route, pathname);
-    } catch (err) {
-      console.warn("[ol-pwa] route listener failed", err);
-    }
+function checkLargeList(): void {
+  largeListRaf = 0;
+  if (currentRoute !== "home" && currentRoute !== "share") {
+    delete document.documentElement.dataset.olLargeList;
+    return;
   }
+  const box = query(SELECTORS.objBox);
+  const count = box
+    ? box.querySelectorAll(`${SELECTORS.listItem}, ${SELECTORS.gridItem}, ${SELECTORS.imageItem}`).length
+    : 0;
+  if (count >= 120) document.documentElement.dataset.olLargeList = "true";
+  else delete document.documentElement.dataset.olLargeList;
+}
+
+function scheduleLargeListCheck(): void {
+  if (!largeListRaf) largeListRaf = window.requestAnimationFrame(checkLargeList);
 }
 
 function scheduleDomSync(): void {
   if (domSyncRaf) return;
   domSyncRaf = window.requestAnimationFrame(() => {
     domSyncRaf = 0;
-    const box = query(SELECTORS.objBox);
     const livePath = readLocationPath();
-    if (box !== observedBox || livePath !== currentPath) {
+    const nextRoute = classifyRoute(livePath);
+    const nextLogical = normalizeAtPath(stripBasePath(livePath)) || "/";
+    const nextPreview = nextRoute === "file" || (nextRoute === "share" && isFilePreview(nextLogical));
+    const currPreview = document.documentElement.dataset.olPreview === "true";
+    if (livePath !== currentPath || nextRoute !== currentRoute || nextPreview !== currPreview) {
       applyRoute();
     } else {
-      const route = classifyRoute(livePath);
-      if (route !== currentRoute) applyRoute();
-      else checkLargeList();
+      checkLargeList();
     }
     getBridge().probeMediaEnabled();
     for (const listener of domMutationListeners) {
@@ -126,21 +131,8 @@ function scheduleDomSync(): void {
   });
 }
 
-function ensureBoxObserver(): void {
-  const box = query(SELECTORS.objBox);
-  if (box === observedBox) return;
-  contentObserver?.disconnect();
-  observedBox = box;
-  if (!box) return;
-  contentObserver = new MutationObserver(() => {
-    scheduleDomSync();
-  });
-  contentObserver.observe(box, { childList: true, subtree: true });
-}
-
 function applyRoute(): void {
-  ensureBoxObserver();
-
+  if (!started) return;
   const pathname = readLocationPath();
   const route = classifyRoute(pathname);
   const changed = route !== currentRoute || pathname !== currentPath;
@@ -148,34 +140,28 @@ function applyRoute(): void {
   currentPath = pathname;
 
   const root = document.documentElement;
+  const logicalPath = normalizeAtPath(stripBasePath(pathname)) || "/";
   root.dataset.olRoute = route;
-  root.dataset.olPath = stripBasePath(pathname) || "/";
+  root.dataset.olPath = logicalPath;
+  if (route === "file" || (route === "share" && isFilePreview(logicalPath))) {
+    root.dataset.olPreview = "true";
+  } else {
+    delete root.dataset.olPreview;
+  }
   scheduleLargeListCheck();
   getBridge().probeMediaEnabled();
 
-  if (changed) emitRoute(route, pathname);
-}
-
-let largeListRaf = 0;
-
-function checkLargeList(): void {
-  largeListRaf = 0;
-  const box = query(SELECTORS.objBox);
-  const count = box
-    ? box.querySelectorAll(`${SELECTORS.listItem}, ${SELECTORS.gridItem}, ${SELECTORS.imageItem}`).length
-    : 0;
-  if (count >= 120) {
-    document.documentElement.dataset.olLargeList = "true";
-  } else {
-    delete document.documentElement.dataset.olLargeList;
+  if (changed) {
+    for (const listener of listeners) {
+      try {
+        listener(route, pathname);
+      } catch {
+        /* ignore */
+      }
+    }
   }
 }
 
-function scheduleLargeListCheck(): void {
-  if (!largeListRaf) largeListRaf = window.requestAnimationFrame(checkLargeList);
-}
-
-/** Re-run classification (e.g. after `.obj-box` switched from folder to preview). */
 export function refreshRoute(): void {
   applyRoute();
 }
@@ -185,51 +171,34 @@ export function startRouteTracking(): void {
   started = true;
 
   applyRoute();
+  unsubscribers.push(getBridge().onPathnameChange(() => applyRoute()));
 
-  // 1) OpenList's own SPA router (preferred).
-  const bridge = getBridge();
-  unsubscribers.push(bridge.onPathnameChange(() => applyRoute()));
-
-  // 2) Intercept History pushState/replaceState so SPA transitions fire deterministically
-  //    even on OpenList v4.2.9 (no OpenListPlugin) or before OpenListPlugin finishes loading.
-  const origPushState = window.history.pushState;
-  const origReplaceState = window.history.replaceState;
-  const patchedPush: History["pushState"] = function (this: History, data, unused, url) {
-    origPushState.call(this, data, unused, url);
+  const origPush = window.history.pushState;
+  const origReplace = window.history.replaceState;
+  const patchedPush: History["pushState"] = function (this: History, d, u, url) {
+    origPush.call(this, d, u, url);
     applyRoute();
   };
-  const patchedReplace: History["replaceState"] = function (this: History, data, unused, url) {
-    origReplaceState.call(this, data, unused, url);
+  const patchedReplace: History["replaceState"] = function (this: History, d, u, url) {
+    origReplace.call(this, d, u, url);
     applyRoute();
   };
   try {
     window.history.pushState = patchedPush;
     window.history.replaceState = patchedReplace;
     unsubscribers.push(() => {
-      if (window.history.pushState === patchedPush) window.history.pushState = origPushState;
-      if (window.history.replaceState === patchedReplace) window.history.replaceState = origReplaceState;
+      if (window.history.pushState === patchedPush) window.history.pushState = origPush;
+      if (window.history.replaceState === patchedReplace) window.history.replaceState = origReplace;
     });
   } catch {
-    /* ignore restricted History environments */
+    /* ignore */
   }
 
-  // 3) Popstate / hashchange fallbacks for Back/Forward and hash-routed static demos.
-  const onPop = (): void => applyRoute();
-  window.addEventListener("popstate", onPop);
-  window.addEventListener("hashchange", onPop);
-  unsubscribers.push(() => {
-    window.removeEventListener("popstate", onPop);
-    window.removeEventListener("hashchange", onPop);
-  });
+  unsubscribers.push(listen(window, "popstate", applyRoute), listen(window, "hashchange", applyRoute));
 
-  // 4) Single rAF-throttled observer on `#root` detects `.obj-box` remounts,
-  //    async media sidebar triggers, and floating toolbar mounts without duplicate observers.
-  const appRoot = query(SELECTORS.appRoot) ?? document.body;
-  const bootObserver = new MutationObserver(() => {
-    scheduleDomSync();
-  });
-  bootObserver.observe(appRoot, { childList: true, subtree: true });
-  unsubscribers.push(() => bootObserver.disconnect());
+  const appObserver = new MutationObserver(scheduleDomSync);
+  appObserver.observe(query(SELECTORS.appRoot) ?? document.body, { childList: true, subtree: true });
+  unsubscribers.push(() => appObserver.disconnect());
 }
 
 export function stopRouteTracking(): void {
@@ -242,16 +211,13 @@ export function stopRouteTracking(): void {
     window.cancelAnimationFrame(domSyncRaf);
     domSyncRaf = 0;
   }
-  contentObserver?.disconnect();
-  contentObserver = null;
-  observedBox = null;
   listeners.clear();
   domMutationListeners.clear();
   started = false;
   delete document.documentElement.dataset.olLargeList;
+  delete document.documentElement.dataset.olPreview;
 }
 
-/** True for routes where file/folder browsing is on screen (drives the sidebar etc.). */
 export function isBrowsingRoute(route: RouteKind = currentRoute): boolean {
   return route === "home" || route === "file";
 }

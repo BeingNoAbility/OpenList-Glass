@@ -9,9 +9,9 @@ import {
   subscribeBookmarks,
   toggleFavorite,
 } from "../core/bookmarks";
-import { encodeNavPath, getBridge, getFolderPassword } from "../core/bridge";
+import { encodeNavPath, getBridge, getFolderPassword, isSystemAtPath } from "../core/bridge";
 import { getUserPrefs, subscribePrefs, updateUserPrefs } from "../core/config";
-import { el, getPwaRoot } from "../core/dom-root";
+import { el, getPwaRoot, listen, lsGet } from "../core/dom-root";
 import { formatTruncated, t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isMobileViewport, watchMedia } from "../core/platform";
@@ -28,7 +28,7 @@ import { SELECTORS, query, queryAll } from "../core/selectors";
 import type { ModuleLifecycle } from "../types/config";
 import type { OpenListObj } from "../types/openlist";
 import { getAppearanceDrawer } from "./appearance-drawer";
-import { createDisposer, showToast } from "./ui-kit";
+import { createDisposer, ghostIconBtn, hasActiveFocusTrap, showToast } from "./ui-kit";
 import { getInstallState, onInstallStateChange } from "./pwa";
 
 const RECENT_MAX = 5;
@@ -39,7 +39,6 @@ const TOGGLE_CLEARANCE_X = 64;
 function resolveSiteTitle(): string {
   const raw = (document.title || "").trim();
   if (!raw || raw === "Loading...") return "OpenList";
-  // OpenList sets `<title>FolderName | SiteTitle</title>` on nested routes.
   if (raw.includes(" | ")) {
     const tail = raw.split(" | ").pop()?.trim();
     if (tail) return tail;
@@ -47,8 +46,8 @@ function resolveSiteTitle(): string {
   return raw.split(" - ")[0].trim() || "OpenList";
 }
 
-function normalizeDirPath(raw: string): string {
-  return normalizeBookmarkPath(raw);
+function normalizeDirPath(raw: string, alreadyDecoded = false): string {
+  return normalizeBookmarkPath(raw, alreadyDecoded);
 }
 
 export function readRecentDirs() {
@@ -58,7 +57,6 @@ export function readRecentDirs() {
 export function createDesktopSidebar(): ModuleLifecycle {
   const bridge = getBridge();
   const disposer = createDisposer();
-  const unsubs: Array<() => void> = [];
 
   let sidebar: HTMLElement | null = null;
   let titleNode: HTMLElement | null = null;
@@ -74,6 +72,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
 
   let headerObserver: ResizeObserver | null = null;
   let observedHeader: HTMLElement | null = null;
+  let metricsRaf = 0;
 
   const expanded = new Set<string>();
   const dirCache = new Map<string, OpenListObj[]>();
@@ -83,6 +82,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
 
   let cacheEpoch = 0;
   let lastAuthSig = "";
+  let lastToken = "";
   let lastSidebarOpen = getUserPrefs().desktopSidebarOpen;
   let lastBoxSigPath = "";
   let lastBoxSig = "";
@@ -93,37 +93,53 @@ export function createDesktopSidebar(): ModuleLifecycle {
     if (titleNode.textContent !== next) titleNode.textContent = next;
   }
 
-  function readAuthSignature(): string {
-    let token = "";
-    try {
-      token = window.localStorage.getItem("token") || "";
-    } catch {
-      /* ignore */
-    }
-    return `${token}|${getFolderPassword()}`;
+  function readToken(): string {
+    return lsGet("token") || "";
   }
 
-  function resetDirState(): void {
+  function readAuthSignature(): string {
+    return `${readToken()}|${getFolderPassword()}`;
+  }
+
+  function purgeHiddenDom(clearTree = false): void {
+    if (isSidebarActive()) return;
+    favSection?.replaceChildren();
+    recentSection?.replaceChildren();
+    if (favSection) favSection.hidden = true;
+    if (recentSection) recentSection.hidden = true;
+    if (clearTree) treeRoot?.replaceChildren();
+  }
+
+  function resetDirState(clearExpanded = false): void {
     cacheEpoch += 1;
     dirCache.clear();
     failedPaths.clear();
     inflight.clear();
     autoRetriedOnBox.clear();
+    if (clearExpanded) expanded.clear();
+    purgeHiddenDom(true);
   }
 
   function syncAuthCache(): boolean {
-    const sig = readAuthSignature();
-    if (sig !== lastAuthSig) {
+    const token = readToken();
+    const prevToken = lastToken;
+    const tokenChanged = token !== prevToken;
+    lastToken = token;
+    const sig = `${token}|${getFolderPassword()}`;
+    const sigChanged = sig !== lastAuthSig;
+    if (sigChanged) {
       lastAuthSig = sig;
-      resetDirState();
-      return true;
+      resetDirState(tokenChanged);
     }
-    return false;
+    if (prevToken && !token) {
+      clearRecentDirs();
+    }
+    return sigChanged;
   }
 
   function expandAncestors(rawPath: string): void {
     const norm = normalizeDirPath(rawPath);
-    if (!norm || norm === "/" || norm.startsWith("/@")) return;
+    if (!norm || norm === "/" || isSystemAtPath(norm, true)) return;
     const parts = norm.split("/").filter(Boolean);
     let acc = "";
     for (let i = 0; i < parts.length - 1; i++) {
@@ -182,8 +198,8 @@ export function createDesktopSidebar(): ModuleLifecycle {
   function syncHeaderMetrics(): void {
     const root = document.documentElement;
     const mounted = isDesktop() && isVisibleRoute();
-    const headerEl = query<HTMLElement>(SELECTORS.header);
-    ensureHeaderObserver(mounted ? headerEl : null);
+    const headerEl = mounted ? query<HTMLElement>(SELECTORS.header) : null;
+    ensureHeaderObserver(headerEl);
 
     if (!mounted || !headerEl) {
       clearHeaderProperties();
@@ -224,13 +240,32 @@ export function createDesktopSidebar(): ModuleLifecycle {
   function applyState(): void {
     const root = document.documentElement;
     const mounted = isDesktop() && isVisibleRoute();
-    root.dataset.olSidebar = mounted && isOpen() ? "open" : "closed";
-    root.style.setProperty("--ol-sidebar-w", `${getUserPrefs().desktopSidebarWidth}px`);
+    const active = mounted && isOpen();
+    root.dataset.olSidebar = active ? "open" : "closed";
+    const w = getUserPrefs().desktopSidebarWidth;
+    root.style.setProperty("--ol-sidebar-w", `${w}px`);
+    resizer?.setAttribute("aria-valuenow", String(w));
 
-    if (sidebar) sidebar.dataset.mounted = mounted ? "true" : "false";
-    if (sidebar) sidebar.dataset.open = mounted && isOpen() ? "true" : "false";
-    if (toggleButton) toggleButton.dataset.visible = mounted && !isOpen() ? "true" : "false";
-    if (sidebar) sidebar.setAttribute("aria-hidden", mounted && isOpen() ? "false" : "true");
+    const focusWasOnToggle = Boolean(toggleButton && toggleButton.contains(document.activeElement));
+    const trapped = hasActiveFocusTrap();
+    if (toggleButton) {
+      const showToggle = mounted && !isOpen();
+      toggleButton.dataset.visible = showToggle ? "true" : "false";
+      toggleButton.inert = !showToggle || trapped;
+    }
+    if (sidebar) {
+      if (!active && sidebar.contains(document.activeElement)) {
+        if (mounted) toggleButton?.focus({ preventScroll: true });
+        else (document.activeElement as HTMLElement | null)?.blur?.();
+      }
+      sidebar.dataset.mounted = mounted ? "true" : "false";
+      sidebar.dataset.open = active ? "true" : "false";
+      sidebar.setAttribute("aria-hidden", active ? "false" : "true");
+      sidebar.inert = !active || trapped;
+      if (active && focusWasOnToggle) {
+        sidebar.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+      }
+    }
     syncInstallButton();
     syncStarButton();
     syncHeaderMetrics();
@@ -294,7 +329,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
     failedPaths.delete(path);
     const epoch = cacheEpoch;
     const req = bridge
-      .listDirs(path)
+      .listDirs(path, true)
       .then((dirs) => {
         if (epoch !== cacheEpoch || !sidebar) return;
         inflight.delete(path);
@@ -359,7 +394,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
     for (const dir of visibleDirs) {
       const childPath = path === "/" ? `/${dir.name}` : `${path}/${dir.name}`;
       const isExpanded = expanded.has(childPath);
-      const current = currentNormalized === normalizeDirPath(childPath);
+      const current = currentNormalized === normalizeDirPath(childPath, true);
 
       const node = el("div", { class: "ol-pwa-sidebar-tree" });
       const row = el("div", { class: "ol-pwa-sidebar-row" });
@@ -384,28 +419,30 @@ export function createDesktopSidebar(): ModuleLifecycle {
         syncTree(childPath);
       });
 
-      const button = el("button", {
-        class: "ol-pwa-sidebar-item",
-        type: "button",
-        "aria-current": current ? "page" : null,
-        "data-path": childPath,
-        title: dir.name,
-      });
-      button.appendChild(icon("folder"));
-      button.appendChild(el("span", { class: "ol-pwa-sidebar-label", text: dir.name }));
-      button.addEventListener("click", () => {
-        expanded.add(childPath);
-        ensureLoaded(childPath);
-        bridge.navigate(encodeNavPath(childPath));
-        render();
-      });
+      const button = sidebarItem(
+        dir.name,
+        "folder",
+        () => {
+          expanded.add(childPath);
+          ensureLoaded(childPath);
+          bridge.navigate(encodeNavPath(childPath));
+          render(undefined, childPath);
+        },
+        current,
+      );
+      button.dataset.path = childPath;
 
       row.appendChild(twisty);
       row.appendChild(button);
       node.appendChild(row);
 
       if (isExpanded) {
-        const children = el("div", { class: "ol-pwa-sidebar-tree-children" });
+        const children = el("div", {
+          class:
+            depth >= 5
+              ? "ol-pwa-sidebar-tree-children ol-pwa-sidebar-tree-children--flat"
+              : "ol-pwa-sidebar-tree-children",
+        });
         node.appendChild(children);
         renderBranch(childPath, children, depth + 1, currentNormalized);
       }
@@ -428,7 +465,6 @@ export function createDesktopSidebar(): ModuleLifecycle {
     const currentTarget = normalizeDirPath(getCurrentFolderTargetPath());
     const currentRaw = normalizeDirPath(getCurrentDirPath());
 
-    // 1. Quick entries
     quickSection.replaceChildren(
       el("div", { class: "ol-pwa-sidebar-section-label", text: t("sidebar.quick") }),
       sidebarItem(t("sidebar.root"), "home", () => bridge.navigate("/"), currentTarget === "/"),
@@ -436,7 +472,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
     if (bridge.isMediaEnabled()) {
       quickSection.appendChild(
         sidebarItem(
-          t("sidebar.media"),
+          t("nav.media"),
           "media",
           () => bridge.navigate("/@media/video"),
           currentRaw.startsWith("/@media"),
@@ -444,22 +480,23 @@ export function createDesktopSidebar(): ModuleLifecycle {
       );
     }
 
-    // 2. Favorite directories (synced with mobile Favorites sheet)
+    const hadFavFocus = favSection.contains(document.activeElement);
+    const hadRecentFocus = recentSection.contains(document.activeElement);
     const favs = getFavorites();
     favSection.replaceChildren();
     favSection.hidden = favs.length === 0;
     if (favs.length > 0) {
-      favSection.appendChild(el("div", { class: "ol-pwa-sidebar-section-label", text: t("sidebar.favorites") }));
+      favSection.appendChild(el("div", { class: "ol-pwa-sidebar-section-label", text: t("nav.favorites") }));
       for (const dir of favs) {
         favSection.appendChild(
           removableRow(
             dir.path === "/" ? t("sidebar.root") : dir.label,
             "star",
-            currentTarget === normalizeDirPath(dir.path),
+            currentTarget === dir.path,
             () => bridge.navigate(encodeNavPath(dir.path)),
             t("fav.remove"),
             () => {
-              removeFavorite(dir.path);
+              removeFavorite(dir.path, true);
               showToast(getPwaRoot(), t("fav.toastRemoved"));
             },
           ),
@@ -467,7 +504,6 @@ export function createDesktopSidebar(): ModuleLifecycle {
       }
     }
 
-    // 3. Recent directories (individually removable + one-click clear; no duplicate active pill)
     const recent = readRecentDirs();
     recentSection.replaceChildren();
     recentSection.hidden = recent.length === 0;
@@ -484,7 +520,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
       });
       recentSection.appendChild(
         el("div", { class: "ol-pwa-sidebar-section-head" }, [
-          el("div", { class: "ol-pwa-sidebar-section-label", text: t("sidebar.recent") }),
+          el("div", { class: "ol-pwa-sidebar-section-label", text: t("fav.tabRecent") }),
           clearBtn,
         ]),
       );
@@ -496,53 +532,58 @@ export function createDesktopSidebar(): ModuleLifecycle {
             false,
             () => bridge.navigate(encodeNavPath(dir.path)),
             t("recent.remove"),
-            () => removeRecentDir(dir.path),
+            () => removeRecentDir(dir.path, true),
             { "data-recent-remove": dir.path },
           ),
         );
       }
     }
+    const focusSec = hadFavFocus ? favSection : hadRecentFocus ? recentSection : null;
+    if (focusSec) {
+      (focusSec.querySelector<HTMLElement>(".ol-pwa-sidebar-remove") ??
+        sidebar?.querySelector<HTMLElement>(".ol-pwa-sidebar-item"))?.focus({ preventScroll: true });
+    }
   }
 
-  function syncTree(restoreTwistyPath?: string): void {
+  function syncTree(restoreTwistyPath?: string, restoreItemPath?: string): void {
     if (!body || !treeRoot) return;
+    const active = treeRoot.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+    const itemPath = restoreItemPath ?? active?.dataset.path;
+    const twistyPath = restoreTwistyPath ?? active?.dataset.twistyPath;
     const prevScrollTop = body.scrollTop;
     const currentTarget = normalizeDirPath(getCurrentFolderTargetPath());
     renderBranch("/", treeRoot, 0, currentTarget);
     body.scrollTop = prevScrollTop;
 
-    if (restoreTwistyPath) {
-      for (const btn of Array.from(treeRoot.querySelectorAll<HTMLButtonElement>(".ol-pwa-sidebar-twisty"))) {
-        if (btn.getAttribute("data-twisty-path") === restoreTwistyPath) {
-          btn.focus({ preventScroll: true });
-          break;
-        }
-      }
-    }
+    const targetSel = itemPath
+      ? `.ol-pwa-sidebar-item[data-path="${CSS.escape(itemPath)}"]`
+      : twistyPath
+        ? `.ol-pwa-sidebar-twisty[data-twisty-path="${CSS.escape(twistyPath)}"]`
+        : "";
+    if (targetSel) treeRoot.querySelector<HTMLElement>(targetSel)?.focus({ preventScroll: true });
   }
 
-  function render(restoreTwistyPath?: string): void {
+  function render(restoreTwistyPath?: string, restoreItemPath?: string): void {
     if (!body) return;
     syncAuthCache();
     syncSiteTitle();
     syncStarButton();
     syncSections();
-    syncTree(restoreTwistyPath);
+    syncTree(restoreTwistyPath, restoreItemPath);
   }
 
-  /** Detect same-tab auth updates, password unlocks, and folder mutations (`mkdir`/`rename`/`delete`). */
   function inspectAppDom(): void {
-    syncHeaderMetrics();
     const authChanged = syncAuthCache();
+    if (!isDesktop()) return;
+    syncHeaderMetrics();
     if (authChanged) {
       if (isSidebarActive()) render();
       return;
     }
 
-    if (getCurrentRoute() !== "home" || !hasFolderContainer()) return;
+    if (!isSidebarActive() || getCurrentRoute() !== "home" || !hasFolderContainer()) return;
     const curDir = normalizeDirPath(getCurrentDirPath());
 
-    // If a previously failed directory (or root) just mounted a real folder view in `.obj-box`, auto-retry once.
     for (const candidate of [curDir, "/"]) {
       if (failedPaths.has(candidate) && !autoRetriedOnBox.has(candidate)) {
         autoRetriedOnBox.add(candidate);
@@ -551,12 +592,12 @@ export function createDesktopSidebar(): ModuleLifecycle {
       }
     }
 
-    // Track `.obj-box` item list signature on the current folder so `mkdir`/`rename`/`delete` invalidates `dirCache`.
     const box = query(SELECTORS.objBox);
-    if (!box) return;
-    const items = queryAll<HTMLElement>(`${SELECTORS.listItem}, ${SELECTORS.gridItem}`, box);
-    if (items.length === 0) return;
-    const sig = items.map((item) => item.getAttribute("href") || item.textContent?.trim() || "").join("\n");
+    if (!box || box.querySelector(SELECTORS.hopeSpinner)) return;
+    const items = queryAll<HTMLElement>(`${SELECTORS.folderListAnchor}, ${SELECTORS.gridItem}`, box);
+    const sig = items.length
+      ? items.map((item) => item.getAttribute("href") || item.textContent?.trim() || "").join("\n")
+      : "\0";
     if (curDir !== lastBoxSigPath) {
       lastBoxSigPath = curDir;
       lastBoxSig = sig;
@@ -579,6 +620,9 @@ export function createDesktopSidebar(): ModuleLifecycle {
       role: "separator",
       "aria-orientation": "vertical",
       "aria-label": t("sidebar.resize"),
+      "aria-valuemin": "200",
+      "aria-valuemax": "360",
+      "aria-valuenow": String(getUserPrefs().desktopSidebarWidth),
       tabindex: "0",
     });
     sidebar.appendChild(resizer);
@@ -599,7 +643,9 @@ export function createDesktopSidebar(): ModuleLifecycle {
     const onPointerMove = (event: PointerEvent): void => {
       if (!dragging) return;
       const next = Math.min(360, Math.max(200, startWidth + (event.clientX - startX)));
-      document.documentElement.style.setProperty("--ol-sidebar-w", `${Math.round(next)}px`);
+      const rounded = Math.round(next);
+      document.documentElement.style.setProperty("--ol-sidebar-w", `${rounded}px`);
+      resizer?.setAttribute("aria-valuenow", String(rounded));
     };
 
     const onPointerUp = (event: PointerEvent): void => {
@@ -622,37 +668,15 @@ export function createDesktopSidebar(): ModuleLifecycle {
       }
     };
 
-    resizer.addEventListener("pointerdown", onPointerDown);
-    resizer.addEventListener("pointermove", onPointerMove);
-    resizer.addEventListener("pointerup", onPointerUp);
-    resizer.addEventListener("pointercancel", onPointerUp);
-    resizer.addEventListener("keydown", onKeyDown);
-
-    disposer.add(() => {
-      resizer?.removeEventListener("pointerdown", onPointerDown);
-      resizer?.removeEventListener("pointermove", onPointerMove);
-      resizer?.removeEventListener("pointerup", onPointerUp);
-      resizer?.removeEventListener("pointercancel", onPointerUp);
-      resizer?.removeEventListener("keydown", onKeyDown);
-    });
-  }
-
-  function iconBtn(
-    iconName: Parameters<typeof icon>[0],
-    label: string,
-    onClick: () => void,
-    extra?: Record<string, string>,
-  ): HTMLButtonElement {
-    const btn = el("button", {
-      class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
-      type: "button",
-      "aria-label": label,
-      title: label,
-      ...extra,
-    });
-    btn.appendChild(icon(iconName));
-    btn.addEventListener("click", onClick);
-    return btn;
+    const rEvents: Array<[string, EventListener]> = [
+      ["pointerdown", onPointerDown as EventListener],
+      ["pointermove", onPointerMove as EventListener],
+      ["pointerup", onPointerUp as EventListener],
+      ["pointercancel", onPointerUp as EventListener],
+      ["keydown", onKeyDown as EventListener],
+    ];
+    const rNode = resizer;
+    for (const [ev, fn] of rEvents) disposer.add(listen(rNode, ev, fn));
   }
 
   function buildSidebar(): HTMLElement {
@@ -663,18 +687,20 @@ export function createDesktopSidebar(): ModuleLifecycle {
       "aria-label": t("sidebar.aria"),
       "aria-hidden": "true",
     });
+    node.inert = true;
 
     titleNode = el("h2", { class: "ol-pwa-sidebar-title", text: resolveSiteTitle() });
-    const head = el("div", { class: "ol-pwa-sidebar-head" }, [
-      el("div", { class: "ol-pwa-sidebar-brand" }, [
-        el("span", { class: "ol-pwa-sidebar-brand-dot", "aria-hidden": "true" }),
-        titleNode,
+    node.appendChild(
+      el("div", { class: "ol-pwa-sidebar-head" }, [
+        el("div", { class: "ol-pwa-sidebar-brand" }, [
+          el("span", { class: "ol-pwa-sidebar-brand-dot", "aria-hidden": "true" }),
+          titleNode,
+        ]),
+        ghostIconBtn("sidebar", t("sidebar.collapse"), () => updateUserPrefs({ desktopSidebarOpen: false }), {
+          title: `${t("sidebar.collapse")} (Ctrl/Cmd + B)`,
+        }),
       ]),
-      iconBtn("sidebar", t("sidebar.collapse"), () => updateUserPrefs({ desktopSidebarOpen: false }), {
-        title: `${t("sidebar.collapse")} (Ctrl/Cmd + B)`,
-      }),
-    ]);
-    node.appendChild(head);
+    );
 
     quickSection = el("div", { class: "ol-pwa-sidebar-section" });
     favSection = el("div", { class: "ol-pwa-sidebar-section" });
@@ -691,10 +717,10 @@ export function createDesktopSidebar(): ModuleLifecycle {
     body = el("div", { class: "ol-pwa-sidebar-body" }, [quickSection, favSection, recentSection, treeSection]);
     node.appendChild(body);
 
-    installBtn = iconBtn("install", t("pwa.installTitle"), () => getAppearanceDrawer()?.open());
+    installBtn = ghostIconBtn("install", t("pwa.installTitle"), () => getAppearanceDrawer()?.open());
     installBtn.hidden = !getInstallState().canInstall;
 
-    starBtn = iconBtn(
+    starBtn = ghostIconBtn(
       "star",
       t("fav.addCurrent"),
       () => {
@@ -705,21 +731,23 @@ export function createDesktopSidebar(): ModuleLifecycle {
       { "aria-pressed": "false" },
     );
 
-    const foot = el("div", { class: "ol-pwa-sidebar-foot" }, [
-      starBtn,
-      iconBtn("refresh", t("sidebar.refresh"), () => {
-        resetDirState();
-        bridge.triggerRefresh(false);
-        render();
-      }),
-      installBtn,
-    ]);
-    node.appendChild(foot);
+    node.appendChild(
+      el("div", { class: "ol-pwa-sidebar-foot" }, [
+        starBtn,
+        ghostIconBtn("refresh", t("sidebar.refresh"), () => {
+          resetDirState();
+          bridge.triggerRefresh(false);
+          render();
+        }),
+        installBtn,
+      ]),
+    );
 
     return node;
   }
 
   function mount(): void {
+    lastToken = readToken();
     lastAuthSig = readAuthSignature();
     const root = getPwaRoot();
     sidebar = buildSidebar();
@@ -741,6 +769,7 @@ export function createDesktopSidebar(): ModuleLifecycle {
 
     const onStorage = (event: StorageEvent): void => {
       if (!event.key || event.key === "token" || event.key === "browser-password") {
+        syncAuthCache();
         resetDirState();
         if (isSidebarActive()) render();
       }
@@ -749,19 +778,21 @@ export function createDesktopSidebar(): ModuleLifecycle {
       if (syncAuthCache() && isSidebarActive()) render();
     };
     const onResizeOrScroll = (): void => {
-      if (isDesktop() && isVisibleRoute()) syncHeaderMetrics();
+      if (!metricsRaf && isDesktop() && isVisibleRoute()) {
+        metricsRaf = window.requestAnimationFrame(() => {
+          metricsRaf = 0;
+          if (isDesktop() && isVisibleRoute()) syncHeaderMetrics();
+        });
+      }
     };
 
-    window.addEventListener("storage", onStorage);
-    window.addEventListener("focus", onFocus);
-    window.addEventListener("resize", onResizeOrScroll, { passive: true });
-    window.addEventListener("scroll", onResizeOrScroll, { passive: true });
-    disposer.add(() => {
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener("focus", onFocus);
-      window.removeEventListener("resize", onResizeOrScroll);
-      window.removeEventListener("scroll", onResizeOrScroll);
-    });
+    const wEvents: Array<[string, EventListener, boolean?]> = [
+      ["storage", onStorage as EventListener],
+      ["focus", onFocus as EventListener],
+      ["resize", onResizeOrScroll as EventListener, true],
+      ["scroll", onResizeOrScroll as EventListener, true],
+    ];
+    for (const [ev, fn, pas] of wEvents) disposer.add(listen(window, ev, fn, pas ? { passive: true } : undefined));
 
     const titleEl = document.head?.getElementsByTagName("title")[0];
     if (titleEl) {
@@ -770,30 +801,33 @@ export function createDesktopSidebar(): ModuleLifecycle {
       disposer.add(() => titleObserver.disconnect());
     }
 
-    unsubs.push(
+    disposer.add(
       onRouteChange((route) => {
+        syncAuthCache();
         autoRetriedOnBox.clear();
         applyState();
         syncSiteTitle();
         if (isBrowsingRoute(route)) {
           expandAncestors(getCurrentFolderTargetPath());
+        } else {
+          purgeHiddenDom(true);
         }
         if (isSidebarActive()) render();
       }),
     );
-    unsubs.push(onAppDomChange(inspectAppDom));
-    unsubs.push(
+    disposer.add(onAppDomChange(inspectAppDom));
+    disposer.add(
       bridge.onMediaEnabled(() => {
         if (isSidebarActive()) syncSections();
       }),
     );
-    unsubs.push(
+    disposer.add(
       watchMedia(`(min-width: ${DESKTOP_MIN}px)`, () => {
         applyState();
         if (isSidebarActive()) render();
       }),
     );
-    unsubs.push(
+    disposer.add(
       subscribePrefs((prefs) => {
         const openedChanged = prefs.desktopSidebarOpen !== lastSidebarOpen;
         lastSidebarOpen = prefs.desktopSidebarOpen;
@@ -801,15 +835,21 @@ export function createDesktopSidebar(): ModuleLifecycle {
         if (openedChanged && isSidebarActive()) render();
       }),
     );
-    unsubs.push(
+    disposer.add(
       onInstallStateChange(() => {
         syncInstallButton();
       }),
     );
-    unsubs.push(
+    disposer.add(
       subscribeBookmarks(() => {
+        const authChanged = syncAuthCache();
         syncStarButton();
-        if (isSidebarActive()) syncSections();
+        if (isSidebarActive()) {
+          if (authChanged) render();
+          else syncSections();
+        } else {
+          purgeHiddenDom(authChanged);
+        }
       }),
     );
 
@@ -821,8 +861,10 @@ export function createDesktopSidebar(): ModuleLifecycle {
   }
 
   function unmount(): void {
-    for (const unsub of unsubs) unsub();
-    unsubs.length = 0;
+    if (metricsRaf) {
+      window.cancelAnimationFrame(metricsRaf);
+      metricsRaf = 0;
+    }
     headerObserver?.disconnect();
     headerObserver = null;
     observedHeader = null;
