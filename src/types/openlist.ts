@@ -32,7 +32,7 @@ export interface OpenListSearchNode {
 }
 
 export interface OpenListFsListResult {
-  content: OpenListObj[];
+  content: OpenListObj[] | null;
   total: number;
   readme: string;
   header: string;
@@ -54,7 +54,7 @@ export type OpenListToolName =
 export interface OpenListPluginFs {
   list(path: string, password?: string, page?: number, per_page?: number): Promise<OpenListFsListResult>;
   get?(path: string, password?: string): Promise<unknown>;
-  dirs?(path: string): Promise<OpenListObj[]>;
+  dirs?(path: string, password?: string): Promise<OpenListObj[]>;
   search?(keywords: string, parent?: string, page?: number, per_page?: number): Promise<unknown>;
 }
 
@@ -85,8 +85,10 @@ declare global {
     OPENLIST_CONFIG?: OpenListRuntimeConfig;
     OPENLIST_PWA_CONFIG?: import("./config").OpenListPwaConfig;
     OpenListPlugin?: OpenListPluginApi;
+    OpenListPWA?: { readonly version: string; destroy(): void };
     __OPENLIST_PWA_LOADED__?: boolean;
     __OL_PWA_DEFERRED_PROMPT__?: Event | null;
+    __OL_PWA_CLEAR_BP__?: () => void;
     __dynamic_base__?: string;
   }
 }

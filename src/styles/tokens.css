@@ -5,36 +5,33 @@
    ========================================================================== */
 
 :root {
-  /* ---- surfaces ---------------------------------------------------------- */
   --ol-bg: #f3f5f9;
-  --ol-bg-elevated: #ffffff;
   --ol-surface: #ffffff;
+  --ol-card-solid: var(--ol-surface-elevated);
   --ol-surface-elevated: #ffffff;
   --ol-surface-hover: rgba(15, 23, 42, 0.048);
   --ol-surface-active: rgba(15, 23, 42, 0.082);
   --ol-chrome-bg: #ffffff;
   --ol-chrome-bg-translucent: rgba(255, 255, 255, 0.72);
 
-  /* ---- borders ----------------------------------------------------------- */
   --ol-border: rgba(15, 23, 42, 0.085);
   --ol-border-strong: rgba(15, 23, 42, 0.16);
   --ol-divider: rgba(15, 23, 42, 0.065);
 
-  /* ---- text -------------------------------------------------------------- */
   --ol-text: #10131a;
   --ol-text-secondary: #3d4451;
-  --ol-text-muted: #667085;
-  --ol-text-faint: #98a2b3;
+  --ol-text-muted: #525b6a;
+  --ol-text-faint: #616977;
 
-  /* ---- accent (overwritten at runtime by theme-sync.ts) ------------------ */
   --ol-accent: #0a84ff;
+  --ol-accent-hover: #2c95ff;
   --ol-accent-raw: #0a84ff;
   --ol-accent-soft: #e3f0ff;
   --ol-accent-soft-strong: #c9e3ff;
-  --ol-accent-fg: #ffffff;
+  --ol-accent-fg: #000000;
+  --ol-accent-text: #074482;
   --ol-accent-rgb: 10 132 255;
 
-  /* ---- radii ------------------------------------------------------------- */
   --ol-radius-xs: 6px;
   --ol-radius-sm: 8px;
   --ol-radius-md: 10px;
@@ -43,34 +40,29 @@
   --ol-radius-sheet: 20px;
   --ol-radius-pill: 9999px;
 
-  /* ---- spacing / density ------------------------------------------------- */
   --ol-space-1: 4px;
   --ol-space-2: 8px;
   --ol-space-3: 12px;
   --ol-space-4: 16px;
   --ol-space-5: 20px;
   --ol-row-py: 9px;
-  --ol-row-gap: 10px;
   --ol-font-size-base: 14px;
   --ol-font-size-sm: 12.5px;
   --ol-font-size-xs: 11.5px;
   --ol-font-size-lg: 16px;
 
-  /* ---- glass / elevation ------------------------------------------------- */
   --ol-blur: blur(18px) saturate(160%);
   --ol-blur-strong: blur(28px) saturate(185%);
   --ol-shadow-card: 0 1px 2px rgba(16, 19, 26, 0.04), 0 10px 30px -18px rgba(16, 19, 26, 0.22);
   --ol-shadow-float: 0 12px 32px -12px rgba(16, 19, 26, 0.26), 0 2px 6px rgba(16, 19, 26, 0.06);
   --ol-shadow-sheet: 0 -12px 48px -16px rgba(16, 19, 26, 0.32);
 
-  /* ---- motion ------------------------------------------------------------ */
   --ol-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --ol-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ol-duration-fast: 120ms;
   --ol-duration: 200ms;
   --ol-duration-slow: 320ms;
 
-  /* ---- layout ------------------------------------------------------------ */
   --ol-safe-top: env(safe-area-inset-top, 0px);
   --ol-safe-bottom: env(safe-area-inset-bottom, 0px);
   --ol-safe-left: env(safe-area-inset-left, 0px);
@@ -78,13 +70,12 @@
   --ol-header-h: 60px;
   --ol-tabbar-h: 60px;
   --ol-sidebar-w: 256px;
-  --ol-content-max: 1080px;
   --ol-music-bar-offset: 0px;
   --ol-wallpaper: none;
+  --ol-wp-rgb: 248 249 252;
 
-  /* ---- typography -------------------------------------------------------- */
-  --ol-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
-    "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --ol-cjk: "PingFang SC", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+  --ol-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, var(--ol-cjk);
   --ol-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
   color-scheme: light;
@@ -96,13 +87,8 @@
   }
 }
 
-/* -------------------------------------------------------------------------- */
-/*                              dark palette                                  */
-/* -------------------------------------------------------------------------- */
-
 html[data-ol-theme="dark"] {
   --ol-bg: #0c0e14;
-  --ol-bg-elevated: #151821;
   --ol-surface: #151821;
   --ol-surface-elevated: #1c202b;
   --ol-surface-hover: rgba(255, 255, 255, 0.058);
@@ -117,23 +103,21 @@ html[data-ol-theme="dark"] {
   --ol-text: #eef1f6;
   --ol-text-secondary: #c3c9d4;
   --ol-text-muted: #949bab;
-  --ol-text-faint: #6b7282;
+  --ol-text-faint: #8d95a5;
 
   --ol-accent-soft: #1b2a3d;
   --ol-accent-soft-strong: #223449;
+  --ol-accent-text: #6eb6ff;
 
   --ol-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45), 0 16px 38px -22px rgba(0, 0, 0, 0.85);
   --ol-shadow-float: 0 16px 40px -16px rgba(0, 0, 0, 0.75), 0 2px 8px rgba(0, 0, 0, 0.4);
   --ol-shadow-sheet: 0 -12px 48px -16px rgba(0, 0, 0, 0.72);
+  --ol-wp-rgb: 8 10 14;
 
   color-scheme: dark;
 }
 
-/* -------------------------------------------------------------------------- */
-/*                   built-in ambient backdrop presets                        */
-/* -------------------------------------------------------------------------- */
-
-/* 1. Aurora (default): soft multi-point studio glow that breathes through glass */
+/* 1. Aurora (default) */
 html[data-ol-backdrop="aurora"]:not([data-ol-wallpaper="true"]) {
   background-color: var(--ol-bg);
   background-image:
@@ -150,7 +134,7 @@ html[data-ol-backdrop="aurora"][data-ol-theme="dark"]:not([data-ol-wallpaper="tr
     radial-gradient(56% 50% at 70% 94%, rgba(6, 182, 212, 0.11) 0%, transparent 74%);
 }
 
-/* 2. Mesh: richer editorial warm-to-cool studio gradient */
+/* 2. Mesh */
 html[data-ol-backdrop="mesh"]:not([data-ol-wallpaper="true"]) {
   background-color: var(--ol-bg);
   background-image:
@@ -167,8 +151,8 @@ html[data-ol-backdrop="mesh"][data-ol-theme="dark"]:not([data-ol-wallpaper="true
     radial-gradient(60% 56% at 50% 96%, rgba(14, 165, 233, 0.18) 0%, transparent 72%);
 }
 
-/* 3. Paper: warm eye-care editorial surface */
-html[data-ol-backdrop="paper"]:not([data-ol-wallpaper="true"]) {
+/* 3. Paper */
+html[data-ol-backdrop="paper"]:where(:not([data-ol-wallpaper="true"])) {
   --ol-bg: #f6f2ea;
   --ol-surface: #fdfbf7;
   --ol-surface-elevated: #fffdf9;
@@ -180,7 +164,7 @@ html[data-ol-backdrop="paper"]:not([data-ol-wallpaper="true"]) {
   background-attachment: fixed;
 }
 
-html[data-ol-backdrop="paper"][data-ol-theme="dark"]:not([data-ol-wallpaper="true"]) {
+html[data-ol-backdrop="paper"]:where([data-ol-theme="dark"]:not([data-ol-wallpaper="true"])) {
   --ol-bg: #141210;
   --ol-surface: #1c1916;
   --ol-surface-elevated: #24201c;
@@ -190,28 +174,18 @@ html[data-ol-backdrop="paper"][data-ol-theme="dark"]:not([data-ol-wallpaper="tru
   background-image: radial-gradient(70% 60% at 50% 0%, rgba(217, 169, 108, 0.08), transparent 72%);
 }
 
-html[data-ol-backdrop="aurora"]:not([data-ol-wallpaper="true"]) body,
-html[data-ol-backdrop="mesh"]:not([data-ol-wallpaper="true"]) body,
-html[data-ol-backdrop="paper"]:not([data-ol-wallpaper="true"]) body {
+html:is([data-ol-backdrop="aurora"], [data-ol-backdrop="mesh"], [data-ol-backdrop="paper"]):not([data-ol-wallpaper="true"]) body,
+html[data-ol-wallpaper="true"] body {
   background: transparent;
 }
-
-/* -------------------------------------------------------------------------- */
-/*                                density                                     */
-/* -------------------------------------------------------------------------- */
 
 html[data-ol-density="compact"],
 html[data-ol-platform][data-ol-density="compact"] {
   --ol-row-py: 5px;
-  --ol-row-gap: 6px;
   --ol-font-size-base: 13.5px;
   --ol-space-4: 12px;
   --ol-space-5: 16px;
 }
-
-/* -------------------------------------------------------------------------- */
-/*                          wallpaper (optional)                              */
-/* -------------------------------------------------------------------------- */
 
 html[data-ol-wallpaper="true"] {
   background-image: var(--ol-wallpaper);
@@ -221,13 +195,9 @@ html[data-ol-wallpaper="true"] {
   background-repeat: no-repeat;
 }
 
-html[data-ol-wallpaper="true"] body {
-  background: transparent;
-}
-
-/* Glass strength overrides (site-owner controllable) */
 html[data-ol-glass="off"],
-html[data-ol-platform][data-ol-glass="off"] {
+html[data-ol-platform][data-ol-glass="off"],
+html[data-ol-backdrop][data-ol-theme][data-ol-glass="off"] {
   --ol-blur: none;
   --ol-blur-strong: none;
   --ol-chrome-bg-translucent: var(--ol-chrome-bg);
@@ -245,14 +215,13 @@ html[data-ol-platform][data-ol-glass="strong"] {
   --ol-blur-strong: blur(44px) saturate(215%);
 }
 
-/* Optional slow GPU-composited ambient aurora drift (disabled under reduced-motion) */
 @media (prefers-reduced-motion: no-preference) {
   html[data-ol-backdrop-motion="true"]:not([data-ol-wallpaper="true"]):not([data-ol-backdrop="clean"])::before {
     content: "";
     position: fixed;
     inset: -18%;
     pointer-events: none;
-    z-index: 0;
+    z-index: -1;
     background:
       radial-gradient(45% 42% at 22% 24%, rgb(var(--ol-accent-rgb) / 0.16), transparent 68%),
       radial-gradient(42% 40% at 78% 72%, rgba(139, 92, 246, 0.12), transparent 68%);
@@ -273,20 +242,11 @@ html[data-ol-platform][data-ol-glass="strong"] {
   }
 }
 
-html[data-ol-wallpaper="true"][data-ol-theme="dark"] body::before {
+html[data-ol-wallpaper="true"] body::before {
   content: "";
   position: fixed;
   inset: 0;
-  background: rgb(8 10 14 / var(--ol-wallpaper-opacity, 0.55));
+  background: rgb(var(--ol-wp-rgb) / var(--ol-wallpaper-opacity, 0.55));
   pointer-events: none;
-  z-index: 0;
-}
-
-html[data-ol-wallpaper="true"][data-ol-theme="light"] body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  background: rgb(248 249 252 / var(--ol-wallpaper-opacity, 0.55));
-  pointer-events: none;
-  z-index: 0;
+  z-index: -1;
 }

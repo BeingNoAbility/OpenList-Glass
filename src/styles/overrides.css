@@ -1,0 +1,33 @@
+:root:root:root:is([data-ol-route="file"], [data-ol-preview="true"]) .obj-box,
+:root:root:root:is([data-ol-large-list="true"], [data-ol-glass="off"])
+  :is(.obj-box, :where(.body > div:not(.obj-box):has(.markdown-body))) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-color: var(--ol-card-solid) !important;
+}
+
+html[data-ol-large-list="true"] :is(.header, .ol-pwa-sidebar, .ol-pwa-tabbar),
+html[data-ol-glass="off"]
+  :is(
+    .header,
+    .ol-pwa-sidebar,
+    .ol-pwa-tabbar,
+    .ol-pwa-sheet,
+    .ol-pwa-launcher,
+    .left-toolbar,
+    .left-toolbar-box .toolbar-toggle,
+    .center-toolbar
+  ) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: var(--ol-chrome-bg) !important;
+}
+
+html[data-ol-glass="off"] :is(.ol-pwa-scrim, .ol-pwa-dialog, .ol-pwa-lightbox, .ol-pwa-lb-nav) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-ol-platform="material"][data-ol-glass="off"] .left-toolbar-box .toolbar-toggle {
+  background: var(--ol-accent) !important;
+}
