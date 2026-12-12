@@ -51,7 +51,7 @@ export default defineConfig({
     },
     {
       name: "mobile-webkit",
-      testMatch: /smoke\.spec\.ts/,
+      testMatch: /(smoke|contract|overlay|routes-and-pwa)\.spec\.ts/,
       use: {
         ...devices["iPhone 14"],
         viewport: { width: 390, height: 844 },

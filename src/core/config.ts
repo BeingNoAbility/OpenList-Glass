@@ -1,3 +1,4 @@
+import { lsGet, lsSet } from "./dom-root";
 import {
   DEFAULT_CONFIG,
   DEFAULT_PREFS,
@@ -17,47 +18,41 @@ import {
   type UserPreferences,
 } from "../types/config";
 
+/** Records the value auto-written to `hope-ui-color-mode` while in `"system"` mode. */
+export const HOPE_AUTO_SYNC_KEY = "ol_pwa_hope_synced";
+
 type PrefsListener = (prefs: UserPreferences) => void;
+
+const PLATFORMS: readonly PlatformPreset[] = ["auto", "apple", "material", "fluent"];
+const COLOR_MODES: readonly ColorModePreference[] = ["system", "light", "dark"];
+const DENSITIES: readonly DensityMode[] = ["comfortable", "compact"];
+const BACKDROPS: readonly BackdropPreset[] = ["aurora", "mesh", "paper", "clean"];
+const GLASS_LEVELS: readonly GlassStrength[] = ["off", "subtle", "normal", "strong"];
+const LANGS: readonly LangPreference[] = ["auto", "zh", "en"];
 
 const listeners = new Set<PrefsListener>();
 
 let cachedSiteConfig: ResolvedConfig | null = null;
 let cachedPrefs: UserPreferences | null = null;
 
-function isPlatformPreset(value: unknown): value is PlatformPreset {
-  return value === "auto" || value === "apple" || value === "material" || value === "fluent";
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return allowed.includes(value as T) ? (value as T) : fallback;
 }
 
 function isColorMode(value: unknown): value is ColorModePreference {
-  return value === "system" || value === "light" || value === "dark";
-}
-
-function isDensity(value: unknown): value is DensityMode {
-  return value === "comfortable" || value === "compact";
-}
-
-function isBackdrop(value: unknown): value is BackdropPreset {
-  return value === "aurora" || value === "mesh" || value === "paper" || value === "clean";
-}
-
-function isGlassStrength(value: unknown): value is GlassStrength {
-  return value === "off" || value === "subtle" || value === "normal" || value === "strong";
-}
-
-function isLang(value: unknown): value is LangPreference {
-  return value === "auto" || value === "zh" || value === "en";
+  return COLOR_MODES.includes(value as ColorModePreference);
 }
 
 function clampOpacity(value: unknown, fallback: number): number {
   const n = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(0.9, Math.max(0.05, n));
+  return Number.isFinite(n) ? Math.min(0.9, Math.max(0.05, n)) : fallback;
 }
 
 function clampSidebarWidth(value: unknown): number {
   const n = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(n)) return DEFAULT_PREFS.desktopSidebarWidth;
-  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(n)));
+  return Number.isFinite(n)
+    ? Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(n)))
+    : DEFAULT_PREFS.desktopSidebarWidth;
 }
 
 function asString(value: unknown, fallback: string): string {
@@ -81,26 +76,28 @@ export function getSiteConfig(): ResolvedConfig {
     if (typeof flag === "boolean") modules[name] = flag;
   }
 
+  const base = { ...DEFAULT_CONFIG, modules };
+  for (const k of [
+    "backdropMotion",
+    "hideFooter",
+    "enableSwipeBack",
+    "enablePullToRefresh",
+    "desktopSidebarDefaultOpen",
+    "allowUserCustomization",
+  ] as const) {
+    base[k] = asBoolean(raw[k], base[k]);
+  }
   cachedSiteConfig = {
-    platform: isPlatformPreset(raw.platform) ? raw.platform : DEFAULT_CONFIG.platform,
-    density: isDensity(raw.density) ? raw.density : DEFAULT_CONFIG.density,
-    backdrop: isBackdrop(raw.backdrop) ? raw.backdrop : DEFAULT_CONFIG.backdrop,
-    backdropMotion: asBoolean(raw.backdropMotion, DEFAULT_CONFIG.backdropMotion),
-    glassStrength: isGlassStrength(raw.glassStrength) ? raw.glassStrength : DEFAULT_CONFIG.glassStrength,
-    lang: isLang(raw.lang) ? raw.lang : DEFAULT_CONFIG.lang,
-    accentColor: asString(raw.accentColor, DEFAULT_CONFIG.accentColor),
-    wallpaperUrl: asString(raw.wallpaperUrl, DEFAULT_CONFIG.wallpaperUrl),
-    wallpaperOpacity: clampOpacity(raw.wallpaperOpacity, DEFAULT_CONFIG.wallpaperOpacity),
-    hideFooter: asBoolean(raw.hideFooter, DEFAULT_CONFIG.hideFooter),
-    enableSwipeBack: asBoolean(raw.enableSwipeBack, DEFAULT_CONFIG.enableSwipeBack),
-    enablePullToRefresh: asBoolean(raw.enablePullToRefresh, DEFAULT_CONFIG.enablePullToRefresh),
-    desktopSidebarDefaultOpen: asBoolean(
-      raw.desktopSidebarDefaultOpen,
-      DEFAULT_CONFIG.desktopSidebarDefaultOpen,
-    ),
-    allowUserCustomization: asBoolean(raw.allowUserCustomization, DEFAULT_CONFIG.allowUserCustomization),
-    swUrl: asString(raw.swUrl, DEFAULT_CONFIG.swUrl).trim(),
-    modules,
+    ...base,
+    platform: oneOf(raw.platform, PLATFORMS, base.platform),
+    density: oneOf(raw.density, DENSITIES, base.density),
+    backdrop: oneOf(raw.backdrop, BACKDROPS, base.backdrop),
+    glassStrength: oneOf(raw.glassStrength, GLASS_LEVELS, base.glassStrength),
+    lang: oneOf(raw.lang, LANGS, base.lang),
+    accentColor: asString(raw.accentColor, base.accentColor),
+    wallpaperUrl: asString(raw.wallpaperUrl, base.wallpaperUrl),
+    wallpaperOpacity: clampOpacity(raw.wallpaperOpacity, base.wallpaperOpacity),
+    swUrl: asString(raw.swUrl, base.swUrl).trim(),
   };
 
   return cachedSiteConfig;
@@ -108,23 +105,15 @@ export function getSiteConfig(): ResolvedConfig {
 
 function readStoredPrefs(): Partial<UserPreferences> {
   try {
-    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return {};
-    return parsed as Partial<UserPreferences>;
+    const parsed: unknown = JSON.parse(lsGet(PREFS_STORAGE_KEY) || "{}");
+    return !parsed || typeof parsed !== "object" ? {} : (parsed as Partial<UserPreferences>);
   } catch {
-    // Private mode / disabled storage / malformed JSON — fall back to defaults.
     return {};
   }
 }
 
 function persistPrefs(prefs: UserPreferences): void {
-  try {
-    window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
-  } catch {
-    // Storage unavailable: preferences simply do not survive the session.
-  }
+  lsSet(PREFS_STORAGE_KEY, JSON.stringify(prefs));
 }
 
 export function hasStoredColorMode(): boolean {
@@ -133,13 +122,12 @@ export function hasStoredColorMode(): boolean {
 
 function sanitizePrefs(source: Partial<UserPreferences>, base: UserPreferences): UserPreferences {
   return {
-    platform: isPlatformPreset(source.platform) ? source.platform : base.platform,
-    colorMode: isColorMode(source.colorMode) ? source.colorMode : base.colorMode,
-    density: isDensity(source.density) ? source.density : base.density,
-    backdrop: isBackdrop(source.backdrop) ? source.backdrop : base.backdrop,
-    gesturesEnabled: typeof source.gesturesEnabled === "boolean" ? source.gesturesEnabled : base.gesturesEnabled,
-    desktopSidebarOpen:
-      typeof source.desktopSidebarOpen === "boolean" ? source.desktopSidebarOpen : base.desktopSidebarOpen,
+    platform: oneOf(source.platform, PLATFORMS, base.platform),
+    colorMode: oneOf(source.colorMode, COLOR_MODES, base.colorMode),
+    density: oneOf(source.density, DENSITIES, base.density),
+    backdrop: oneOf(source.backdrop, BACKDROPS, base.backdrop),
+    gesturesEnabled: asBoolean(source.gesturesEnabled, base.gesturesEnabled),
+    desktopSidebarOpen: asBoolean(source.desktopSidebarOpen, base.desktopSidebarOpen),
     desktopSidebarWidth:
       source.desktopSidebarWidth === undefined ? base.desktopSidebarWidth : clampSidebarWidth(source.desktopSidebarWidth),
   };
@@ -168,13 +156,13 @@ function emitPrefs(prefs: UserPreferences): void {
   }
 }
 
-function readLegacyHopeColorMode(): ColorModePreference | null {
-  try {
-    const raw = window.localStorage.getItem("hope-ui-color-mode");
-    return raw === "light" || raw === "dark" ? raw : null;
-  } catch {
-    return null;
-  }
+/**
+ * Read a genuine pre-existing user `hope-ui-color-mode` ("light" | "dark"),
+ * ignoring values that were auto-written by our own `"system"` color-mode sync.
+ */
+export function readLegacyHopeColorMode(): "light" | "dark" | null {
+  const raw = lsGet("hope-ui-color-mode");
+  return (raw === "light" || raw === "dark") && lsGet(HOPE_AUTO_SYNC_KEY) !== raw ? raw : null;
 }
 
 export function getUserPrefs(): UserPreferences {
@@ -182,8 +170,6 @@ export function getUserPrefs(): UserPreferences {
     const stored = readStoredPrefs();
     const base = defaultPrefsForSite();
     if (!isColorMode(stored.colorMode)) {
-      // Preserve an existing Hope UI dark/light selection when the visitor edits
-      // unrelated preferences (e.g. toggling the sidebar) before touching color mode.
       const legacy = readLegacyHopeColorMode();
       if (legacy) base.colorMode = legacy;
     }

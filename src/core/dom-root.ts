@@ -5,7 +5,6 @@
  */
 
 export const PWA_ROOT_ID = "ol-pwa-root";
-const PWA_ROOT_ATTR = "data-ol-pwa";
 
 export type AttrValue = string | number | boolean | null | undefined;
 export type AttrMap = Record<string, AttrValue>;
@@ -26,14 +25,8 @@ export function el<K extends keyof HTMLElementTagNameMap>(
         node.className = String(value);
       } else if (key === "text") {
         node.textContent = String(value);
-      } else if (key === "html") {
-        // Explicitly unsupported: keeps the XSS guarantee honest.
-        throw new Error("raw html disallowed");
-      } else if (key.startsWith("on") && typeof value === "string") {
-        // Never accept inline handler strings.
-        throw new Error("inline handlers disallowed");
-      } else if (key === "style" && typeof value === "string") {
-        node.setAttribute("style", value);
+      } else if (key === "html" || (key.startsWith("on") && typeof value === "string")) {
+        throw new Error("unsafe attr");
       } else {
         node.setAttribute(key, value === true ? "" : String(value));
       }
@@ -50,28 +43,17 @@ export function appendChildren(parent: Node, children?: Child | Child[]): void {
     for (const child of children) appendChildren(parent, child);
     return;
   }
-  if (typeof children === "string") {
-    parent.appendChild(document.createTextNode(children));
-    return;
-  }
-  parent.appendChild(children);
+  parent.appendChild(typeof children === "string" ? document.createTextNode(children) : children);
 }
 
 /** Inline SVG helper: builds icons from trusted, hard-coded path data only. */
-export function svgIcon(pathData: string, opts?: { viewBox?: string; strokeWidth?: number }): SVGSVGElement {
-  const SVG_NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", opts?.viewBox ?? "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", String(opts?.strokeWidth ?? 1.8));
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("focusable", "false");
-  svg.classList.add("ol-pwa-icon");
-
-  const path = document.createElementNS(SVG_NS, "path");
+export function svgIcon(pathData: string): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  for (const [k, v] of [["viewBox", "0 0 24 24"], ["aria-hidden", "true"], ["focusable", "false"], ["class", "ol-pwa-icon"]]) {
+    svg.setAttribute(k, v);
+  }
+  const path = document.createElementNS(ns, "path");
   path.setAttribute("d", pathData);
   svg.appendChild(path);
   return svg;
@@ -82,60 +64,93 @@ export function getPwaRoot(): HTMLElement {
   const existing = document.getElementById(PWA_ROOT_ID);
   if (existing) return existing;
 
-  const root = document.createElement("div");
-  root.id = PWA_ROOT_ID;
-  root.setAttribute(PWA_ROOT_ATTR, "true");
-  // Attach to <body> as a sibling of #root — never inside it (SolidJS owns that subtree).
+  const root = el("div", { id: PWA_ROOT_ID, "data-ol-pwa": "true" });
+  root.style.display = "none";
+  root.addEventListener("keydown", (ev) => {
+    if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key !== "Escape" && ev.key !== "Tab") {
+      ev.stopPropagation();
+    }
+  });
   document.body.appendChild(root);
   return root;
 }
 
+/** Remove the theme root node completely on teardown. */
 export function removePwaRoot(): void {
   document.getElementById(PWA_ROOT_ID)?.remove();
 }
 
-export function setAttr(node: Element, name: string, value: AttrValue): void {
-  if (value === null || value === undefined || value === false) node.removeAttribute(name);
-  else node.setAttribute(name, value === true ? "" : String(value));
-}
-
-export function toggleClass(node: Element, className: string, on: boolean): void {
-  node.classList.toggle(className, on);
-}
-
-/** Run `fn` once the DOM is parsed. */
-export function onDomReady(fn: () => void): void {
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", fn, { once: true });
-  } else {
-    fn();
+export function lsGet(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
   }
 }
 
-/** Focus trap helper used by the drawer / shortcuts dialog. */
+export function lsSet(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function lsDel(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function listen(
+  target: EventTarget,
+  type: string,
+  fn: EventListenerOrEventListenerObject,
+  opts?: boolean | AddEventListenerOptions,
+): () => void {
+  target.addEventListener(type, fn, opts);
+  return () => target.removeEventListener(type, fn, opts);
+}
+
+/** Run `fn` once the DOM is parsed. */
+export function onDomReady(fn: () => void): () => void {
+  if (document.readyState === "loading") {
+    return listen(document, "DOMContentLoaded", fn, { once: true });
+  }
+  fn();
+  return () => {};
+}
+
+/** Document-level focus trap so re-rendered child controls can never drop Tab focus behind a modal scrim. */
 export function trapFocus(container: HTMLElement): () => void {
-  const SELECTOR =
-    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const SELECTOR = ':is(a[href], button, input, select, textarea, [tabindex]):not([disabled]):not([tabindex="-1"])';
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== "Tab") return;
+    if (event.key !== "Tab" || !container.isConnected) return;
     const focusables = Array.from(container.querySelectorAll<HTMLElement>(SELECTOR)).filter(
-      (node) => node.offsetParent !== null || node === document.activeElement,
+      (node) =>
+        !node.closest("[inert]") &&
+        node.getClientRects().length > 0 &&
+        getComputedStyle(node).visibility !== "hidden",
     );
-    if (focusables.length === 0) return;
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    const active = document.activeElement;
-
-    if (event.shiftKey && (active === first || !container.contains(active))) {
+    if (focusables.length === 0) {
       event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && active === last) {
+      container.focus({ preventScroll: true });
+      return;
+    }
+    const idx = focusables.indexOf(document.activeElement as HTMLElement);
+    if (event.shiftKey) {
+      if (idx <= 0) {
+        event.preventDefault();
+        focusables[focusables.length - 1].focus();
+      }
+    } else if (idx < 0 || idx === focusables.length - 1) {
       event.preventDefault();
-      first.focus();
+      focusables[0].focus();
     }
   };
 
-  container.addEventListener("keydown", onKeyDown);
-  return () => container.removeEventListener("keydown", onKeyDown);
+  return listen(document, "keydown", onKeyDown as EventListener, true);
 }
