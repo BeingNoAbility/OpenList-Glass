@@ -178,3 +178,4 @@ html[data-ol-platform="apple"] :is(.toolbar-toggle, .left-toolbar) {
 html[data-ol-platform="apple"] .ol-pwa-sheet {
   background: color-mix(in srgb, var(--ol-chrome-bg) 82%, transparent);
 }
+

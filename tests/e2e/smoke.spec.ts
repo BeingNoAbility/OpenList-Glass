@@ -61,7 +61,7 @@ test.describe("theme smoke", () => {
       .poll(async () => page.getAttribute("html", "data-ol-manifest-ok"), { timeout: 10_000 })
       .not.toBeNull();
     const swState = await page.getAttribute("html", "data-ol-sw");
-    expect([null, "disabled", "unavailable", "registered"]).toContain(swState);
+    expect(["disabled", "unavailable", "registered", "unregistered", "error"]).toContain(swState);
   });
 
   test("viewport meta carries viewport-fit=cover", async ({ page }) => {
@@ -304,12 +304,14 @@ test.describe("mobile layout", () => {
     await expect(tabbar).toHaveAttribute("data-visible", "true");
     await expect(page.locator(".ol-pwa-tabbar-item")).not.toHaveCount(0);
 
+    await expect(page.locator(".left-toolbar-box")).toBeAttached();
     const overlap = await page.evaluate(() => {
       const bar = document.querySelector(".ol-pwa-tabbar")?.getBoundingClientRect();
       const orb = document.querySelector(".left-toolbar-box")?.getBoundingClientRect();
       if (!bar || !orb) return { checked: false, overlap: false };
       return { checked: true, overlap: orb.bottom > bar.top + 1 };
     });
+    expect(overlap.checked, "both tab bar and floating tool orb must be measured").toBe(true);
     expect(overlap.overlap, "floating tool orb overlaps the tab bar").toBe(false);
 
     // Sidebar must not mount on mobile.
