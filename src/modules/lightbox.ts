@@ -581,28 +581,27 @@ export function createLightbox(): ModuleLifecycle {
 
     // 1. Image View (`.image-item`): tiles embed either a `/d/` raw link or a cloud thumbnail `<img>`.
     const imageTiles = collectImageTileEntries(box);
-    if (imageTiles.length === 0) {
-      // 2. List View (`a.list-item[href]`) and Grid View (`.grid-item`, which emits relative `href="File.jpg"`)
-      const anchors = queryAll<HTMLAnchorElement>(`${SELECTORS.folderListAnchor}, ${SELECTORS.gridItem}`, box);
-      const result: GalleryItem[] = [];
-      for (const a of anchors) {
-        const hrefAttr = a.getAttribute("href") || "";
-        if (!hrefAttr || !isImagePath(hrefAttr)) continue;
-        const logicalPath = resolveAnchorPath(hrefAttr);
-        const nameNode = a.querySelector<HTMLElement>(".name, [title]");
-        const name = (nameNode?.getAttribute("title") || nameNode?.textContent || logicalPath.split("/").pop() || "").trim();
-        const explicitRaw = a.getAttribute("data-ol-raw");
-        const safeExplicit = explicitRaw && isSafeMediaUrl(explicitRaw) ? explicitRaw : "";
-        result.push({
-          name,
-          href: logicalPath,
-          rawUrl: safeExplicit || buildDirectUrl(logicalPath),
-          resolved: Boolean(safeExplicit),
-        });
-      }
-      return result;
+    if (imageTiles.length > 0) return imageTiles.map((e) => e.item);
+
+    // 2. List View (`a.list-item[href]`) and Grid View (`.grid-item`, which emits relative `href="File.jpg"`)
+    const anchors = queryAll<HTMLAnchorElement>(`${SELECTORS.folderListAnchor}, ${SELECTORS.gridItem}`, box);
+    const result: GalleryItem[] = [];
+    for (const a of anchors) {
+      const hrefAttr = a.getAttribute("href") || "";
+      if (!hrefAttr || !isImagePath(hrefAttr)) continue;
+      const logicalPath = resolveAnchorPath(hrefAttr);
+      const nameNode = a.querySelector<HTMLElement>(".name, [title]");
+      const name = (nameNode?.getAttribute("title") || nameNode?.textContent || logicalPath.split("/").pop() || "").trim();
+      const explicitRaw = a.getAttribute("data-ol-raw");
+      const safeExplicit = explicitRaw && isSafeMediaUrl(explicitRaw) ? explicitRaw : "";
+      result.push({
+        name,
+        href: logicalPath,
+        rawUrl: safeExplicit || buildDirectUrl(logicalPath),
+        resolved: Boolean(safeExplicit),
+      });
     }
-    return imageTiles.map((e) => e.item);
+    return result;
   }
 
   function onDocumentClick(event: MouseEvent): void {
