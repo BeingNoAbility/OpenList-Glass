@@ -1,14 +1,14 @@
 import { getBridge } from "../core/bridge";
-import { getPwaRoot, el } from "../core/dom-root";
+import { getPwaRoot, el, listen } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isMobileViewport, watchMedia } from "../core/platform";
-import { getCurrentDirPath, getCurrentRoute, onRouteChange } from "../core/route";
+import { getCurrentRoute, onRouteChange } from "../core/route";
 import { SELECTORS, query } from "../core/selectors";
 import type { ModuleLifecycle, RouteKind } from "../types/config";
 import { getAppearanceDrawer, onDrawerOpenChange } from "./appearance-drawer";
 import { getFavoritesSheet, onFavoritesOpenChange } from "./favorites-sheet";
-import { createDisposer } from "./ui-kit";
+import { cancelPendingSearchOpen, createDisposer, hasActiveFocusTrap, requestSearchOpen } from "./ui-kit";
 import { getInstallState, onInstallStateChange } from "./pwa";
 
 interface TabItem {
@@ -37,30 +37,29 @@ export function createBottomNav(): ModuleLifecycle {
   >();
 
   const disposer = createDisposer();
-  const unsubs: Array<() => void> = [];
   const bridge = getBridge();
 
   function buildTabs(): TabItem[] {
-    const path = getCurrentDirPath();
-    const inSubdir = path !== "/" && path.replace(/\/+$/, "") !== "";
+    const hasParent = bridge.parentPath() !== null;
     const favOpen = getFavoritesSheet()?.isOpen() ?? false;
+    const onShareRoot = !hasParent && getCurrentRoute() === "share";
 
     const tabs: TabItem[] = [
       {
         key: "back",
-        label: inSubdir ? t("nav.back") : t("nav.files"),
-        iconName: inSubdir ? "back" : "folder",
+        label: hasParent ? t("nav.back") : t("nav.files"),
+        iconName: hasParent ? "back" : "folder",
         onClick: () => {
-          if (inSubdir) bridge.navigateParent();
-          else bridge.navigate("/");
+          if (hasParent) bridge.navigateParent();
+          else if (!onShareRoot) bridge.navigate("/");
         },
-        isActive: () => !inSubdir && getCurrentRoute() === "home" && !favOpen,
+        isActive: () => !hasParent && (getCurrentRoute() === "home" || onShareRoot) && !favOpen,
       },
       {
         key: "search",
         label: t("nav.search"),
         iconName: "search",
-        onClick: () => bridge.openSearch(),
+        onClick: () => requestSearchOpen(),
         isActive: () => false,
       },
     ];
@@ -76,14 +75,17 @@ export function createBottomNav(): ModuleLifecycle {
       });
     }
 
-    tabs.push(
-      {
+    if (getCurrentRoute() !== "share") {
+      tabs.push({
         key: "favorites",
         label: t("nav.favorites"),
         iconName: "star",
         onClick: () => getFavoritesSheet()?.toggle(),
         isActive: () => getFavoritesSheet()?.isOpen() ?? false,
-      },
+      });
+    }
+
+    tabs.push(
       {
         key: "appearance",
         label: t("nav.appearance"),
@@ -161,9 +163,9 @@ export function createBottomNav(): ModuleLifecycle {
 
   function update(): void {
     if (!bar) return;
-    const route = getCurrentRoute();
-    const visible = isMobileViewport() && !HIDDEN_ROUTES.includes(route);
+    const visible = isMobileViewport() && !HIDDEN_ROUTES.includes(getCurrentRoute());
     bar.dataset.visible = visible ? "true" : "false";
+    bar.inert = !visible || hasActiveFocusTrap();
     render();
   }
 
@@ -175,6 +177,9 @@ export function createBottomNav(): ModuleLifecycle {
       role: "navigation",
       "aria-label": t("nav.aria"),
     });
+    bar.addEventListener("focusin", () => {
+      if (bar && bar.dataset.collapsed === "true") bar.dataset.collapsed = "false";
+    });
     root.appendChild(bar);
 
     update();
@@ -183,7 +188,7 @@ export function createBottomNav(): ModuleLifecycle {
     let lastY = window.scrollY;
     let ticking = false;
 
-    unsubs.push(
+    disposer.add(
       onRouteChange(() => {
         // Always reveal the tab bar on route transitions so entering a short non-scrollable
         // folder can never strand the bar offscreen.
@@ -192,11 +197,11 @@ export function createBottomNav(): ModuleLifecycle {
         update();
       }),
     );
-    unsubs.push(bridge.onMediaEnabled(() => update()));
-    unsubs.push(onDrawerOpenChange(() => update()));
-    unsubs.push(onFavoritesOpenChange(() => update()));
-    unsubs.push(watchMedia("(max-width: 768px)", () => update()));
-    unsubs.push(
+    disposer.add(bridge.onMediaEnabled(() => update()));
+    disposer.add(onDrawerOpenChange(() => update()));
+    disposer.add(onFavoritesOpenChange(() => update()));
+    disposer.add(watchMedia("(max-width: 768px)", () => update()));
+    disposer.add(
       onInstallStateChange(() => {
         if (bar) update();
       }),
@@ -215,13 +220,11 @@ export function createBottomNav(): ModuleLifecycle {
         lastY = y;
       });
     };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    disposer.add(() => window.removeEventListener("scroll", onScroll));
+    disposer.add(listen(window, "scroll", onScroll, { passive: true }));
   }
 
   function unmount(): void {
-    for (const unsub of unsubs) unsub();
-    unsubs.length = 0;
+    cancelPendingSearchOpen();
     disposer.dispose();
     bar?.remove();
     bar = null;

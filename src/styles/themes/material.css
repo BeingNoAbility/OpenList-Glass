@@ -6,7 +6,7 @@
    ========================================================================== */
 
 html[data-ol-platform="material"] {
-  --ol-font-sans: Roboto, "Noto Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ol-font-sans: Roboto, system-ui, -apple-system, var(--ol-cjk);
 
   --ol-blur: blur(10px) saturate(135%);
   --ol-blur-strong: blur(14px) saturate(145%);
@@ -22,13 +22,14 @@ html[data-ol-platform="material"] {
   --ol-ease-spring: cubic-bezier(0.2, 0, 0, 1);
   --ol-duration: 220ms;
 
-  /* Expressive M3 surface tonal ramp */
   --ol-m3-canvas: color-mix(in srgb, var(--ol-accent) 9%, var(--ol-bg));
   --ol-m3-surface-1: color-mix(in srgb, var(--ol-accent) 3%, var(--ol-surface));
   --ol-m3-surface-2: color-mix(in srgb, var(--ol-accent) 9%, var(--ol-surface));
   --ol-m3-surface-3: color-mix(in srgb, var(--ol-accent) 14%, var(--ol-surface));
-  --ol-m3-surface-4: color-mix(in srgb, var(--ol-accent) 19%, var(--ol-surface));
   --ol-m3-on-surface-variant: color-mix(in srgb, var(--ol-text) 68%, transparent);
+  --ol-card-solid: var(--ol-m3-surface-1);
+  --ol-chrome-bg: var(--ol-m3-surface-2);
+  --ol-chrome-bg-translucent: color-mix(in srgb, var(--ol-m3-surface-2) 92%, transparent);
 
   --ol-shadow-card: 0 1px 2px rgba(16, 19, 26, 0.06), 0 3px 10px -4px rgba(16, 19, 26, 0.1);
   --ol-shadow-float: 0 6px 16px rgba(16, 19, 26, 0.18), 0 12px 28px -8px rgba(16, 19, 26, 0.22);
@@ -39,41 +40,37 @@ html[data-ol-platform="material"]:not([data-ol-wallpaper="true"]) {
   background-color: var(--ol-m3-canvas);
 }
 
-/* Crisp tonal app bar (no heavy glass blur — authentic M3) */
 html[data-ol-platform="material"] .header {
   background: color-mix(in srgb, var(--ol-m3-surface-2) 92%, transparent);
   border-bottom: 1px solid color-mix(in srgb, var(--ol-accent) 14%, var(--ol-border));
 }
 
-/* Google Drive style pill search bar & tonal header button */
-html[data-ol-platform="material"] .header-right > div {
+html[data-ol-platform="material"] :is(.header-right > div, .header-right > button) {
   border-radius: var(--ol-radius-pill) !important;
   background: var(--ol-m3-surface-3) !important;
   border-color: transparent !important;
+}
+
+html[data-ol-platform="material"] .header-right > div {
   padding-inline: 14px !important;
 }
 
-html[data-ol-platform="material"] .header-right > button {
-  border-radius: var(--ol-radius-pill) !important;
-  background: var(--ol-m3-surface-3) !important;
-  border-color: transparent !important;
+html[data-ol-platform="material"] :is(.ol-pwa-sidebar-toggle, .ol-pwa-segmented, .left-toolbar, .ol-pwa-launcher) {
+  background: var(--ol-m3-surface-3);
 }
 
 html[data-ol-platform="material"] .ol-pwa-sidebar-toggle {
   border-radius: var(--ol-radius-pill);
-  background: var(--ol-m3-surface-3);
   border-color: transparent;
 }
 
-/* High-contrast elevated container card on tonal canvas */
-html[data-ol-platform="material"] .obj-box {
+html[data-ol-platform="material"] :is(.obj-box, :where(.body > div:not(.obj-box):has(.markdown-body))) {
   background-color: var(--ol-m3-surface-1) !important;
   border: 1px solid color-mix(in srgb, var(--ol-accent) 12%, var(--ol-border));
   border-radius: var(--ol-radius-lg);
   box-shadow: var(--ol-shadow-card);
 }
 
-/* Pill-shaped list rows & tonal hover */
 html[data-ol-platform="material"] .list-item {
   border-radius: var(--ol-radius-md);
 }
@@ -82,29 +79,27 @@ html[data-ol-platform="material"] .grid-item {
   border-radius: var(--ol-radius-lg);
 }
 
-html[data-ol-platform="material"] .list-item:hover,
-html[data-ol-platform="material"] .grid-item:hover {
+html[data-ol-platform="material"] :is(.list-item, .grid-item):hover {
   background: var(--ol-m3-surface-2);
 }
 
-html[data-ol-platform="material"] .list-item.selected,
-html[data-ol-platform="material"] .grid-item.selected {
+html[data-ol-platform="material"] :is(.list-item, .grid-item).selected {
   background: var(--ol-accent-soft-strong);
   border-radius: var(--ol-radius-md);
 }
 
-/* Material press feedback */
-html[data-ol-platform="material"] .ol-pwa-tabbar-item:active,
-html[data-ol-platform="material"] .ol-pwa-btn:active,
-html[data-ol-platform="material"] .nav-link:active {
+html[data-ol-platform="material"] :is(.ol-pwa-tabbar-item, .ol-pwa-btn, .nav-link):active {
   transform: scale(0.96);
   transition: transform 90ms var(--ol-ease-spring);
 }
 
-/* Authentic M3 Navigation Bar: full-width tonal bar + wide 56px active pill */
 html[data-ol-platform="material"] .ol-pwa-tabbar {
-  background: var(--ol-m3-surface-2);
   border-top: 1px solid color-mix(in srgb, var(--ol-accent) 14%, var(--ol-border));
+}
+
+html[data-ol-platform="material"]:not([data-ol-wallpaper="true"]) :is(.ol-pwa-tabbar, .ol-pwa-sidebar, .ol-pwa-launcher) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 html[data-ol-platform="material"] .ol-pwa-tabbar-icon {
@@ -120,29 +115,26 @@ html[data-ol-platform="material"] .ol-pwa-tabbar-item[aria-current="page"] {
 
 html[data-ol-platform="material"] .ol-pwa-tabbar-item[aria-current="page"] .ol-pwa-tabbar-icon {
   background: var(--ol-accent-soft-strong);
-  color: var(--ol-accent);
+  color: var(--ol-accent-text);
   border-radius: var(--ol-radius-pill);
 }
 
 html[data-ol-platform="material"] .ol-pwa-segmented {
-  background: var(--ol-m3-surface-3);
   border-radius: var(--ol-radius-pill);
   padding: 4px;
-}
-
-html[data-ol-platform="material"] .ol-pwa-segmented button[aria-pressed="true"],
-html[data-ol-platform="material"] .ol-pwa-segmented button[aria-selected="true"] {
-  background: var(--ol-accent);
-  color: var(--ol-accent-fg);
-  border-radius: var(--ol-radius-pill);
-  font-weight: 600;
 }
 
 html[data-ol-platform="material"] .ol-pwa-segmented button {
   border-radius: var(--ol-radius-pill);
 }
 
-/* M3 Primary Squircle FAB — unmistakable Material 3 signature */
+html[data-ol-platform="material"] .ol-pwa-segmented button:is([aria-pressed="true"], [aria-selected="true"]) {
+  background: var(--ol-accent);
+  color: var(--ol-accent-fg);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1.5px var(--ol-accent-text);
+}
+
 html[data-ol-platform="material"] .left-toolbar-box .toolbar-toggle {
   width: 52px;
   height: 52px;
@@ -158,30 +150,13 @@ html[data-ol-platform="material"] .left-toolbar-box .toolbar-toggle svg {
   color: var(--ol-accent-fg) !important;
 }
 
-html[data-ol-platform="material"] .left-toolbar {
-  border-radius: var(--ol-radius-lg);
-  background: var(--ol-m3-surface-3);
-  box-shadow: var(--ol-shadow-float);
-}
-
-html[data-ol-platform="material"] .ol-pwa-sheet,
-html[data-ol-platform="material"] .ol-pwa-drawer {
+html[data-ol-platform="material"] :is(.ol-pwa-tabbar, .ol-pwa-sheet, .ol-pwa-sidebar) {
   background: var(--ol-m3-surface-2);
 }
 
-html[data-ol-platform="material"] .ol-pwa-sheet[data-form="sheet"],
-html[data-ol-platform="material"] .ol-pwa-drawer[data-form="sheet"] {
-  border-radius: var(--ol-radius-sheet) var(--ol-radius-sheet) 0 0;
-}
-
-html[data-ol-platform="material"] .ol-pwa-sheet[data-form="panel"],
-html[data-ol-platform="material"] .ol-pwa-drawer[data-form="panel"] {
-  border-radius: var(--ol-radius-lg) 0 0 var(--ol-radius-lg);
-}
 
 html[data-ol-platform="material"] .ol-pwa-launcher {
   border-radius: 18px;
-  background: var(--ol-m3-surface-3);
 }
 
 html[data-ol-platform="material"] .ol-pwa-launcher .ol-pwa-btn--icon {
@@ -194,7 +169,6 @@ html[data-ol-platform="material"] .ol-pwa-sheet-handle {
 }
 
 html[data-ol-platform="material"] .ol-pwa-sidebar {
-  background: var(--ol-m3-surface-2);
   border-right: 1px solid color-mix(in srgb, var(--ol-accent) 12%, var(--ol-border));
 }
 

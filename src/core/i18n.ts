@@ -18,10 +18,9 @@ const DICT = {
   "fav.tabRecent": ["最近访问", "Recent"],
   "fav.addCurrent": ["收藏当前位置", "Star current folder"],
   "fav.addedCurrent": ["已收藏当前位置 ✓（点击取消）", "Starred ✓ (tap to remove)"],
-  "fav.emptyFavorites": ["还没有收藏目录，点击上方按钮即可收藏。", "No favorites yet. Tap above to star this folder."],
+  "fav.emptyFavorites": ["暂无收藏目录，点击上方即可收藏。", "No favorites yet. Tap above to star."],
   "fav.emptyRecent": ["暂无最近访问记录。", "No recent folders yet."],
   "fav.remove": ["取消收藏", "Remove favorite"],
-  "fav.home": ["根目录", "Home"],
   "fav.toastAdded": ["已添加到收藏", "Added to favorites"],
   "fav.toastRemoved": ["已取消收藏", "Removed from favorites"],
   "recent.remove": ["移除记录", "Remove recent"],
@@ -32,7 +31,7 @@ const DICT = {
   "drawer.title": ["外观与体验", "Appearance"],
   "drawer.close": ["关闭", "Close"],
   "drawer.platform": ["界面风格", "Interface style"],
-  "drawer.platformHint": ["自动模式按设备切换苹果、安卓或 Windows 视觉风格。", "Auto matches your device with Apple, Material, or Fluent styling."],
+  "drawer.platformHint": ["自动按设备切换 Apple、Material 或 Fluent 风格。", "Auto matches Apple, Material, or Fluent to your device."],
   "drawer.auto": ["自动", "Auto"],
   "drawer.colorMode": ["色彩模式", "Color mode"],
   "drawer.system": ["跟随系统", "System"],
@@ -40,7 +39,7 @@ const DICT = {
   "drawer.dark": ["深色", "Dark"],
   "drawer.currentThemePrefix": ["当前外观：", "Active: "],
   "drawer.backdrop": ["背景氛围", "Ambient backdrop"],
-  "drawer.backdropHint": ["柔和的背景光影，搭配半透明卡片更具层次感。", "Subtle ambient backdrops paired with translucent surfaces."],
+  "drawer.backdropHint": ["柔和背景光影，搭配半透明表面更具层次。", "Subtle ambient light under translucent surfaces."],
   "drawer.backdropAurora": ["极光", "Aurora"],
   "drawer.backdropMesh": ["柔雾", "Mesh"],
   "drawer.backdropPaper": ["暖纸", "Paper"],
@@ -49,7 +48,7 @@ const DICT = {
   "drawer.comfortable": ["舒适", "Comfortable"],
   "drawer.compact": ["紧凑", "Compact"],
   "drawer.gestures": ["手势操作", "Touch gestures"],
-  "drawer.gesturesHint": ["顶部下拉刷新；安装为应用后支持左边缘右滑返回。", "Pull down to refresh; edge swipe back in app mode."],
+  "drawer.gesturesHint": ["顶部下拉刷新；应用模式支持左缘右滑返回。", "Pull to refresh; edge swipe back in app mode."],
   "drawer.customDisabled": ["站点已锁定默认外观，仅保留应用安装入口。", "Appearance customization is locked by the site admin."],
   "drawer.reset": ["恢复默认外观", "Reset to defaults"],
 
@@ -73,9 +72,6 @@ const DICT = {
   "sidebar.aria": ["目录侧栏", "Directory sidebar"],
   "sidebar.quick": ["快捷入口", "Quick access"],
   "sidebar.root": ["根目录", "Home"],
-  "sidebar.media": ["媒体库", "Media"],
-  "sidebar.favorites": ["收藏", "Favorites"],
-  "sidebar.recent": ["最近访问", "Recent"],
   "sidebar.dirs": ["目录", "Folders"],
   "sidebar.empty": ["暂无子目录", "No subfolders"],
   "sidebar.loading": ["加载中…", "Loading…"],
@@ -107,7 +103,7 @@ const DICT = {
   "lb.openNative": ["查看详情页", "Open file details"],
   "lb.close": ["关闭预览", "Close preview"],
   "lb.failed": ["无法直接加载此图片，可在详情页中查看。", "Could not load image directly. Open file details instead."],
-  "lb.swipeHint": ["下滑关闭 · 左右切图 · 双击缩放 · 点图藏栏", "Swipe down to close · Swipe to switch · Double-tap to zoom"],
+  "lb.swipeHint": ["下滑关闭 · 左右切图 · 双击缩放", "Swipe down to close · Swipe · Double-tap zoom"],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type I18nKey = keyof typeof DICT;
@@ -117,8 +113,6 @@ export function resolveLang(): ResolvedLang {
   if (configured === "zh" || configured === "en") return configured;
 
   const candidates: string[] = [];
-  // Prioritize OpenList's explicit localStorage setting, then browser locale
-  // (before documentElement.lang, because OpenList's index.html hardcodes lang="en").
   try {
     const olLang = window.localStorage.getItem("lang");
     if (olLang) candidates.push(olLang);

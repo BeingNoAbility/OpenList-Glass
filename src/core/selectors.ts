@@ -13,9 +13,11 @@ export const SELECTORS = {
   objBox: ".obj-box",
   list: ".list",
   listItem: ".list-item",
+  folderListAnchor: "a.list-item[href]",
   viselectContainer: ".viselect-container",
   gridItem: ".grid-item",
   imageItem: ".image-item",
+  hopeCenter: ".hope-center",
   hopeModalContent: ".hope-modal__content",
   hopeDrawerContent: ".hope-drawer__content",
   hopeCheckbox: ".hope-checkbox",
@@ -43,7 +45,10 @@ export const SELECTORS = {
   viewerContainer: ".viewer-container",
   videoElement: "video",
   iframeElement: "iframe",
+  canvasElement: "canvas",
   monacoEditor: ".monaco-editor",
+  solidContextMenu: ".solid-contextmenu",
+  previewRichMedia: "video, audio, iframe, canvas, img, pre, .markdown-body",
 
   /* ---- document <head> hooks (PWA module) -------------------------------- */
   metaViewport: 'meta[name="viewport"]',
@@ -57,6 +62,7 @@ export const SELECTORS = {
 
   /* ---- theme-owned nodes (used by modules to query their own UI) --------- */
   pwaTabbar: ".ol-pwa-tabbar",
+  pwaSidebar: ".ol-pwa-sidebar",
   pwaDrawerOpen: '.ol-pwa-drawer[data-open="true"]',
   pwaSheetOpen: '.ol-pwa-sheet[data-open="true"]',
   pwaDialogOpen: ".ol-pwa-dialog[data-open='true']",
@@ -76,6 +82,9 @@ export const NO_GESTURE_SELECTORS: readonly string[] = [
   SELECTORS.viewerContainer,
   SELECTORS.videoElement,
   SELECTORS.iframeElement,
+  SELECTORS.canvasElement,
+  SELECTORS.solidContextMenu,
+  SELECTORS.pwaSidebar,
   SELECTORS.pwaLightbox,
   "[data-ol-no-gesture]",
 ];
@@ -86,11 +95,11 @@ export function metaByName(name: string): string {
 }
 
 /**
- * The native music player bar is rendered with inline styles only (no class),
- * so it can only be found structurally. This is the base element it is built
- * from; media-compat.ts narrows it by computed style.
+ * The native music player bar is rendered as a top-level App container with
+ * inline styles (`position: fixed; bottom: 0; z-index: 150`). Querying only
+ * shallow top-level `div`s avoids O(N) full-document scans on large folders.
  */
-export const MUSIC_BAR_CANDIDATE_TAG = "div";
+export const MUSIC_BAR_CANDIDATES = "body > div:not(#ol-pwa-root), #root > div, #root > div > div";
 
 export function query<T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T | null {
   return root.querySelector<T>(selector);
@@ -104,7 +113,18 @@ export function queryAll<T extends Element = HTMLElement>(
 }
 
 /** True when `target` lives inside any no-gesture container. */
+const NO_GESTURE_QUERY = NO_GESTURE_SELECTORS.join(",");
+
 export function isInsideNoGesture(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  return NO_GESTURE_SELECTORS.some((selector) => target.closest(selector) !== null);
+  return target instanceof Element && target.closest(NO_GESTURE_QUERY) !== null;
+}
+
+/** True only when a genuine visible Hope UI modal or drawer is currently rendered on screen. */
+export function hasVisibleHopeOverlay(): boolean {
+  const nodes = document.querySelectorAll<HTMLElement>(`${SELECTORS.hopeModalContent}, ${SELECTORS.hopeDrawerContent}`);
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden") return true;
+  }
+  return false;
 }

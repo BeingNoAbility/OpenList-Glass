@@ -1,12 +1,12 @@
 import { getBridge } from "../core/bridge";
 import { getSiteConfig, getUserPrefs, subscribePrefs } from "../core/config";
-import { el, getPwaRoot } from "../core/dom-root";
+import { el, getPwaRoot, listen } from "../core/dom-root";
 import { icon } from "../core/icons";
 import { isTouchDevice } from "../core/platform";
-import { getCurrentRoute } from "../core/route";
-import { isInsideNoGesture, SELECTORS } from "../core/selectors";
+import { getCurrentRoute, hasFolderContainer } from "../core/route";
+import { hasVisibleHopeOverlay, isInsideNoGesture } from "../core/selectors";
 import type { ModuleLifecycle } from "../types/config";
-import { createDisposer } from "./ui-kit";
+import { canHardReload, createDisposer, hasActiveFocusTrap } from "./ui-kit";
 
 const PULL_THRESHOLD = 72;
 const PULL_LOCK_DISTANCE = 12;
@@ -20,10 +20,22 @@ const SWIPE_MAX_TRAVEL = 120;
 
 type GestureMode = "none" | "pull" | "swipe";
 
+function hasScrolledAncestor(target: EventTarget | null, axis: "x" | "y"): boolean {
+  let node = target instanceof Element ? target : null;
+  while (node && node !== document.body && node !== document.documentElement) {
+    if (axis === "y") {
+      if (node.scrollTop > 0 && node.scrollHeight > node.clientHeight + 1) return true;
+    } else if (node.scrollLeft > 0 && node.scrollWidth > node.clientWidth + 2) {
+      return true;
+    }
+    node = node.parentElement;
+  }
+  return false;
+}
+
 export function createGestures(): ModuleLifecycle {
   const bridge = getBridge();
   const disposer = createDisposer();
-  const unsubs: Array<() => void> = [];
 
   let ptr: HTMLElement | null = null;
   let bubble: HTMLElement | null = null;
@@ -31,31 +43,41 @@ export function createGestures(): ModuleLifecycle {
   let mode: GestureMode = "none";
   let startX = 0;
   let startY = 0;
+  let startTarget: EventTarget | null = null;
   let tracking = false;
-  let moveAttached = false;
+  let offMove: (() => void) | null = null;
   let refreshing = false;
   let refreshTimer = 0;
 
   function attachTouchMove(): void {
-    if (moveAttached) return;
-    moveAttached = true;
-    document.addEventListener("touchmove", onTouchMove, { passive: false });
+    if (!offMove) offMove = listen(document, "touchmove", onTouchMove as EventListener, { passive: false });
   }
 
   function detachTouchMove(): void {
-    if (!moveAttached) return;
-    moveAttached = false;
-    document.removeEventListener("touchmove", onTouchMove);
+    offMove?.();
+    offMove = null;
   }
 
   function gesturesEnabled(): boolean {
     const site = getSiteConfig();
     if (!getUserPrefs().gesturesEnabled) return false;
-    // Allow pull-to-refresh & standalone edge-swipe on touch tablets and landscape phones too.
     if (!isTouchDevice()) return false;
     const route = getCurrentRoute();
     if (route === "manage" || route === "login") return false;
     return site.enablePullToRefresh || site.enableSwipeBack;
+  }
+
+  function canPullOnRoute(): boolean {
+    const route = getCurrentRoute();
+    return (route === "home" || route === "share") && hasFolderContainer();
+  }
+
+  function pullEligible(target: EventTarget | null): boolean {
+    return getSiteConfig().enablePullToRefresh && canPullOnRoute() && window.scrollY <= 0 && !hasScrolledAncestor(target, "y");
+  }
+
+  function swipeEligible(x: number, target: EventTarget | null): boolean {
+    return getSiteConfig().enableSwipeBack && swipeHotZone(x) && bridge.parentPath() !== null && !hasScrolledAncestor(target, "x");
   }
 
   function swipeHotZone(x: number): boolean {
@@ -66,15 +88,13 @@ export function createGestures(): ModuleLifecycle {
   }
 
   function hasOpenOverlay(): boolean {
-    return (
-      document.documentElement.dataset.olLightbox === "open" ||
-      document.querySelector(`${SELECTORS.pwaDrawerOpen}, ${SELECTORS.pwaSheetOpen}`) !== null
-    );
+    return hasActiveFocusTrap() || hasVisibleHopeOverlay();
   }
 
   function reset(): void {
     mode = "none";
     tracking = false;
+    startTarget = null;
     detachTouchMove();
     if (ptr) {
       ptr.dataset.active = "false";
@@ -100,15 +120,11 @@ export function createGestures(): ModuleLifecycle {
     const touch = event.touches[0];
     // Yield bottom 64px to Edge/mobile browser bottom bar & our dock.
     if (touch.clientY > window.innerHeight - 64) return;
-    const site = getSiteConfig();
-    const canPull = site.enablePullToRefresh && window.scrollY <= 0;
-    const canSwipe = site.enableSwipeBack && swipeHotZone(touch.clientX) && bridge.parentPath() !== null;
-    // Only attach a non-passive touchmove listener when a gesture can actually begin,
-    // leaving 99% of normal scrolls on the browser's fast compositor path.
-    if (!canPull && !canSwipe) return;
+    if (!pullEligible(event.target) && !swipeEligible(touch.clientX, event.target)) return;
 
     startX = touch.clientX;
     startY = touch.clientY;
+    startTarget = event.target;
     tracking = true;
     mode = "none";
     attachTouchMove();
@@ -126,24 +142,14 @@ export function createGestures(): ModuleLifecycle {
     const dy = touch.clientY - startY;
 
     if (mode === "none") {
-      const site = getSiteConfig();
       const pullCandidate =
-        site.enablePullToRefresh &&
-        window.scrollY <= 0 &&
-        dy > PULL_LOCK_DISTANCE &&
-        Math.abs(dy) > Math.abs(dx) * PULL_LOCK_RATIO;
-
+        pullEligible(startTarget) && dy > PULL_LOCK_DISTANCE && Math.abs(dy) > Math.abs(dx) * PULL_LOCK_RATIO;
       const swipeCandidate =
-        site.enableSwipeBack &&
-        swipeHotZone(startX) &&
-        dx > SWIPE_LOCK_DISTANCE &&
-        Math.abs(dx) > Math.abs(dy) * SWIPE_LOCK_RATIO &&
-        bridge.parentPath() !== null;
+        swipeEligible(startX, startTarget) && dx > SWIPE_LOCK_DISTANCE && Math.abs(dx) > Math.abs(dy) * SWIPE_LOCK_RATIO;
 
       if (pullCandidate) mode = "pull";
       else if (swipeCandidate) mode = "swipe";
       else if (Math.abs(dx) > 24 || Math.abs(dy) > 24) {
-        // Clearly some other gesture (scroll, horizontal carousel) — release non-passive listener immediately.
         tracking = false;
         detachTouchMove();
         return;
@@ -153,11 +159,10 @@ export function createGestures(): ModuleLifecycle {
     }
 
     if (mode === "pull") {
-      if (window.scrollY > 0 || dy <= 0) {
+      if (window.scrollY > 0 || dy <= 0 || hasScrolledAncestor(startTarget, "y")) {
         reset();
         return;
       }
-      // Prevent the browser's native overscroll/pull-to-refresh competing.
       if (event.cancelable) event.preventDefault();
       const travel = Math.min(dy * 0.45, PULL_MAX_TRAVEL);
       if (ptr) {
@@ -188,6 +193,7 @@ export function createGestures(): ModuleLifecycle {
 
     tracking = false;
     mode = "none";
+    startTarget = null;
     detachTouchMove();
 
     if (activeMode === "pull") {
@@ -199,7 +205,7 @@ export function createGestures(): ModuleLifecycle {
           ptr.dataset.armed = "false";
           ptr.style.transform = `translateY(${Math.round(PULL_THRESHOLD * 0.45)}px)`;
         }
-        bridge.triggerRefresh();
+        bridge.triggerRefresh(canHardReload());
         window.clearTimeout(refreshTimer);
         refreshTimer = window.setTimeout(() => {
           refreshTimer = 0;
@@ -229,7 +235,6 @@ export function createGestures(): ModuleLifecycle {
   }
 
   function mount(): void {
-    // Skip attaching non-passive touch listeners on non-touch desktop environments.
     if (!isTouchDevice()) return;
 
     const root = getPwaRoot();
@@ -258,14 +263,10 @@ export function createGestures(): ModuleLifecycle {
       ["touchend", onTouchEnd as EventListener],
       ["touchcancel", onTouchCancel as EventListener],
     ];
-    for (const [ev, fn] of touchBindings) document.addEventListener(ev, fn, { passive: true });
+    disposer.add(detachTouchMove);
+    for (const [ev, fn] of touchBindings) disposer.add(listen(document, ev, fn, { passive: true }));
 
-    disposer.add(() => {
-      detachTouchMove();
-      for (const [ev, fn] of touchBindings) document.removeEventListener(ev, fn);
-    });
-
-    unsubs.push(
+    disposer.add(
       subscribePrefs(() => {
         if (!getUserPrefs().gesturesEnabled) reset();
       }),
@@ -277,8 +278,6 @@ export function createGestures(): ModuleLifecycle {
       window.clearTimeout(refreshTimer);
       refreshTimer = 0;
     }
-    for (const unsub of unsubs) unsub();
-    unsubs.length = 0;
     disposer.dispose();
     ptr?.remove();
     bubble?.remove();

@@ -1,10 +1,10 @@
 name: Track upstream OpenList-Frontend
 
 # Polls the upstream project for a new stable release, rebuilds the overlay,
-# runs the full contract + Playwright gate, pushes a tag, and invokes release.yml
-# via workflow_call (because tags pushed with GITHUB_TOKEN do not trigger on:push).
-# On any failure (including upstream layout/API errors), the release is blocked
-# and a deduplicated circuit-breaker issue is filed.
+# runs the full contract + Playwright (Chromium + WebKit) gate, pushes a tag,
+# and invokes release.yml via workflow_call (because tags pushed with GITHUB_TOKEN
+# do not trigger on:push). On any failure in either track or publish, a
+# deduplicated circuit-breaker issue is filed and retried on subsequent runs.
 
 on:
   schedule:
@@ -40,7 +40,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -52,6 +52,7 @@ jobs:
         id: detect
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FORCED_VERSION: ${{ inputs.upstream_version }}
         run: |
           set -euo pipefail
@@ -62,15 +63,18 @@ jobs:
           npm run fetch:upstream
           TAG=$(node -p "require('./.upstream-cache/version.json').tag")
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          EXISTING_TAGS=$(git tag -l "${TAG}-pwa.*")
-          if [ -n "${EXISTING_TAGS}" ] && [ -z "${FORCED_VERSION:-}" ]; then
+
+          # Check for an actually published GitHub Release (not just a bare git tag)
+          # so an interrupted publish job retries automatically on the next poll.
+          PUBLISHED_REL=$(gh release list --exclude-drafts --limit 50 --json tagName --jq ".[] | select(.tagName | startswith(\"${TAG}-pwa.\")) | .tagName" | head -n 1 || true)
+          if [ -n "${PUBLISHED_REL}" ] && [ -z "${FORCED_VERSION:-}" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "Upstream ${TAG} already released (${EXISTING_TAGS}) — nothing to do."
+            echo "Upstream ${TAG} already has published release (${PUBLISHED_REL}) — nothing to do."
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build + verify
+      - name: Build + verify (Chromium & WebKit)
         if: steps.detect.outputs.changed == 'true'
         id: verify
         run: |
@@ -79,8 +83,9 @@ jobs:
           npm run test:unit
           npm run build:dist-overlay
           npm run check:contract
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium webkit
           npm run test:e2e
+          npm run test:e2e:webkit
 
       - name: Push release tag
         id: push_tag
@@ -89,7 +94,7 @@ jobs:
           TAG: ${{ steps.detect.outputs.tag }}
         run: |
           set -euo pipefail
-          # Release tags look like v4.2.10-pwa.1 — bump the suffix if it exists.
+          # Release tags look like v4.2.10-pwa.1 — bump the suffix if an earlier tag exists.
           BASE="${TAG}-pwa"
           N=1
           while git rev-parse "refs/tags/${BASE}.${N}" >/dev/null 2>&1; do
@@ -114,7 +119,7 @@ jobs:
             dist/overlay-dist/index.html
           retention-days: 14
 
-      - name: Open (or update) a blocking issue
+      - name: Open (or update) a blocking issue on verification failure
         if: failure()
         uses: actions/github-script@v7
         env:
@@ -170,35 +175,6 @@ jobs:
               });
             }
 
-      - name: Close stale gate issues after a green run
-        if: success() && steps.detect.outputs.changed == 'true'
-        uses: actions/github-script@v7
-        env:
-          TAG: ${{ steps.detect.outputs.tag }}
-        with:
-          script: |
-            const { data: issues } = await github.rest.issues.listForRepo({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              state: 'open',
-              labels: 'upstream-gate',
-              per_page: 100,
-            });
-            for (const issue of issues) {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issue.number,
-                body: `Gate is green again for ${process.env.TAG}; closing.`,
-              });
-              await github.rest.issues.update({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issue.number,
-                state: 'closed',
-              });
-            }
-
   publish:
     name: Publish release artifacts & Pages
     needs: track
@@ -212,3 +188,78 @@ jobs:
       release_tag: ${{ needs.track.outputs.release_tag }}
       publish_npm: false
     secrets: inherit
+
+  finalize-gate:
+    name: Reconcile upstream-gate issues after publish
+    needs: [track, publish]
+    if: always() && needs.track.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Report downstream publish failure or close stale gate issues
+        uses: actions/github-script@v7
+        env:
+          TAG: ${{ needs.track.outputs.tag }}
+          RELEASE_TAG: ${{ needs.track.outputs.release_tag }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const tag = process.env.TAG || 'latest';
+            const releaseTag = process.env.RELEASE_TAG || '';
+            const publishResult = process.env.PUBLISH_RESULT;
+            const runUrl = process.env.RUN_URL;
+
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'upstream-gate',
+              per_page: 100,
+            });
+
+            if (publishResult === 'success') {
+              for (const issue of issues) {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issue.number,
+                  body: `Gate and release publish (${releaseTag}) succeeded for ${tag}; closing.`,
+                });
+                await github.rest.issues.update({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issue.number,
+                  state: 'closed',
+                });
+              }
+              return;
+            }
+
+            if (publishResult === 'failure' || publishResult === 'cancelled') {
+              const title = `Upstream release publish failed for OpenList-Frontend ${tag}`;
+              const existing = issues.find((issue) => issue.title === title);
+              const body = [
+                `Verification passed and tag \`${releaseTag}\` was created, but downstream release/Pages publishing (${publishResult}) did not complete.`,
+                '',
+                `- Run: ${runUrl}`,
+                '- Automatic retry will create the next `-pwa.N` tag if no GitHub Release was published.',
+              ].join('\n');
+              if (existing) {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: existing.number,
+                  body: `Publish still failing (${publishResult}) on ${new Date().toISOString()}.\n\n${runUrl}`,
+                });
+              } else {
+                await github.rest.issues.create({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  title,
+                  body,
+                  labels: ['upstream-gate', 'bug'],
+                });
+              }
+            }

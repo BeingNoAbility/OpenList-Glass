@@ -1,9 +1,20 @@
+import { listen, lsDel, lsGet, lsSet } from "./dom-root";
 import type { ColorModePreference } from "../types/config";
-import { getSiteConfig, getUserPrefs, updateUserPrefs } from "./config";
-import { SELECTORS } from "./selectors";
+import { getSiteConfig, getUserPrefs, HOPE_AUTO_SYNC_KEY, updateUserPrefs } from "./config";
+import { query, SELECTORS } from "./selectors";
 import { prefersDarkScheme } from "./platform";
 
 const HOPE_COLOR_MODE_KEY = "hope-ui-color-mode";
+const ACCENT_PROPS = [
+  "--ol-accent",
+  "--ol-accent-hover",
+  "--ol-accent-raw",
+  "--ol-accent-soft",
+  "--ol-accent-soft-strong",
+  "--ol-accent-fg",
+  "--ol-accent-text",
+  "--ol-accent-rgb",
+] as const;
 
 type ThemeListener = (theme: "light" | "dark") => void;
 
@@ -14,7 +25,15 @@ let observer: MutationObserver | null = null;
 let mediaUnsubscribe: (() => void) | null = null;
 let started = false;
 let applyingInternal = false;
+let bootingSystemMode = false;
+let createdThemeMeta: HTMLMetaElement | null = null;
+let originalThemeMetaContent: string | null = null;
+let themeRaf = 0;
 let lastWrittenHopeMode: "light" | "dark" | null = null;
+
+export function setSystemBootGuard(active: boolean): void {
+  bootingSystemMode = active;
+}
 
 function hasHopeDarkClass(node: Element | null): boolean {
   return !!node && node.classList.contains("hope-ui-dark");
@@ -24,14 +43,6 @@ function hasHopeLightClass(node: Element | null): boolean {
   return !!node && node.classList.contains("hope-ui-light");
 }
 
-/**
- * The single source of truth for dark mode: Hope UI's own class name.
- *
- * Hope UI toggles `.hope-ui-dark` / `.hope-ui-light` exclusively on `document.body`,
- * never on `document.documentElement`. Give `body` priority whenever it carries
- * either class so a native Dark → Light switch is never shadowed by a stale class
- * left on `<html>`.
- */
 export function detectTheme(): "light" | "dark" {
   const body = document.body;
   if (body) {
@@ -50,30 +61,22 @@ export function onThemeChange(listener: ThemeListener): () => void {
   return () => listeners.delete(listener);
 }
 
-function emitTheme(): void {
-  for (const listener of listeners) {
-    try {
-      listener(currentTheme);
-    } catch (err) {
-      console.warn("[ol-pwa] theme listener failed", err);
-    }
-  }
-}
-
 function readHopeColorMode(): "light" | "dark" | null {
-  try {
-    const raw = window.localStorage.getItem(HOPE_COLOR_MODE_KEY);
-    return raw === "light" || raw === "dark" ? raw : null;
-  } catch {
-    return null;
-  }
+  const raw = lsGet(HOPE_COLOR_MODE_KEY);
+  return raw === "light" || raw === "dark" ? raw : null;
 }
 
 function syncTheme(): void {
+  if (!applyingInternal && bootingSystemMode && getUserPrefs().colorMode === "system") {
+    const expected: "light" | "dark" = prefersDarkScheme() ? "dark" : "light";
+    if (detectTheme() !== expected) {
+      setColorMode("system");
+      return;
+    }
+  }
   const next = detectTheme();
   const isDark = next === "dark";
   if (!applyingInternal) {
-    // Keep <html> classes in lockstep with Hope UI's mutations on <body>.
     const html = document.documentElement;
     if (hasHopeDarkClass(html) !== isDark || hasHopeLightClass(html) !== !isDark) {
       applyingInternal = true;
@@ -85,12 +88,11 @@ function syncTheme(): void {
         applyingInternal = false;
       }
     }
-    if (lastWrittenHopeMode !== null) {
+    if (lastWrittenHopeMode !== null && !bootingSystemMode) {
       const storedHope = readHopeColorMode();
       if (storedHope && storedHope === next && storedHope !== lastWrittenHopeMode) {
-        // The user clicked OpenList's native light/dark toggle — mirror it into user prefs
-        // so the Appearance drawer and subsequent page loads agree with Hope UI.
         lastWrittenHopeMode = storedHope;
+        lsDel(HOPE_AUTO_SYNC_KEY);
         if (getUserPrefs().colorMode !== storedHope) {
           updateUserPrefs({ colorMode: storedHope });
         }
@@ -103,23 +105,24 @@ function syncTheme(): void {
   }
   currentTheme = next;
   document.documentElement.dataset.olTheme = next;
-  // Accent tints are mixed against the *current* surface, so they must be
-  // recomputed whenever the theme flips — otherwise a dark page keeps the
-  // light-mode highlight colour (and vice versa).
   applyAccentColor();
   syncMetaThemeColor();
-  emitTheme();
+  for (const listener of listeners) {
+    try {
+      listener(currentTheme);
+    } catch {
+      /* ignore */
+    }
+  }
 }
-
-/* -------------------------------------------------------------------------- */
-/*                                  Colours                                   */
-/* -------------------------------------------------------------------------- */
 
 interface Rgb {
   r: number;
   g: number;
   b: number;
 }
+
+const clamp255 = (n: number): number => Math.max(0, Math.min(255, Math.round(n)));
 
 export function parseColor(input: string): Rgb | null {
   const value = input.trim();
@@ -144,9 +147,22 @@ export function parseColor(input: string): Rgb | null {
 
   const rgb = /^rgba?\(([^)]+)\)$/i.exec(value);
   if (rgb) {
-    const parts = rgb[1].split(/[,\s/]+/).filter(Boolean).map(Number);
-    if (parts.length >= 3 && parts.slice(0, 3).every((n) => Number.isFinite(n))) {
-      return { r: parts[0], g: parts[1], b: parts[2] };
+    const rawParts = rgb[1].trim().split(/[,\s/]+/).filter(Boolean);
+    if (rawParts.length === 3 || rawParts.length === 4) {
+      const nums = rawParts.map(Number);
+      if (nums.every((n) => Number.isFinite(n))) {
+        return { r: clamp255(nums[0]), g: clamp255(nums[1]), b: clamp255(nums[2]) };
+      }
+    }
+  }
+
+  const cm = /^color-mix\(\s*in\s+srgb\s*,\s*(.+?)\s+(\d+(?:\.\d+)?)%\s*,\s*(.+)\)$/i.exec(value);
+  if (cm) {
+    const a = parseColor(cm[1]);
+    const b = parseColor(cm[3]);
+    if (a && b) {
+      const m = mix(a, b, Math.max(0, Math.min(1, Number(cm[2]) / 100)));
+      return { r: clamp255(m.r), g: clamp255(m.g), b: clamp255(m.b) };
     }
   }
 
@@ -154,120 +170,123 @@ export function parseColor(input: string): Rgb | null {
 }
 
 function toHex({ r, g, b }: Rgb): string {
-  const part = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+  const part = (n: number): string => clamp255(n).toString(16).padStart(2, "0");
   return `#${part(r)}${part(g)}${part(b)}`;
 }
 
-function mix(a: Rgb, b: Rgb, weight: number): Rgb {
-  return {
-    r: a.r * weight + b.r * (1 - weight),
-    g: a.g * weight + b.g * (1 - weight),
-    b: a.b * weight + b.b * (1 - weight),
-  };
+function mix(a: Rgb, b: Rgb, w: number): Rgb {
+  return { r: a.r * w + b.r * (1 - w), g: a.g * w + b.g * (1 - w), b: a.b * w + b.b * (1 - w) };
 }
 
-/** Relative luminance per WCAG — used to pick a readable foreground. */
 function luminance({ r, g, b }: Rgb): number {
-  const channel = (v: number): number => {
-    const c = v / 255;
+  const ch = (v: number): number => {
+    const c = clamp255(v) / 255;
     return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
   };
-  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+  return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
 }
 
 export function resolveAccentColor(): string {
   const config = getSiteConfig();
-  const candidates = [
-    config.accentColor,
-    window.OPENLIST_CONFIG?.main_color ?? "",
-    "#0a84ff",
-  ];
-  for (const candidate of candidates) {
+  for (const candidate of [config.accentColor, window.OPENLIST_CONFIG?.main_color ?? "", "#0a84ff"]) {
     if (candidate && parseColor(candidate)) return candidate;
   }
   return "#0a84ff";
 }
 
-/** Write `--ol-accent*` custom properties derived from the accent colour. */
-export function applyAccentColor(): void {
-  const accentRaw = resolveAccentColor();
-  const accent = parseColor(accentRaw);
-  const root = document.documentElement;
-  if (!accent) return;
-
-  const isDark = currentTheme === "dark";
-  const surface = isDark ? { r: 24, g: 26, b: 32 } : { r: 255, g: 255, b: 255 };
-  const accentSoft = mix(accent, surface, isDark ? 0.26 : 0.14);
-  const accentSoftStrong = mix(accent, surface, isDark ? 0.38 : 0.22);
-  const accentFg = luminance(accent) > 0.55 ? "#101114" : "#ffffff";
-
-  root.style.setProperty("--ol-accent", toHex(accent));
-  root.style.setProperty("--ol-accent-raw", accentRaw);
-  root.style.setProperty("--ol-accent-soft", toHex(accentSoft));
-  root.style.setProperty("--ol-accent-soft-strong", toHex(accentSoftStrong));
-  root.style.setProperty("--ol-accent-fg", accentFg);
-  root.style.setProperty("--ol-accent-rgb", `${Math.round(accent.r)} ${Math.round(accent.g)} ${Math.round(accent.b)}`);
+function contrastRatio(a: Rgb, b: Rgb): number {
+  const l1 = luminance(a);
+  const l2 = luminance(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
-/* -------------------------------------------------------------------------- */
-/*                              meta theme-color                              */
-/* -------------------------------------------------------------------------- */
+export function applyAccentColor(): void {
+  const accent = parseColor(resolveAccentColor());
+  if (!accent) return;
 
-/** Keep the OS status bar in lockstep with the chrome background. */
+  const hex = toHex(accent);
+  const isDark = currentTheme === "dark";
+  const surface = isDark ? { r: 19, g: 22, b: 30 } : { r: 255, g: 255, b: 255 };
+  const soft = mix(accent, surface, isDark ? 0.16 : 0.12);
+  const softStrong = mix(accent, surface, isDark ? 0.24 : 0.19);
+  const bgs: Rgb[] = [
+    surface,
+    isDark ? { r: 12, g: 14, b: 20 } : { r: 243, g: 245, b: 249 },
+    isDark ? { r: 24, g: 21, b: 18 } : { r: 250, g: 246, b: 238 },
+    mix(accent, isDark ? { r: 21, g: 24, b: 33 } : { r: 255, g: 255, b: 255 }, 0.14),
+    soft,
+    softStrong,
+  ];
+  const target = isDark ? { r: 255, g: 255, b: 255 } : { r: 8, g: 12, b: 20 };
+  let textTone = accent;
+  for (let i = 0; i < 16; i++) {
+    if (bgs.every((bg) => contrastRatio(textTone, bg) >= 4.65)) break;
+    textTone = mix(textTone, target, 0.76);
+  }
+  const accentLum = luminance(accent);
+  const darkHover = (accentLum <= 0.179 && accentLum > 0.035) || accentLum > 0.45;
+  const hover = mix(accent, darkHover ? { r: 0, g: 0, b: 0 } : { r: 255, g: 255, b: 255 }, 0.86);
+  const style = document.documentElement.style;
+  const pairs: ReadonlyArray<readonly [string, string]> = [
+    ["--ol-accent", hex],
+    ["--ol-accent-hover", toHex(hover)],
+    ["--ol-accent-raw", hex],
+    ["--ol-accent-soft", toHex(soft)],
+    ["--ol-accent-soft-strong", toHex(softStrong)],
+    ["--ol-accent-fg", luminance(accent) > 0.179 ? "#000000" : "#ffffff"],
+    ["--ol-accent-text", toHex(textTone)],
+    ["--ol-accent-rgb", `${clamp255(accent.r)} ${clamp255(accent.g)} ${clamp255(accent.b)}`],
+  ];
+  for (const [k, v] of pairs) style.setProperty(k, v);
+}
+
+export function clearThemeInlineStyles(): void {
+  const style = document.documentElement.style;
+  for (const prop of ACCENT_PROPS) style.removeProperty(prop);
+  style.removeProperty("color-scheme");
+  if (createdThemeMeta) {
+    createdThemeMeta.remove();
+    createdThemeMeta = null;
+  } else if (originalThemeMetaContent !== null) {
+    const existing = query<HTMLMetaElement>(SELECTORS.metaThemeColor);
+    if (existing) existing.content = originalThemeMetaContent;
+  }
+  originalThemeMetaContent = null;
+}
+
 export function syncMetaThemeColor(): void {
-  const styles = getComputedStyle(document.documentElement);
-  const chrome = styles.getPropertyValue("--ol-chrome-bg").trim();
+  const chrome = getComputedStyle(document.documentElement).getPropertyValue("--ol-chrome-bg").trim();
   const parsed = parseColor(chrome);
   const color = parsed ? toHex(parsed) : currentTheme === "dark" ? "#14161b" : "#ffffff";
 
-  let meta = document.querySelector<HTMLMetaElement>(SELECTORS.metaThemeColor);
+  let meta = query<HTMLMetaElement>(SELECTORS.metaThemeColor);
   if (!meta) {
     meta = document.createElement("meta");
     meta.name = "theme-color";
     document.head.appendChild(meta);
+    createdThemeMeta = meta;
+  } else if (!createdThemeMeta && originalThemeMetaContent === null) {
+    originalThemeMetaContent = meta.getAttribute("content") ?? "";
   }
   if (meta.content !== color) meta.content = color;
 }
 
-/* -------------------------------------------------------------------------- */
-/*                                Colour mode                                 */
-/* -------------------------------------------------------------------------- */
-
-function writeHopeColorMode(resolved: "light" | "dark"): void {
-  try {
-    window.localStorage.setItem(HOPE_COLOR_MODE_KEY, resolved);
-  } catch {
-    // ignore
-  }
-}
-
-function applyHopeDarkClass(dark: boolean): void {
-  const html = document.documentElement;
-  const body = document.body;
-  html.classList.toggle("hope-ui-dark", dark);
-  html.classList.toggle("hope-ui-light", !dark);
-  body?.classList.toggle("hope-ui-dark", dark);
-  body?.classList.toggle("hope-ui-light", !dark);
-  html.style.colorScheme = dark ? "dark" : "light";
-}
-
-/**
- * Switch light/dark, staying in sync with Hope UI.
- *
- * Hope UI persists the choice under `hope-ui-color-mode` and reflects it with
- * the `.hope-ui-dark` class. We write both, so the native components and the
- * theme never disagree.
- */
 export function setColorMode(mode: ColorModePreference): void {
   const dark = mode === "dark" || (mode === "system" && prefersDarkScheme());
   const resolved: "light" | "dark" = dark ? "dark" : "light";
   applyingInternal = true;
   lastWrittenHopeMode = resolved;
   try {
-    // Hope UI only understands "light" | "dark" in hope-ui-color-mode; writing "system"
-    // causes Hope UI to fall back to light mode after late hydration in a fresh PWA.
-    writeHopeColorMode(resolved);
-    applyHopeDarkClass(dark);
+    lsSet(HOPE_COLOR_MODE_KEY, resolved);
+    if (mode === "system") lsSet(HOPE_AUTO_SYNC_KEY, resolved);
+    else lsDel(HOPE_AUTO_SYNC_KEY);
+    const html = document.documentElement;
+    const body = document.body;
+    html.classList.toggle("hope-ui-dark", dark);
+    html.classList.toggle("hope-ui-light", !dark);
+    body?.classList.toggle("hope-ui-dark", dark);
+    body?.classList.toggle("hope-ui-light", !dark);
+    html.style.colorScheme = resolved;
     syncTheme();
   } finally {
     applyingInternal = false;
@@ -282,13 +301,9 @@ export function startThemeSync(): void {
   document.documentElement.dataset.olTheme = currentTheme;
   applyAccentColor();
 
-  // Only watch `class` (for `.hope-ui-dark`) — watching `style` would re-fire
-  // on every sidebar resize frame or CSS custom-property write.
-  observer = new MutationObserver(() => syncTheme());
+  observer = new MutationObserver(syncTheme);
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-  if (document.body) {
-    observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
-  }
+  if (document.body) observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
 
   if (typeof window.matchMedia === "function") {
     const mql = window.matchMedia("(prefers-color-scheme: dark)");
@@ -296,21 +311,28 @@ export function startThemeSync(): void {
       if (getUserPrefs().colorMode === "system") setColorMode("system");
       else syncTheme();
     };
-    mql.addEventListener("change", onChange);
-    mediaUnsubscribe = () => mql.removeEventListener("change", onChange);
+    mediaUnsubscribe = listen(mql, "change", onChange);
   }
 
   syncMetaThemeColor();
-  window.requestAnimationFrame(() => syncMetaThemeColor());
+  themeRaf = window.requestAnimationFrame(() => {
+    themeRaf = 0;
+    if (started) syncMetaThemeColor();
+  });
 }
 
 export function stopThemeSync(): void {
+  if (themeRaf) {
+    window.cancelAnimationFrame(themeRaf);
+    themeRaf = 0;
+  }
   observer?.disconnect();
   observer = null;
   mediaUnsubscribe?.();
   mediaUnsubscribe = null;
   started = false;
   applyingInternal = false;
+  bootingSystemMode = false;
   lastWrittenHopeMode = null;
   listeners.clear();
 }

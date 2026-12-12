@@ -17,16 +17,22 @@ export function isMounted(name: ModuleName): boolean {
   return mounted.has(name);
 }
 
-/** Mount one module; never throws into the host page. */
+/** Mount one module; never throws into the host page and rolls back partial DOM on failure. */
 export function mountModule(name: ModuleName): void {
   if (mounted.has(name)) return;
   const factory = factories.get(name);
   if (!factory) return;
+  let instance: ModuleLifecycle | undefined;
   try {
-    const instance = factory();
+    instance = factory();
     instance.mount();
     mounted.set(name, instance);
   } catch (err) {
+    try {
+      instance?.unmount();
+    } catch {
+      /* ignore rollback error */
+    }
     console.error(`[ol-pwa] module "${name}" failed to mount`, err);
   }
 }

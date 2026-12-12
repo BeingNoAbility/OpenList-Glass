@@ -33,6 +33,7 @@ export const SETTINGS = {
   sso_login_enabled: "false",
   allow_user_registration: "false",
   hide_files: "",
+  readme_autorender: "true",
   toc: "",
 };
 

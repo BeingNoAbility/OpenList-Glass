@@ -1,165 +1,182 @@
 # OpenList-Glass
 
-> A native-feel adaptive PWA theme for [OpenList](https://github.com/OpenListTeam/OpenList).
-> One stylesheet + one script: automatically adapts to **Apple HIG / Material 3 / Fluent 2** by OS,
-> ships **4 built-in ambient backdrops**, **auto English / Chinese i18n**, a mobile floating glass dock / bottom sheet / touch gestures,
-> a resizable desktop folder sidebar, and tiered PWA installation — with **zero runtime dependencies**.
+> Make your [OpenList](https://github.com/OpenListTeam/OpenList) feel right at home on every phone, tablet, and desktop.
+> Paste **2 lines of HTML** in OpenList Admin — no backend changes required. Automatically matches **Apple, Android, or Windows** native styling to each visitor's device, with a fast photo Lightbox, thumb-friendly mobile navigation, a resizable desktop folder tree, and home-screen / desktop app install support.
 
 <p align="center">
-  <b>~40 KB gzip</b> · OpenList ≥ 4.2.9 · MIT · Zero Framework Deps · No Backend Changes · 100+ Playwright E2E &amp; Unit Tests
+  <b>~40 KB gzip</b> · OpenList ≥ 4.2.9 · No Backend Changes · 2-Line Setup · Instant Clean Uninstall · MIT
 </p>
 
 <p align="center">
-  <a href="https://beingnoability.github.io/OpenList-Glass/demo/">Live Demo</a> · <a href="https://beingnoability.github.io/OpenList-Glass/">Config Generator</a> · English · <a href="./README.md">简体中文</a>
+  <a href="https://beingnoability.github.io/OpenList-Glass/demo/">Live Demo</a> · <a href="https://beingnoability.github.io/OpenList-Glass/">Visual Config Generator</a> · English · <a href="./README.md">简体中文</a>
 </p>
 
-| Desktop · Apple HIG (Light) | Desktop · Fluent 2 (Dark + Drawer) |
+| Desktop · Apple Style (Light) | Desktop · Windows Style (Dark + Appearance Panel) |
 | :---: | :---: |
 | ![Desktop Apple HIG Light](./docs/screenshots/desktop-apple-light.png) | ![Desktop Fluent 2 Dark](./docs/screenshots/desktop-fluent-dark.png) |
 
-| Mobile · Apple HIG (Dark · Glass Dock) | Mobile · Material 3 (Light · Tonal + FAB) |
+| Mobile · Apple Style (Dark · Floating Glass Dock) | Mobile · Android Style (Light · Soft Rounded Cards) |
 | :---: | :---: |
 | <img src="./docs/screenshots/mobile-apple-dark.png" width="280" alt="Mobile Apple HIG Dark" /> | <img src="./docs/screenshots/mobile-material-light.png" width="280" alt="Mobile Material 3 Light" /> |
 
 ---
 
-## Quick Start (2 Lines)
+## Quick Start in 2 Lines
 
-Requires **OpenList ≥ 4.2.9** (best on ≥ 4.2.10). Open OpenList Admin → **Settings → Global → Custom head** (`customize_head`) and paste (pinning an explicit version like `@1.1.1` is recommended for production):
+Works with **OpenList ≥ 4.2.9** (4.2.10 or newer recommended).
+
+Open OpenList Admin → **Settings → Global → Custom head**, paste these two lines, and save (keeping a pinned version like `@1.1.2` is recommended for everyday stability):
 
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.1/dist/openlist-pwa.min.css">
-<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.1/dist/openlist-pwa.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.2/dist/openlist-pwa.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.2/dist/openlist-pwa.min.js"></script>
 ```
 
-Refresh the page. The theme automatically detects the visitor's OS, inherits your site's `main_color`, title, logo, and light/dark mode (bi-directionally synced with Hope UI), and mounts its own UI inside `<div id="ol-pwa-root">` as a sibling of SolidJS's `#root` — never mutating SolidJS-managed DOM nodes.
+<details>
+<summary>(Recommended optional) Prevent night-mode white flash on load & catch install prompts early (paste above the 2 lines)</summary>
 
-> **Self-hosting (recommended for LAN / China / air-gapped NAS)**: download `openlist-pwa.min.{css,js}` from [Releases](https://github.com/BeingNoAbility/OpenList-Glass/releases), serve them from your reverse proxy (see the commented `/ol-pwa-assets/` block in [deploy/nginx-pwa.conf](./deploy/nginx-pwa.conf)), and pick **Self-hosted** in the [Config Generator](https://beingnoability.github.io/OpenList-Glass/#generator). If using **Cloudflare Rocket Loader**, add `data-cfasync="false"` to the `<script>` tag.
+```html
+<script>(function(){var b=function(e){if(!window.__OPENLIST_PWA_LOADED__){e.preventDefault();window.__OL_PWA_DEFERRED_PROMPT__=e}};addEventListener("beforeinstallprompt",b,{once:true});window.__OL_PWA_CLEAR_BP__=function(){removeEventListener("beforeinstallprompt",b)};try{var p=JSON.parse(localStorage.getItem("ol_pwa_prefs_v1")||"{}"),h=p.colorMode==="light"||p.colorMode==="dark"||p.colorMode==="system",l=localStorage.getItem("hope-ui-color-mode");if(l&&l===localStorage.getItem("ol_pwa_hope_synced"))l="";var m=h?p.colorMode:(l||"system"),d=m==="dark"||(m==="system"&&matchMedia("(prefers-color-scheme:dark)").matches),v=d?"dark":"light",r=document.documentElement;r.dataset.olTheme=v;r.style.colorScheme=v;r.classList.toggle("hope-ui-dark",d);r.classList.toggle("hope-ui-light",!d);localStorage.setItem("hope-ui-color-mode",v);if(m==="system")localStorage.setItem("ol_pwa_hope_synced",v);else localStorage.removeItem("ol_pwa_hope_synced")}catch(e){}})()</script>
+```
+</details>
 
-Remove those two lines at any time for a 100% clean rollback.
+Refresh your OpenList page and you're all set:
+- **Zero reconfiguration**: automatically picks up your existing site title, logo, theme color, and light/dark mode;
+- **Visitor-friendly controls**: tap **Style** on the mobile bottom bar (or the palette button in the bottom-right dock on desktop/tablet) anytime to switch skins, backdrops, or list spacing;
+- **100% reversible**: leaves your OpenList server and database completely untouched — delete the snippet and refresh anytime to go right back to stock.
+
+> **Tip for home NAS / LAN / offline networks**: download `openlist-pwa.min.css` and `openlist-pwa.min.js` from [Releases](https://github.com/BeingNoAbility/OpenList-Glass/releases), host them locally on your reverse proxy (see [deploy/nginx-pwa.conf](./deploy/nginx-pwa.conf)), and select **Self-hosted** in the [Visual Config Generator](https://beingnoability.github.io/OpenList-Glass/#generator) so your site never depends on public CDNs.
+> Using **Cloudflare Rocket Loader**? Add `data-cfasync="false"` to the `<script>` tag.
 
 ---
 
-## Two Delivery Shapes
+## What Changes for You & Your Visitors?
 
-| | **A. Custom-head injection (Recommended)** | **B. `dist_dir` overlay package** |
+### 1. Three Native Device Styles, Chosen Automatically
+
+Visitors automatically see a design language that matches the device in their hands — and can switch anytime:
+
+| Style | Matched Devices | Look & Feel |
 | :--- | :--- | :--- |
-| Install | Paste 2 lines in Admin → Custom head | Extract archive & point OpenList `dist_dir` to it |
-| First-paint FOUC | Optional 1-line dark pre-paint via generator | Built-in dark pre-paint + versioned same-origin `?v=` assets |
-| `/@manage` admin | Untouched by design | Light color/radius polish (shortcuts, gestures & sheet styles isolated) |
-| `index.html` meta | Patched at runtime | Baked in at build time (`viewport-fit=cover`) |
-| Upgrade | Bump version tag or update 2 local files | **Must update archive whenever upgrading OpenList** |
+| **Apple HIG** | iPhone / iPad / Mac | Translucent frosted glass cards, clean large-title breadcrumbs, and a floating capsule dock on mobile |
+| **Material 3** | Android / ChromeOS | Soft color-tinted surfaces derived from your accent color, rounded cards, pill search bar, and floating action button |
+| **Fluent 2** | Windows / Linux PCs | Crisp Windows 11 Explorer-style list headers, subtle translucent top bar, and clean left accent highlights |
 
-Download `openlist-pwa-dist-<upstream>.tar.gz` from [Releases](https://github.com/BeingNoAbility/OpenList-Glass/releases), extract it, set `dist_dir` in OpenList `config.json` to that folder (with `cdn: ""`; Docker users can bind-mount it read-only as `/opt/openlist/dist:ro`). The build script hard-asserts all **9 Go backend placeholders** in `index.html` so a broken overlay can never ship.
+Includes **4 built-in ambient backgrounds** (*Aurora*, *Soft Mesh*, *Warm Paper*, and *Minimal Clean*), plus support for your own custom wallpaper image, adjustable dimness, and blur strength.
 
-> **Option B maintenance note**: setting `dist_dir` pins OpenList's frontend files to that archive's upstream version — remember to update the overlay archive when upgrading OpenList itself, or prefer **Option A (self-hosted 2 files)** for zero upgrade coupling.
-> **Versioning**: npm / jsDelivr uses the theme's SemVer (e.g. `openlist-glass@1.1.1`), while GitHub Release tags (e.g. `v4.2.10-pwa.12`) track validated builds against upstream `OpenList-Frontend` releases and ship the corresponding `dist_dir` archive.
+### 2. Smooth, Instant Photo Lightbox
+
+- Tap any image in List, Grid, or Image view to open a full-screen gallery right where you are — no extra page loads;
+- Loads photos on demand so folders with hundreds of high-res pictures stay snappy;
+- **On phones**: pinch to zoom, double-tap to zoom, swipe down to close, or press the Android back button;
+- **On desktops**: mouse-wheel zoom, drag to pan, press `R` to rotate, or download the original photo in one click;
+- Works seamlessly inside password-protected folders, and steps out of the way automatically during batch file selection or on public share links.
+
+### 3. Thumb-Friendly on Phones, Productive on Big Screens
+
+- **On phones**: keeps *Back*, *Search*, *Favorites & Recent*, and *Style* right under your thumb in a floating bottom bar that tucks away as you scroll and clears the bottom audio player; dialogs open as smooth bottom drawers you can swipe down to close, paired with pull-to-refresh and edge swipe-back when installed to your home screen.
+- **On desktops & tablets**: adds a **resizable left folder tree with Favorites and Recent folders** so jumping across deep directories takes one click, merges floating tools into a single tidy bottom-right dock, keeps huge folders scrolling smoothly, and adds handy keyboard shortcuts (press `Shift + ?` anytime to see the shortcut cheat sheet).
+- **Automatic English & Chinese UI**: follows OpenList or browser language out of the box, or locks to your preferred language.
+
+### 4. Install as an App on Phone or Desktop
+
+- **Out of the box**: gives visitors clear, step-by-step guidance to install your OpenList onto their desktop or phone home screen, with seamless status-bar color matching in light and dark modes.
+- **Optional offline shell (for Nginx / Caddy users)**: extract `optional-pwa-kit.tar.gz` from Releases into a separate read-only folder (such as `/opt/openlist/pwa-assets` — **never** inside OpenList's `data` folder where `config.json` and `data.db` live), apply [deploy/nginx-pwa.conf](./deploy/nginx-pwa.conf) or [deploy/caddy-pwa.conf](./deploy/caddy-pwa.conf), and set `swUrl: "/sw.js"` for faster repeat launches and a friendly offline screen. Want to turn it off later? Click **1-Click Rollback (`unregister`)** in the [Config Generator](https://beingnoability.github.io/OpenList-Glass/#generator).
 
 ---
 
-## What You Get
+## Choosing Between the Two Install Options
 
-### 1. Three Distinct OS Skins
-
-| Skin | Auto-matched OS | Signature Look & Feel |
+| | **Option A: Paste 2 Lines in Custom Head (Recommended)** | **Option B: Local `dist_dir` Package** |
 | :--- | :--- | :--- |
-| **Apple HIG** | iOS / iPadOS / macOS | 76% frosted glass cards with specular top rim, Large Title breadcrumbs, 0.5px inset grouped row dividers, and an **iOS 18 floating glass dock** on mobile |
-| **Material 3** | Android / ChromeOS | Expressive tonal surface containers, 24px card radii, pill search bar, **solid accent Squircle FAB**, and 56px M3 Navigation Bar active pill |
-| **Fluent 2** | Windows / Linux / Desktop | Win11 Explorer table header strip, Mica translucent chrome, crisp 1px hover borders, and **3px left accent bars** |
+| Setup | Paste 2 lines in Admin → Custom head | Extract release archive & point OpenList `dist_dir` to it |
+| When upgrading OpenList | **Zero maintenance** — keeps working automatically | Update the archive whenever you upgrade OpenList |
+| `/@manage` admin pages | Kept stock | Light color & rounded-corner polish |
+| How to uninstall | Delete the snippet in Admin and refresh | Set `"dist_dir": ""` in `config.json` and restart OpenList |
 
-### 2. Built-in Ambient Backdrops, Custom Wallpapers & Glass Control
-
-- **4 zero-config ambient backdrops**: `aurora` (default), `mesh`, `paper`, and `clean` — pure CSS with zero external requests, adapting to light and dark modes.
-- **Site-owner controls**: custom `wallpaperUrl` (protocol-validated & CSS-escaped), `wallpaperOpacity`, `glassStrength` (`off` / `subtle` / `normal` / `strong`), and opt-in GPU-composited `backdropMotion` (respects `prefers-reduced-motion`).
-
-### 3. Native Interactions, Zero-Lag Lightbox & Large-Folder Guard
-
-- **Native Image Lightbox**: tap any photo in List, Grid, or Image view to open an immersive viewer without route jumps — loads 1 active image (+1 adjacent lazy preload after settle), supports swipe-down dismiss, pinch-midpoint/wheel/double-tap focal zoom, quick 90° rotation (`R`), cross-origin-safe original download, tap-to-hide chrome, Android hardware back button handling, and password-protected folders (`browser-password` cookie + `?pwd=`), while cleanly yielding to multi-select, active checkbox dblclick mode, and `/@s/` share routes.
-- **Auto i18n (`en` / `zh`)**: matches OpenList / browser language (defaults to English for other locales), or pin via `lang: "en" | "zh"`.
-- **Mobile-first ergonomics**: bottom tab bar (auto-hides on scroll down, resets on route change, detects Media library & clears the persistent music player bar), native modals as scrollable Bottom Sheets, **real swipe-down dismiss** on theme sheets, 48px touch targets, desktop `Ctrl K` hidden on phones, damped pull-to-refresh on touch devices, and **standalone PWA-only** edge swipe-back (never fights mobile Safari/Edge gestures).
-- **Desktop & tablet productivity**: resizable persistent folder tree sidebar (`200–360px`, lightweight `/api/fs/dirs` with direct HTTP fallback for v4.2.9, auto-expands current path, removable favorites/recent entries with one-click clear, yields on `/@media`), a **unified bottom-right glass dock** on ≥769px viewports (merging Favorites, Appearance, and OpenList's native More toolbar), large-folder `content-visibility: auto` throttling (≥120 items), and keyboard shortcuts (`Ctrl/Cmd+K`, `Alt+←`, `Ctrl/Cmd+B`, `Ctrl/Cmd+,`, `Shift+?`, `R` on folders, layered `Esc`) isolated away from `/@manage`.
-
-### 4. Tiered PWA Unlock
-
-- **Works out of the box (no SW, no proxy changes)**: injects `viewport-fit=cover`, Apple PWA meta tags, live `<meta name="theme-color">` sync, and friendly localized install guidance (one-click Chromium prompt / iOS Safari steps / Safari prompt on iOS Chrome & Edge). Service Worker probing is opt-in (`swUrl: ""` by default) so standard deployments produce zero extra requests and a 100% clean console.
-- **Full PWA (optional reverse-proxy kit)**: extract `public/optional-pwa/` (or `optional-pwa-kit.tar.gz` from Releases) into a dedicated read-only folder (e.g. `/opt/openlist/pwa-assets` — **never** `/opt/openlist/data` where `config.json` and `data.db` live), apply [deploy/nginx-pwa.conf](./deploy/nginx-pwa.conf) or [deploy/caddy-pwa.conf](./deploy/caddy-pwa.conf), and set `swUrl: "/sw.js"` (set `swUrl: "unregister"` later to cleanly remove registered SWs).
-  - The templates keep OpenList's dynamic `/manifest.json` active by default so your custom site name, logo, accent color, and sub-path stay intact; uncomment the static `/manifest.json` override only after customizing `manifest.webmanifest`.
-  - `sw.js` strictly bypasses `/api/*`, `/d/*`, `/p/*`, `/dav/*`, `/s3/*`, `/cdn-cgi/*`, all `Range` streaming requests, large editor/WASM bundles, and sensitive routes (`/@manage`, `/@login`, `/@init`, `/@s/`, `/%40s/`), keeping a single bounded cache and full sub-path (`base_path`) compatibility.
+- **Option A** (paired with self-hosting the 2 files on your own proxy if on a home NAS) is the easiest, zero-maintenance choice for almost everyone.
+- If you prefer **Option B**, download `openlist-pwa-dist-<version>.tar.gz` matching your OpenList version from [Releases](https://github.com/BeingNoAbility/OpenList-Glass/releases), extract it, and set `dist_dir` in OpenList's `config.json` to that directory (for Docker, mount it read-only such as `/opt/openlist/dist:ro`, and keep `"cdn": ""` for standard local hosting).
 
 ---
 
-## Configuration (`window.OPENLIST_PWA_CONFIG`)
+## Customizing Defaults (Optional)
 
-Define before the theme `<script>` tag (all fields are optional):
+**Prefer clicking over editing code?** Open the **[Visual Config Generator](https://beingnoability.github.io/OpenList-Glass/#generator)**, pick your default style, wallpaper, glass blur, and feature toggles, and copy the ready-to-paste snippet in one click.
+
+If you'd rather configure by hand, add this block **above** the theme `<script>` tag (every setting is optional — include only what you want to change):
 
 ```html
 <script>
   window.OPENLIST_PWA_CONFIG = {
-    platform: "auto",              // "auto" | "apple" | "material" | "fluent"
-    backdrop: "aurora",            // "aurora" | "mesh" | "paper" | "clean"
-    backdropMotion: false,         // true = subtle GPU-composited ambient drift
-    glassStrength: "normal",       // "off" | "subtle" | "normal" | "strong"
-    density: "comfortable",        // "comfortable" | "compact"
-    lang: "auto",                  // "auto" | "zh" | "en"
-    accentColor: "",               // empty = inherit OpenList main_color
-    wallpaperUrl: "",              // optional wallpaper URL (http/https/relative/data:image)
-    wallpaperOpacity: 0.55,        // scrim opacity (0.05 ~ 0.9; lower = clearer wallpaper)
-    hideFooter: false,
-    enableSwipeBack: true,
-    enablePullToRefresh: true,
-    desktopSidebarDefaultOpen: true,
-    allowUserCustomization: true,  // false = lock visitor controls, keep install card only
-    swUrl: "",                     // opt-in: "/sw.js" (or "/pan/sw.js"), or "unregister" to roll back
+    platform: "auto",              // Default style: "auto" (match device) | "apple" | "material" | "fluent"
+    backdrop: "aurora",            // Default backdrop: "aurora" | "mesh" | "paper" | "clean"
+    backdropMotion: false,         // true = gentle ambient background glow drift
+    glassStrength: "normal",       // Frosted glass blur: "normal" | "subtle" (battery saver) | "strong" | "off"
+    density: "comfortable",        // File row spacing: "comfortable" | "compact" (fit more rows)
+    lang: "auto",                  // Theme UI language: "auto" | "zh" | "en"
+    accentColor: "",               // Custom accent hex (e.g. "#0a84ff"); leave empty to match OpenList's color
+    wallpaperUrl: "",              // Optional custom background wallpaper image URL
+    wallpaperOpacity: 0.55,        // Wallpaper dimness (0.05 ~ 0.9; lower = clearer wallpaper)
+    hideFooter: false,             // true = hide the bottom page footer
+    enableSwipeBack: true,         // Edge swipe-back when installed as a home-screen app
+    enablePullToRefresh: true,     // Pull down to refresh folder contents on touch screens
+    desktopSidebarDefaultOpen: true, // Start with the desktop folder sidebar expanded
+    allowUserCustomization: true,  // false = lock your chosen look & hide visitor style controls
+    swUrl: "",                     // Optional offline helper (needs proxy): "/sw.js", "/pan/sw.js", or "unregister"
     modules: {
-      lightbox: true,              // native image lightbox (yields to multi-select, dblclick & shares)
-      bottomNav: true,
-      appearanceDrawer: true,
-      desktopSidebar: true,
-      gestures: true,
-      shortcuts: true,
-      pwa: true,
-      mediaCompat: true,
+      lightbox: true,              // Full-screen photo Lightbox
+      bottomNav: true,             // Mobile floating bottom bar
+      appearanceDrawer: true,      // Style & appearance drawer
+      desktopSidebar: true,        // Desktop folder tree sidebar
+      gestures: true,              // Mobile touch gestures
+      shortcuts: true,             // Desktop keyboard shortcuts
+      pwa: true,                   // App install helper & status-bar color sync
+      mediaCompat: true,           // Media view & bottom audio player spacing
     },
   };
 </script>
 ```
 
-You can also open `docs/index.html` for an interactive snippet generator.
+---
+
+## Frequently Asked Questions
+
+- **My OpenList runs under a sub-folder like `https://example.com/pan`. Do I need extra settings?**
+  No — the same 2 lines detect your sub-folder automatically. Only if you enable the optional offline Service Worker (`swUrl`), set it to `"/pan/sw.js"` so it stays neatly scoped to `/pan/` without touching other apps on your domain.
+
+- **If multiple people log into different accounts on a shared computer, will their Favorites mix together?**
+  No. Favorites and Recent folders are kept separate per signed-in account and are automatically cleared from the browser whenever someone logs out. Visitors can also reset visual settings anytime via **Reset to defaults** at the bottom of the Appearance panel.
+
+- **Does everything work over home LAN `http://192.168.x.x:5244`?**
+  Yes — all three styles, the photo Lightbox, desktop folder tree, and mobile bottom bar work normally over local HTTP. Only the browser's "Install App" prompt requires a trusted HTTPS domain (a standard browser requirement). For offline/LAN setups, self-hosting the two `.css` / `.js` files locally makes loading instant even without internet access.
+
+- **How can I make it lighter on older phones or low-power laptops?**
+  Set `glassStrength: "subtle"` or `glassStrength: "off"` in your config (or turn off motion effects in the Appearance panel) for maximum battery life and smoothness.
 
 ---
 
-## FAQ
+<details>
+<summary><b>Contributing &amp; Local Build (For Developers)</b></summary>
 
-- **Does it work under a sub-path (`base_path`, e.g. `/pan`)?**
-  Yes. All route, sidebar, bottom-nav, and gesture checks strip `window.OPENLIST_CONFIG.base_path` on exact path boundaries. For optional SW under `/pan`, set `swUrl: "/pan/sw.js"`.
-- **How do visitors reset preferences?**
-  Click **Reset to defaults** in the Appearance drawer, or clear `localStorage["ol_pwa_prefs_v1"]`.
-- **How to optimize for low-end devices?**
-  Set `glassStrength: "subtle"` or `"off"` and keep `backdropMotion: false`.
-
----
-
-## Development
-
-Requires Node.js ≥ 22 (CI runs Node 24):
+Requires Node.js ≥ 22 (CI uses Node 24).
 
 ```bash
 npm ci
-npm run fetch:upstream       # Download genuine OpenList-Frontend Release dist
-npm run test:unit            # Fast Node unit tests for core logic
-npm run typecheck            # Strict TypeScript check
-npm run build                # Output dist/openlist-pwa.min.{js,css}
-npm run sync:docs            # Sync docs/demo/assets and config generator version/size
-npm run dev:mock             # http://127.0.0.1:4173 (real upstream UI + Mock API)
-npm run build:dist-overlay   # Build dist_dir overlay & assert 9 Go placeholders
-npm run check:contract       # Size budget + placeholders + no-innerHTML + SW/icon rules
-npm run test:e2e             # Playwright desktop + mobile E2E suite
-npm run capture:screenshots  # Regenerate docs/screenshots/ showcase images
+npm run fetch:upstream       # Download upstream OpenList-Frontend Release assets for local testing
+npm run dev:mock             # Start local preview at http://127.0.0.1:4173 with mock drive data
+npm run build                # Build dist/openlist-pwa.min.{js,css}
+npm run sync:docs            # Sync docs, live demo assets, and config generator version
+npm run build:dist-overlay   # Build the dist_dir local overlay archive
+npm run test:unit            # Run unit tests
+npm run typecheck            # TypeScript check
+npm run check:contract       # Bundle budget & upstream compatibility checks
+npm run test:e2e             # Run desktop + mobile Chromium automated tests
+npm run test:e2e:webkit      # Run iOS Safari (WebKit) compatibility tests
 ```
 
-Proxy against a live OpenList instance: `DEV_PROXY_TARGET=http://localhost:5244 npm run dev:mock`.
+To test against a live local OpenList server: `DEV_PROXY_TARGET=http://localhost:5244 npm run dev:mock`.
 
----
+</details>
 
 ## License
 

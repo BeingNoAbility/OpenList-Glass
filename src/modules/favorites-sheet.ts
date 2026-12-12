@@ -9,19 +9,20 @@ import {
   subscribeBookmarks,
   toggleFavorite,
 } from "../core/bookmarks";
-import { encodeNavPath, getBridge } from "../core/bridge";
-import { el, getPwaRoot } from "../core/dom-root";
+import { encodeNavPath, getBridge, isSystemAtPath } from "../core/bridge";
+import { el, getPwaRoot, listen } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isMobileViewport, watchMedia } from "../core/platform";
-import { getCurrentFolderTargetPath, onRouteChange } from "../core/route";
+import { getCurrentFolderTargetPath, getCurrentRoute, onRouteChange } from "../core/route";
 import {
-  activateFocusTrap,
   attachSheetDragDismiss,
+  buildSheetShell,
+  captureFocusSelector,
   createDisposer,
   createScrim,
-  popOverlay,
-  pushOverlay,
+  ghostIconBtn,
+  syncModalDom,
   setSheetOpenState,
   showToast,
   type Disposer,
@@ -53,8 +54,8 @@ let favScrim: ReturnType<typeof createScrim> | null = null;
 let releaseTrap: Disposer | null = null;
 let favOpen = false;
 let favTab: "favorites" | "recent" = "favorites";
+let internalBookmarkWrite = false;
 let disposer = createDisposer();
-const unsubs: Array<() => void> = [];
 
 function notifyOpen(next: boolean): void {
   for (const listener of openListeners) {
@@ -68,40 +69,34 @@ function notifyOpen(next: boolean): void {
 
 function setFavOpen(next: boolean): void {
   if (!favSheet || !favScrim || next === favOpen) return;
-  if (next) {
-    pushOverlay("favorites", () => setFavOpen(false), { exclusive: true });
-  } else {
-    popOverlay("favorites");
-  }
   favOpen = next;
-  favSheet.dataset.open = next ? "true" : "false";
-  favSheet.setAttribute("aria-hidden", next ? "false" : "true");
-  favScrim.setOpen(next);
-  setSheetOpenState("favorites", next);
-
-  if (next) {
-    favSheet.removeAttribute("inert");
-    renderFavSheet();
-    releaseTrap = activateFocusTrap(favSheet);
-  } else {
-    releaseTrap?.();
-    releaseTrap = null;
-    favSheet.setAttribute("inert", "");
-  }
+  releaseTrap = syncModalDom("favorites", favSheet, next, () => setFavOpen(false), releaseTrap, favScrim, () => renderFavSheet());
   notifyOpen(next);
 }
 
-function renderFavSheet(restoreSelector?: string): void {
+function runInternalBookmarkWrite(fn: () => void): void {
+  internalBookmarkWrite = true;
+  try {
+    fn();
+  } finally {
+    internalBookmarkWrite = false;
+  }
+}
+
+function renderFavSheet(restoreSelector?: string, fallbackSelector?: string): void {
   if (!favBody) return;
+  const targetSel = restoreSelector || (favOpen ? captureFocusSelector(favBody) : "");
+  const fbSel = fallbackSelector || `[data-fav-tab="${favTab}"]`;
   const bridge = getBridge();
   favBody.replaceChildren();
 
   const current = normalizeBookmarkPath(getCurrentFolderTargetPath());
-  const canStar = !current.startsWith("/@manage") && !current.startsWith("/@login");
+  const route = getCurrentRoute();
+  const canStar = route !== "share" && !isSystemAtPath(current, true);
 
   if (canStar) {
     const actionRow = el("div", { class: "ol-pwa-fav-actions" });
-    const starred = isFavorite(current);
+    const starred = isFavorite(current, true);
     const starBtn = el(
       "button",
       {
@@ -113,7 +108,7 @@ function renderFavSheet(restoreSelector?: string): void {
       [icon("star"), el("span", { text: starred ? t("fav.addedCurrent") : t("fav.addCurrent") })],
     );
     starBtn.addEventListener("click", () => {
-      toggleFavorite(current);
+      runInternalBookmarkWrite(() => toggleFavorite(current, true));
       renderFavSheet('[data-ol-fav-toggle="true"]');
     });
     actionRow.appendChild(starBtn);
@@ -121,7 +116,7 @@ function renderFavSheet(restoreSelector?: string): void {
     if (current !== "/") {
       const homeBtn = el("button", { class: "ol-pwa-btn", type: "button" }, [
         icon("home"),
-        el("span", { text: t("fav.home") }),
+        el("span", { text: t("sidebar.root") }),
       ]);
       homeBtn.addEventListener("click", () => {
         setFavOpen(false);
@@ -133,25 +128,43 @@ function renderFavSheet(restoreSelector?: string): void {
     favBody.appendChild(actionRow);
   }
 
-  // Segmented tab switch: Favorites / Recent
   const seg = el("div", { class: "ol-pwa-segmented", role: "tablist" });
-  for (const key of ["favorites", "recent"] as const) {
+  const tabsOrder = ["favorites", "recent"] as const;
+  for (const key of tabsOrder) {
+    const selected = favTab === key;
     const btn = el("button", {
+      id: `ol-pwa-tab-${key}`,
       type: "button",
       role: "tab",
       "data-fav-tab": key,
-      "aria-selected": favTab === key ? "true" : "false",
+      "aria-selected": selected ? "true" : "false",
+      "aria-controls": "ol-pwa-fav-panel",
+      tabindex: selected ? "0" : "-1",
       text: key === "favorites" ? t("fav.tabFavorites") : t("fav.tabRecent"),
     });
     btn.addEventListener("click", () => {
       favTab = key;
       renderFavSheet(`[data-fav-tab="${key}"]`);
     });
+    btn.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const nextKey = key === "favorites" ? "recent" : "favorites";
+        favTab = nextKey;
+        renderFavSheet(`[data-fav-tab="${nextKey}"]`);
+      }
+    });
     seg.appendChild(btn);
   }
   favBody.appendChild(seg);
 
-  const list = el("div", { class: "ol-pwa-fav-list" });
+  const list = el("div", {
+    id: "ol-pwa-fav-panel",
+    class: "ol-pwa-fav-list",
+    role: "tabpanel",
+    "aria-labelledby": `ol-pwa-tab-${favTab}`,
+  });
   const items = favTab === "favorites" ? getFavorites() : getRecentDirs(8);
 
   if (favTab === "recent" && items.length > 0) {
@@ -162,7 +175,7 @@ function renderFavSheet(restoreSelector?: string): void {
       text: t("recent.clear"),
     });
     clearBtn.addEventListener("click", () => {
-      clearRecentDirs();
+      runInternalBookmarkWrite(() => clearRecentDirs());
       renderFavSheet('[data-fav-tab="recent"]');
       showToast(getPwaRoot(), t("recent.clearedToast"));
     });
@@ -177,7 +190,8 @@ function renderFavSheet(restoreSelector?: string): void {
       }),
     );
   } else {
-    for (const item of items) {
+    for (let rowIdx = 0; rowIdx < items.length; rowIdx++) {
+      const item = items[rowIdx];
       const row = el("div", { class: "ol-pwa-fav-row" });
       const navBtn = el("button", {
         class: "ol-pwa-fav-item",
@@ -201,19 +215,26 @@ function renderFavSheet(restoreSelector?: string): void {
       row.appendChild(navBtn);
 
       const isFav = favTab === "favorites";
-      const rmBtn = el("button", {
-        class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
-        type: "button",
-        "aria-label": isFav ? t("fav.remove") : t("recent.remove"),
-        ...(isFav ? {} : { "data-recent-remove": item.path }),
-      });
-      rmBtn.appendChild(icon("close"));
-      rmBtn.addEventListener("click", () => {
-        if (isFav) removeFavorite(item.path);
-        else removeRecentDir(item.path);
-        renderFavSheet();
-      });
-      row.appendChild(rmBtn);
+      const rmTitle = isFav ? t("fav.remove") : t("recent.remove");
+      const itemName = item.path === "/" ? t("sidebar.root") : item.label;
+      row.appendChild(
+        ghostIconBtn(
+          "close",
+          `${rmTitle} ${itemName}`,
+          () => {
+            runInternalBookmarkWrite(() => {
+              if (isFav) removeFavorite(item.path, true);
+              else removeRecentDir(item.path, true);
+            });
+            const nextIdx = Math.min(rowIdx + 1, items.length - 1);
+            renderFavSheet(
+              `.ol-pwa-fav-row:nth-child(${Math.max(1, nextIdx)}) button.ol-pwa-btn--icon`,
+              `[data-fav-tab="${favTab}"]`,
+            );
+          },
+          isFav ? { title: rmTitle } : { title: rmTitle, "data-recent-remove": item.path },
+        ),
+      );
 
       list.appendChild(row);
     }
@@ -221,40 +242,27 @@ function renderFavSheet(restoreSelector?: string): void {
 
   favBody.appendChild(list);
 
-  if (restoreSelector && favOpen) {
-    favBody.querySelector<HTMLElement>(restoreSelector)?.focus({ preventScroll: true });
+  if (targetSel && favOpen) {
+    (
+      favBody.querySelector<HTMLElement>(targetSel) ??
+      (fbSel ? favBody.querySelector<HTMLElement>(fbSel) : null) ??
+      favSheet
+    )?.focus({ preventScroll: true });
   }
 }
 
 function buildFavSheet(): HTMLElement {
-  const node = el("aside", {
-    class: "ol-pwa-sheet ol-pwa-fav-sheet",
-    "data-form": isMobileViewport() ? "sheet" : "panel",
-    "data-open": "false",
-    role: "dialog",
-    "aria-modal": "true",
-    "aria-label": t("fav.title"),
-    "aria-hidden": "true",
-  });
-
-  node.appendChild(el("div", { class: "ol-pwa-sheet-handle", "aria-hidden": "true" }));
-
-  const head = el("div", { class: "ol-pwa-drawer-head" }, [
-    el("h2", { class: "ol-pwa-sheet-title", text: t("fav.title") }),
-  ]);
-  const close = el("button", {
-    class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
-    type: "button",
-    "aria-label": t("drawer.close"),
-  });
-  close.appendChild(icon("close"));
-  close.addEventListener("click", () => setFavOpen(false));
-  head.appendChild(close);
-  node.appendChild(head);
-
-  favBody = el("div", { class: "ol-pwa-drawer-body" });
-  node.appendChild(favBody);
-  return node;
+  const shell = buildSheetShell(
+    "ol-pwa-fav-sheet",
+    t("fav.title"),
+    null,
+    t("fav.title"),
+    t("drawer.close"),
+    isMobileViewport(),
+    () => setFavOpen(false),
+  );
+  favBody = shell.body;
+  return shell.node;
 }
 
 export function mountFavoritesSheet(): void {
@@ -265,25 +273,25 @@ export function mountFavoritesSheet(): void {
   const root = getPwaRoot();
   favScrim = createScrim(root, () => setFavOpen(false));
   favSheet = buildFavSheet();
-  favSheet.setAttribute("inert", "");
+  favSheet.inert = true;
   root.appendChild(favSheet);
   disposer.add(attachSheetDragDismiss(favSheet, favBody, () => setFavOpen(false)));
 
-  const onOpenFavEvent = (): void => setFavOpen(!favOpen);
-  document.addEventListener("ol-pwa:open-favorites", onOpenFavEvent);
-  disposer.add(() => document.removeEventListener("ol-pwa:open-favorites", onOpenFavEvent));
+  disposer.add(listen(document, "ol-pwa:open-favorites", () => setFavOpen(!favOpen)));
 
-  unsubs.push(
+  disposer.add(
     onRouteChange(() => {
       if (favOpen) renderFavSheet();
     }),
   );
-  unsubs.push(
+  disposer.add(
     subscribeBookmarks(() => {
+      if (internalBookmarkWrite) return;
       if (favOpen) renderFavSheet();
+      else favBody?.replaceChildren();
     }),
   );
-  unsubs.push(
+  disposer.add(
     watchMedia("(max-width: 768px)", () => {
       if (favSheet) favSheet.dataset.form = isMobileViewport() ? "sheet" : "panel";
     }),
@@ -301,8 +309,6 @@ export function unmountFavoritesSheet(): void {
   if (!mounted) return;
   setFavOpen(false);
   mounted = false;
-  for (const unsub of unsubs) unsub();
-  unsubs.length = 0;
   disposer.dispose();
   releaseTrap?.();
   releaseTrap = null;

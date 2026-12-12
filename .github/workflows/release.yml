@@ -2,12 +2,14 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*-pwa.*"
   workflow_call:
     inputs:
       release_tag:
-        description: "Tag to publish (e.g. v4.2.10-pwa.9)"
+        description: "Tag to publish (e.g. v4.2.10-pwa.13)"
         required: true
         type: string
       publish_npm:
@@ -22,13 +24,81 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: release-pipeline
+  cancel-in-progress: false
+
 permissions: {}
 
 jobs:
+  prepare:
+    name: Check release trigger
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      should_release: ${{ steps.check.outputs.should_release }}
+      release_tag: ${{ steps.check.outputs.release_tag }}
+      auto_tag: ${{ steps.check.outputs.auto_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Determine release mode
+        id: check
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          FULL_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          PKG_VER=$(node -p "require('./package.json').version")
+          SHOULD_RELEASE="false"
+          TAG=""
+          AUTO_TAG="false"
+
+          if [ -n "${INPUT_TAG:-}" ]; then
+            SHOULD_RELEASE="true"
+            TAG="${INPUT_TAG}"
+          elif [[ "${FULL_REF}" == refs/tags/* ]]; then
+            SHOULD_RELEASE="true"
+            TAG="${REF_NAME}"
+          elif [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            SHOULD_RELEASE="true"
+            TAG=""
+          elif [ "${FULL_REF}" = "refs/heads/main" ]; then
+            ALREADY_TAGGED=""
+            for t in $(git tag -l "v*-pwa.*" --sort=-version:refname); do
+              T_VER=$(git show "${t}:package.json" 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{console.log(JSON.parse(d).version||"")}catch{}})' || true)
+              if [ "${T_VER}" = "${PKG_VER}" ]; then
+                ALREADY_TAGGED="${t}"
+                break
+              fi
+            done
+            if [ -n "${ALREADY_TAGGED}" ]; then
+              echo "package.json v${PKG_VER} is already released as ${ALREADY_TAGGED} — skipping release pipeline."
+              SHOULD_RELEASE="false"
+            else
+              echo "Detected new unreleased package.json v${PKG_VER} on main — scheduling automated tag & release."
+              SHOULD_RELEASE="true"
+              AUTO_TAG="true"
+            fi
+          fi
+
+          echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "auto_tag=${AUTO_TAG}" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build release artifacts
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     permissions:
       contents: write
       pages: read
@@ -39,28 +109,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 0
 
-      - name: Resolve release tag
-        id: meta
-        env:
-          INPUT_TAG: ${{ inputs.release_tag }}
-          REF_NAME: ${{ github.ref_name }}
-          FULL_REF: ${{ github.ref }}
-        run: |
-          set -euo pipefail
-          if [ -n "${INPUT_TAG:-}" ]; then
-            TAG="${INPUT_TAG}"
-          elif [[ "${FULL_REF}" == refs/tags/* ]]; then
-            TAG="${REF_NAME}"
-          else
-            TAG=""
-          fi
-          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
-          PKG_VER=$(node -p "require('./package.json').version")
-          echo "pkg_version=${PKG_VER}" >> "$GITHUB_OUTPUT"
-          echo "Resolved release tag: ${TAG:-<manual dry-run>} (package v${PKG_VER})"
-
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -74,11 +125,11 @@ jobs:
       - name: Fetch upstream dist
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          PRESET_TAG: ${{ needs.prepare.outputs.release_tag }}
         run: |
           set -euo pipefail
-          if [[ "${RELEASE_TAG:-}" == *-pwa.* ]]; then
-            export UPSTREAM_VERSION="${RELEASE_TAG%-pwa.*}"
+          if [[ "${PRESET_TAG:-}" == *-pwa.* ]]; then
+            export UPSTREAM_VERSION="${PRESET_TAG%-pwa.*}"
             echo "Pinned upstream version from tag: ${UPSTREAM_VERSION}"
           fi
           npm run fetch:upstream
@@ -86,10 +137,41 @@ jobs:
       - run: npm run build:dist-overlay
       - run: npm run check:contract
 
-      - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright browsers (Chromium & WebKit)
+        run: npx playwright install --with-deps chromium webkit
 
       - run: npm run test:e2e
+      - run: npm run test:e2e:webkit
+
+      - name: Finalize & push release tag
+        id: meta
+        env:
+          PRESET_TAG: ${{ needs.prepare.outputs.release_tag }}
+          AUTO_TAG: ${{ needs.prepare.outputs.auto_tag }}
+        run: |
+          set -euo pipefail
+          PKG_VER=$(node -p "require('./package.json').version")
+          TAG="${PRESET_TAG:-}"
+
+          if [ -z "${TAG}" ] && [ "${AUTO_TAG}" = "true" ]; then
+            git fetch origin --tags
+            UP_TAG=$(node -p "require('./.upstream-cache/version.json').tag")
+            BASE="${UP_TAG}-pwa"
+            N=1
+            while git rev-parse "refs/tags/${BASE}.${N}" >/dev/null 2>&1; do
+              N=$((N + 1))
+            done
+            TAG="${BASE}.${N}"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "${TAG}" -m "OpenList-Glass v${PKG_VER} for OpenList-Frontend ${UP_TAG}"
+            git push origin "${TAG}"
+            echo "Created and pushed annotated release tag ${TAG} for v${PKG_VER}"
+          fi
+
+          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "pkg_version=${PKG_VER}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: ${TAG:-<manual dry-run>} (package v${PKG_VER})"
 
       - name: Collect release files
         run: |
@@ -131,30 +213,29 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
           files: release-assets/*
           generate_release_notes: true
           body: |
-            ### Installation
+            ### Quick Setup
 
-            **Option A — zero-touch (2 lines in OpenList's “Custom header” setting, pin a version or self-host for production):**
+            **Option A — Paste 2 lines in OpenList Admin → Settings → Global → Custom head (recommended):**
             ```html
             <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@${{ steps.meta.outputs.pkg_version }}/dist/openlist-pwa.min.css">
             <script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@${{ steps.meta.outputs.pkg_version }}/dist/openlist-pwa.min.js"></script>
             ```
+            *(For home NAS / LAN setups, you can also download `openlist-pwa.min.css` & `openlist-pwa.min.js` below and host them locally — use the [Visual Config Generator](https://beingnoability.github.io/OpenList-Glass/#generator) to generate your snippet in one click.)*
 
-            **Option B — `dist_dir` overlay (built-in dark pre-paint, also themes `/@manage`):**
-            Download `openlist-pwa-dist-*.tar.gz`, extract it and point OpenList's
-            `dist_dir` setting at the extracted folder (with `cdn: ""`).
+            **Option B — Local `dist_dir` package:**
+            Download `openlist-pwa-dist-*.tar.gz`, extract it, and set OpenList's `dist_dir` to that folder (keep `cdn: ""` for standard local hosting; clear `dist_dir: ""` and restart OpenList anytime to restore stock UI).
 
-            **Option C — optional full PWA kit (offline shell + maskable icons):**
-            Extract `optional-pwa-kit.tar.gz` into a dedicated read-only folder (e.g. `/opt/openlist/pwa-assets`)
-            and apply `nginx-pwa.conf` or `caddy-pwa.conf`, then set `swUrl: "/sw.js"` in `OPENLIST_PWA_CONFIG`
-            (set `swUrl: "unregister"` later to cleanly roll back).
+            **Option C — Optional offline PWA kit (for Nginx / Caddy reverse proxies):**
+            Extract `optional-pwa-kit.tar.gz` into a separate read-only folder (e.g. `/opt/openlist/pwa-assets`), apply `nginx-pwa.conf` or `caddy-pwa.conf`, and set `swUrl: "/sw.js"` in `OPENLIST_PWA_CONFIG` (set `swUrl: "unregister"` anytime to roll back).
 
   npm:
     name: Publish to npm (Trusted Publishing OIDC)
     needs: build
-    if: needs.build.outputs.release_tag != '' || inputs.publish_npm
+    if: needs.build.outputs.release_tag != '' && (github.event_name == 'push' || inputs.publish_npm == true)
     runs-on: ubuntu-latest
     permissions:
       contents: read

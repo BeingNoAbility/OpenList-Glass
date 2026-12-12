@@ -7,7 +7,12 @@ on:
     paths:
       - "docs/**"
       - "src/**"
+      - "scripts/**"
+      - "public/**"
       - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - "vite.config.ts"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -22,21 +27,31 @@ concurrency:
 
 jobs:
   build:
-    name: Build docs & live demo artifact
+    name: Gate, build & stage docs artifact
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
 
       - run: npm ci
-      - run: npm run build
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - run: npm run fetch:upstream
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: npm run build:dist-overlay
+      - run: npm run check:contract
 
-      - name: Sync built theme bundle & docs metadata
-        run: npm run sync:docs
+      - name: Install Chromium for Pages deliverable verification
+        run: npx playwright install --with-deps chromium
+
+      - name: Verify overlay, configurator & interactive demo deliverables
+        run: npx playwright test tests/e2e/overlay.spec.ts --project=desktop-chromium
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

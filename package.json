@@ -1,6 +1,6 @@
 {
   "name": "openlist-glass",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": false,
   "type": "module",
   "description": "Native-feel adaptive PWA theme for OpenList (Apple HIG / Material 3 / Fluent), zero runtime dependencies.",
@@ -48,5 +48,8 @@
     "check:contract": "node scripts/check-upstream-contract.mjs",
     "test:e2e": "playwright test --project=desktop-chromium --project=mobile-chromium",
     "test:e2e:webkit": "playwright test --project=mobile-webkit"
+  },
+  "engines": {
+    "node": ">=22.0.0"
   }
 }

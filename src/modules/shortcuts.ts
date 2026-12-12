@@ -1,13 +1,12 @@
 import { getBridge } from "../core/bridge";
 import { getUserPrefs, updateUserPrefs } from "../core/config";
-import { el, getPwaRoot } from "../core/dom-root";
+import { el, getPwaRoot, listen } from "../core/dom-root";
 import { t, type I18nKey } from "../core/i18n";
-import { icon } from "../core/icons";
 import { getCurrentRoute } from "../core/route";
 import type { ModuleLifecycle } from "../types/config";
-import { SELECTORS } from "../core/selectors";
+import { hasVisibleHopeOverlay, SELECTORS } from "../core/selectors";
 import { getAppearanceDrawer } from "./appearance-drawer";
-import { activateFocusTrap, createDisposer, isMacLike, popOverlay, pushOverlay, type Disposer } from "./ui-kit";
+import { canHardReload, createDisposer, ghostIconBtn, isMacLike, requestSearchOpen, syncModalDom, type Disposer } from "./ui-kit";
 
 const SHORTCUTS: Array<{ keys: string[]; labelKey: I18nKey }> = [
   { keys: ["Cmd/Ctrl", "K"], labelKey: "shortcuts.search" },
@@ -21,10 +20,11 @@ const SHORTCUTS: Array<{ keys: string[]; labelKey: I18nKey }> = [
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
+  if (target instanceof HTMLElement && target.isContentEditable) return true;
   if (target.closest(SELECTORS.monacoEditor)) return true;
   const tag = target.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-  return target.closest('[contenteditable="true"]') !== null;
+  return target.closest("[contenteditable]") !== null;
 }
 
 export function createShortcuts(): ModuleLifecycle {
@@ -36,24 +36,9 @@ export function createShortcuts(): ModuleLifecycle {
   let isOpen = false;
 
   function setDialogOpen(next: boolean): void {
-    if (!dialog) return;
-    if (next === isOpen) return;
-    if (next) {
-      pushOverlay("shortcuts", () => setDialogOpen(false), { exclusive: true });
-    } else {
-      popOverlay("shortcuts");
-    }
+    if (!dialog || next === isOpen) return;
     isOpen = next;
-    dialog.dataset.open = next ? "true" : "false";
-    dialog.setAttribute("aria-hidden", next ? "false" : "true");
-    if (next) {
-      dialog.removeAttribute("inert");
-      releaseTrap = activateFocusTrap(dialog);
-    } else {
-      releaseTrap?.();
-      releaseTrap = null;
-      dialog.setAttribute("inert", "");
-    }
+    releaseTrap = syncModalDom("shortcuts", dialog, next, () => setDialogOpen(false), releaseTrap);
   }
 
   function buildDialog(): HTMLElement {
@@ -66,19 +51,12 @@ export function createShortcuts(): ModuleLifecycle {
       "aria-hidden": "true",
     });
 
-    const card = el("div", { class: "ol-pwa-dialog-card" });
-    const head = el("div", { class: "ol-pwa-dialog-head" }, [
-      el("h2", { class: "ol-pwa-dialog-title", text: t("shortcuts.title") }),
+    const card = el("div", { class: "ol-pwa-dialog-card" }, [
+      el("div", { class: "ol-pwa-dialog-head" }, [
+        el("h2", { text: t("shortcuts.title") }),
+        ghostIconBtn("close", t("drawer.close"), () => setDialogOpen(false)),
+      ]),
     ]);
-    const close = el("button", {
-      class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
-      type: "button",
-      "aria-label": t("drawer.close"),
-    });
-    close.appendChild(icon("close"));
-    close.addEventListener("click", () => setDialogOpen(false));
-    head.appendChild(close);
-    card.appendChild(head);
 
     const mac = isMacLike();
     for (const shortcut of SHORTCUTS) {
@@ -101,55 +79,54 @@ export function createShortcuts(): ModuleLifecycle {
   }
 
   function onKeyDown(event: KeyboardEvent): void {
+    if (event.isComposing || event.keyCode === 229 || event.key === "Escape") return;
     const key = event.key;
-    // Escape is handled centrally by the overlay stack in ui-kit.ts.
-    if (key === "Escape") return;
-
-    if (isTypingTarget(event.target)) return;
-
-    // Never hijack admin/login routes (dist_dir overlay loads on /@manage too).
+    const lk = key.toLowerCase();
+    const mod = event.metaKey || event.ctrlKey;
+    const root = document.documentElement;
+    const block = (): void => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    if (root.dataset.olLightbox === "open") {
+      if (mod && lk === "k") block();
+      return;
+    }
+    if (isTypingTarget(event.target) || hasVisibleHopeOverlay()) return;
     const route = getCurrentRoute();
     if (route === "manage" || route === "login") return;
-
-    const mod = event.metaKey || event.ctrlKey;
-
-    if (mod && (key === "k" || key === "K")) {
-      event.preventDefault();
-      bridge.openSearch();
-      return;
-    }
-
-    if (mod && (key === "b" || key === "B")) {
-      event.preventDefault();
-      const prefs = getUserPrefs();
-      updateUserPrefs({ desktopSidebarOpen: !prefs.desktopSidebarOpen });
-      return;
-    }
 
     if (mod && key === ",") {
       event.preventDefault();
       getAppearanceDrawer()?.toggle();
       return;
     }
-
-    if (mod) return;
-
-    if (key === "?" || (event.shiftKey && key === "/")) {
+    if (!mod && (key === "?" || (event.shiftKey && key === "/"))) {
       event.preventDefault();
       setDialogOpen(!isOpen);
       return;
     }
-
+    const isPlainR = !mod && !event.altKey && !event.shiftKey && lk === "r";
+    if (isOpen || root.dataset.olSheet === "true") {
+      if ((mod && (lk === "k" || lk === "b")) || (key === "ArrowLeft" && event.altKey) || isPlainR) block();
+      return;
+    }
+    if (mod) {
+      if (lk === "k") {
+        block();
+        requestSearchOpen();
+      } else if (lk === "b") {
+        event.preventDefault();
+        updateUserPrefs({ desktopSidebarOpen: !getUserPrefs().desktopSidebarOpen });
+      }
+      return;
+    }
     if (key === "ArrowLeft" && event.altKey) {
       event.preventDefault();
       bridge.navigateParent();
-      return;
-    }
-
-    if ((key === "r" || key === "R") && route === "home") {
-      if (event.shiftKey || event.altKey) return;
+    } else if (isPlainR && route === "home") {
       event.preventDefault();
-      bridge.triggerRefresh();
+      bridge.triggerRefresh(canHardReload());
     }
   }
 
@@ -157,10 +134,9 @@ export function createShortcuts(): ModuleLifecycle {
     const root = getPwaRoot();
     dialog = buildDialog();
     root.appendChild(dialog);
-    dialog.setAttribute("inert", "");
+    dialog.inert = true;
 
-    document.addEventListener("keydown", onKeyDown);
-    disposer.add(() => document.removeEventListener("keydown", onKeyDown));
+    disposer.add(listen(document, "keydown", onKeyDown as EventListener, true));
   }
 
   function unmount(): void {

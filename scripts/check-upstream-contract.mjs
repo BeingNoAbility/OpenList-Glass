@@ -3,10 +3,10 @@
  * check-upstream-contract.mjs
  *
  * Post-build guard rails:
- *   1. bundle size budget (gzip) — warn at 35 KB, fail at 50 KB
+ *   1. bundle size budget (gzip) — strict fail at 40 KB (40,960 B)
  *   2. the nine Go placeholders are intact in dist/overlay-dist/index.html
  *   3. the dist_dir tarball exists and contains index.html + the theme bundle
- *   4. the theme bootstrap is present and viewport-fit=cover was applied
+ *   4. the theme bootstrap is present, syntactically valid JS, and viewport-fit=cover was applied
  *
  * Exit code 0 = all good, 1 = blocking failure.
  */
@@ -15,13 +15,14 @@ import { spawnSync } from "node:child_process";
 import { gzipSync } from "node:zlib";
 import path from "node:path";
 import process from "node:process";
+import vm from "node:vm";
 
 const ROOT = process.cwd();
 const DIST = path.join(ROOT, "dist");
 const OVERLAY = path.join(DIST, "overlay-dist");
 
-const WARN_GZIP_BYTES = 40 * 1024;
-const FAIL_GZIP_BYTES = 50 * 1024;
+const WARN_GZIP_BYTES = Math.round(39.5 * 1024);
+const FAIL_GZIP_BYTES = 40 * 1024;
 
 const REQUIRED_PLACEHOLDERS = [
   "cdn: undefined",
@@ -87,11 +88,37 @@ async function checkBundleSizes() {
 
   // Guard the hard rules mechanically.
   const jsText = js.toString("utf8");
+  try {
+    new vm.Script(jsText, { filename: "openlist-pwa.min.js" });
+  } catch (err) {
+    failures.push(`theme JS bundle has a syntax error: ${err.message}`);
+  }
   if (/\.innerHTML\s*=/.test(jsText)) {
     failures.push("theme bundle assigns innerHTML — violates the no-DOM-overwrite rule");
   }
   if (/navigator\.serviceWorker\.register/.test(jsText) && !/HEAD/.test(jsText)) {
     failures.push("service worker is registered without a HEAD probe");
+  }
+
+  const cssText = css.toString("utf8");
+  if (/:(?:is|where)\(\s*[>+~]/.test(cssText)) {
+    failures.push("CSS bundle contains invalid relative selector leading combinator inside :is() or :where()");
+  }
+  for (let idx = cssText.indexOf("calc("); idx !== -1; idx = cssText.indexOf("calc(", idx + 5)) {
+    let depth = 0;
+    let end = idx;
+    for (; end < cssText.length; end++) {
+      if (cssText[end] === "(") depth++;
+      else if (cssText[end] === ")") {
+        depth--;
+        if (depth === 0) break;
+      }
+    }
+    const expr = cssText.slice(idx, end + 1);
+    if (/[0-9a-zA-Z%)][+]|[+][0-9a-zA-Z.(]/.test(expr)) {
+      failures.push(`CSS bundle contains invalid W3C calc() '+' without whitespace: ${expr}`);
+      break;
+    }
   }
 }
 
@@ -112,10 +139,16 @@ async function checkOverlay() {
     notes.push(`overlay: 9/9 Go placeholders intact`);
   }
 
-  if (!html.includes("data-ol-pwa-bootstrap")) {
+  const bootstrapMatch = /<script\s+data-ol-pwa-bootstrap="true">([\s\S]*?)<\/script>/.exec(html);
+  if (!bootstrapMatch) {
     failures.push("overlay index.html is missing the theme bootstrap block");
   } else {
-    notes.push("overlay: theme bootstrap present");
+    try {
+      new vm.Script(bootstrapMatch[1], { filename: "overlay-bootstrap.js" });
+      notes.push("overlay: theme bootstrap present & syntactically valid");
+    } catch (err) {
+      failures.push(`overlay index.html bootstrap script has a JS syntax error: ${err.message}`);
+    }
   }
 
   if (!/viewport-fit\s*=\s*cover/i.test(html)) {
@@ -140,10 +173,15 @@ async function checkTarball() {
     return;
   }
 
-  const tarball = path.join(DIST, entries.sort().at(-1));
+  const withMtime = await Promise.all(
+    entries.map(async (name) => ({ name, mtimeMs: (await stat(path.join(DIST, name))).mtimeMs })),
+  );
+  withMtime.sort((a, b) => a.mtimeMs - b.mtimeMs || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const latestName = withMtime.at(-1).name;
+  const tarball = path.join(DIST, latestName);
   const listing = spawnSync("tar", ["-tzf", tarball], { encoding: "utf8" });
   if (listing.status !== 0) {
-    failures.push(`tarball could not be read: ${entries.at(-1)}`);
+    failures.push(`tarball could not be read: ${latestName}`);
     return;
   }
 
@@ -157,7 +195,7 @@ async function checkTarball() {
   if (!hasCss) failures.push("tarball does not contain the theme CSS bundle");
 
   if (hasIndex && hasJs && hasCss) {
-    notes.push(`tarball: ${entries.at(-1)} (${files.length} entries, index.html + theme bundle present)`);
+    notes.push(`tarball: ${latestName} (${files.length} entries, index.html + theme bundle present)`);
   }
 }
 
@@ -186,6 +224,8 @@ async function checkOptionalAssets() {
       if (!sw.includes(`"${prefix}"`)) failures.push(`sw.js does not block ${prefix} from caching`);
     }
     if (!/headers\.has\("range"\)/i.test(sw)) failures.push("sw.js does not bypass Range requests");
+    if (!/headers\.has\("authorization"\)/i.test(sw)) failures.push("sw.js does not bypass Authorization requests");
+    if (!/no-store\|private/.test(sw)) failures.push("sw.js does not exclude Cache-Control: no-store/private responses");
     if (!/method\s*!==\s*"GET"/i.test(sw)) failures.push("sw.js does not bypass non-GET requests");
     if (/\.catch\(\(\)\s*=>\s*cached\s*\)/.test(sw)) {
       failures.push("sw.js static fallback may resolve to undefined when offline and uncached");
@@ -199,13 +239,21 @@ async function checkOptionalAssets() {
     if (/openlist-glass@[0-9]+\.[0-9]+\.[0-9]+/.test(wf)) {
       failures.push(".github/workflows/release.yml hardcodes a static openlist-glass@x.y.z version");
     }
+    if (
+      /github\.event_name\s*!=\s*'workflow_call'/.test(wf) ||
+      /if:\s*needs\.build\.outputs\.release_tag\s*!=\s*''\s*\|\|\s*inputs\.publish_npm\b/.test(wf)
+    ) {
+      failures.push(".github/workflows/release.yml short-circuits publish_npm: false on workflow_call");
+    }
   }
 
   // Verify docs/demo/assets stays in sync with dist/.
   for (const file of ["openlist-pwa.min.js", "openlist-pwa.min.css"]) {
     const distFile = path.join(DIST, file);
     const demoFile = path.join(ROOT, "docs/demo/assets", file);
-    if ((await exists(distFile)) && (await exists(demoFile))) {
+    if (!(await exists(demoFile))) {
+      failures.push(`missing demo asset: docs/demo/assets/${file} (run \`npm run sync:docs\`)`);
+    } else if (await exists(distFile)) {
       const a = await readFile(distFile);
       const b = await readFile(demoFile);
       if (!a.equals(b)) {

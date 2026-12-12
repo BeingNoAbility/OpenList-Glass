@@ -17,7 +17,7 @@
  *   GITHUB_TOKEN    optional, lifts the anonymous GitHub API rate limit
  */
 import { createWriteStream } from "node:fs";
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { spawnSync } from "node:child_process";
@@ -123,8 +123,18 @@ function extract(tarball, targetDir) {
 /** The upstream tarball may or may not contain a top-level `dist/` folder. */
 async function normalizeDistLayout() {
   if (await exists(path.join(DIST_DIR, "index.html"))) return DIST_DIR;
-  // Case: tarball extracted straight into .upstream-cache/dist (already correct)
-  if (await exists(path.join(CACHE_DIR, "index.html"))) return CACHE_DIR;
+  const nested = path.join(DIST_DIR, "dist");
+  if (await exists(path.join(nested, "index.html"))) {
+    const tmpNested = path.join(CACHE_DIR, "__nested_dist__");
+    await rm(tmpNested, { recursive: true, force: true });
+    await rename(nested, tmpNested);
+    for (const entry of await readdir(tmpNested)) {
+      await rm(path.join(DIST_DIR, entry), { recursive: true, force: true });
+      await rename(path.join(tmpNested, entry), path.join(DIST_DIR, entry));
+    }
+    await rm(tmpNested, { recursive: true, force: true });
+    return DIST_DIR;
+  }
   throw new Error(
     "extracted upstream archive does not contain index.html at dist/index.html — layout changed upstream",
   );

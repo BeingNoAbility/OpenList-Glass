@@ -1,3 +1,4 @@
+import { listen } from "./dom-root";
 import type { ResolvedPlatform } from "../types/config";
 
 const MOBILE_MEDIA = "(max-width: 768px)";
@@ -76,6 +77,5 @@ export function watchMedia(query: string, cb: (matches: boolean) => void): () =>
   if (typeof window.matchMedia !== "function") return () => undefined;
   const mql = window.matchMedia(query);
   const handler = (event: MediaQueryListEvent): void => cb(event.matches);
-  mql.addEventListener("change", handler);
-  return () => mql.removeEventListener("change", handler);
+  return listen(mql, "change", handler as EventListener);
 }

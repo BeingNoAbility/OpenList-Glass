@@ -3,27 +3,82 @@
  * helpers and the small `disposer` pattern every module uses.
  */
 
-import { el, trapFocus } from "../core/dom-root";
+import { getBridge } from "../core/bridge";
+import { el, getPwaRoot, listen, trapFocus } from "../core/dom-root";
+import { icon } from "../core/icons";
+import { getCurrentRoute, hasFolderContainer, onAppDomChange } from "../core/route";
+import { hasVisibleHopeOverlay, query, SELECTORS } from "../core/selectors";
 
 export type Disposer = () => void;
 
-export function createDisposer(): { add(fn: Disposer): void; dispose(): void } {
+export function createDisposer(): { add(...items: Disposer[]): void; dispose(): void } {
   const fns: Disposer[] = [];
   return {
-    add(fn) {
-      fns.push(fn);
+    add(...items) {
+      fns.push(...items);
     },
     dispose() {
       while (fns.length) {
         const fn = fns.pop();
         try {
           fn?.();
-        } catch (err) {
-          console.warn("[ol-pwa] disposer failed", err);
+        } catch {
+          /* ignore */
         }
       }
     },
   };
+}
+
+export function buildSheetShell(
+  cls: string,
+  title: string,
+  titleCls: string | null,
+  ariaLabel: string,
+  closeLabel: string,
+  mobile: boolean,
+  onClose: () => void,
+): { node: HTMLElement; body: HTMLElement } {
+  const body = el("div", { class: "ol-pwa-drawer-body" });
+  const node = el(
+    "aside",
+    {
+      class: `ol-pwa-sheet ${cls}`,
+      "data-form": mobile ? "sheet" : "panel",
+      "data-open": "false",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": ariaLabel,
+      "aria-hidden": "true",
+    },
+    [
+      el("div", { class: "ol-pwa-sheet-handle", "aria-hidden": "true" }),
+      el("div", { class: "ol-pwa-drawer-head" }, [
+        el("h2", { class: titleCls, text: title }),
+        ghostIconBtn("close", closeLabel, onClose),
+      ]),
+      body,
+    ],
+  );
+  return { node, body };
+}
+
+export function ghostIconBtn(
+  iconName: Parameters<typeof icon>[0],
+  label: string,
+  onClick: () => void,
+  extra?: Record<string, string>,
+): HTMLButtonElement {
+  const btn = el("button", {
+    class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
+    type: "button",
+    "aria-label": label,
+    title: label,
+    ...extra,
+  });
+  btn.appendChild(icon(iconName));
+  btn.addEventListener("click", onClick);
+  return btn;
 }
 
 /* --------------------------------- scrim ---------------------------------- */
@@ -42,8 +97,7 @@ export function createScrim(container: HTMLElement, onDismiss: () => void): Scri
     "aria-hidden": "true",
   });
 
-  const onClick = (): void => onDismiss();
-  node.addEventListener("click", onClick);
+  const off = listen(node, "click", () => onDismiss());
   container.appendChild(node);
 
   return {
@@ -52,7 +106,7 @@ export function createScrim(container: HTMLElement, onDismiss: () => void): Scri
       node.dataset.open = open ? "true" : "false";
     },
     destroy() {
-      node.removeEventListener("click", onClick);
+      off();
       node.remove();
     },
   };
@@ -63,33 +117,120 @@ export function createScrim(container: HTMLElement, onDismiss: () => void): Scri
 let toastNode: HTMLElement | null = null;
 let toastTimer = 0;
 
-export function showToast(container: HTMLElement, message: string, duration = 1800): void {
+export function ensureToastRegion(container: HTMLElement): HTMLElement {
   if (!toastNode || !toastNode.isConnected) {
     toastNode = el("div", { class: "ol-pwa-toast", "data-open": "false", role: "status", "aria-live": "polite" });
     container.appendChild(toastNode);
   }
-  toastNode.textContent = message;
-  toastNode.dataset.open = "true";
+  return toastNode;
+}
+
+export function showToast(container: HTMLElement, message: string, duration = 1800): void {
+  const node = ensureToastRegion(container);
+  node.textContent = message;
+  node.dataset.open = "true";
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
-    if (toastNode) toastNode.dataset.open = "false";
+    if (toastNode) {
+      toastNode.dataset.open = "false";
+      toastNode.textContent = "";
+    }
   }, duration);
+}
+
+export function captureFocusSelector(container: HTMLElement): string {
+  const a = document.activeElement;
+  if (!(a instanceof HTMLElement) || !container.contains(a)) return "";
+  for (const k of ["id", "data-value", "data-fav-tab", "data-fav-path", "data-ol-fav-toggle", "data-ol-recent-clear", "role"]) {
+    const v = a.getAttribute(k);
+    if (v) return `[${k}="${CSS.escape(v)}"]`;
+  }
+  return a.tagName === "BUTTON" ? "button" : "";
 }
 
 /* ------------------------------- focus trap -------------------------------- */
 
+const activeTraps = new Set<HTMLElement>();
+
+export function hasActiveFocusTrap(): boolean {
+  return activeTraps.size > 0;
+}
+
+export function syncBackgroundInert(): void {
+  const topPanel = Array.from(activeTraps).pop() ?? null;
+  const appRoot = query(SELECTORS.appRoot);
+  if (appRoot instanceof HTMLElement) appRoot.inert = topPanel !== null;
+  for (const child of Array.from(getPwaRoot().children)) {
+    if (
+      !(child instanceof HTMLElement) ||
+      child.classList.contains("ol-pwa-scrim") ||
+      child.getAttribute("role") === "status"
+    ) {
+      continue;
+    }
+    if (topPanel && child !== topPanel && !child.contains(topPanel)) {
+      child.inert = true;
+    } else if ("open" in child.dataset) {
+      child.inert = child.dataset.open !== "true";
+    } else if ("visible" in child.dataset) {
+      child.inert = child.dataset.visible !== "true";
+    }
+  }
+}
+
+export function syncModalDom(
+  id: string,
+  node: HTMLElement,
+  next: boolean,
+  onClose: () => void,
+  prevTrap: Disposer | null,
+  scrim?: Scrim | null,
+  beforeTrap?: () => void,
+): Disposer | null {
+  if (next) pushOverlay(id, onClose, { exclusive: true });
+  else popOverlay(id);
+  node.dataset.open = next ? "true" : "false";
+  node.setAttribute("aria-hidden", next ? "false" : "true");
+  node.inert = !next;
+  if (scrim) {
+    scrim.setOpen(next);
+    setSheetOpenState(id, next);
+  }
+  if (next) {
+    beforeTrap?.();
+    return activateFocusTrap(node);
+  }
+  prevTrap?.();
+  return null;
+}
+
 export function activateFocusTrap(panel: HTMLElement): Disposer {
   const previous = document.activeElement as HTMLElement | null;
+  activeTraps.delete(panel);
+  activeTraps.add(panel);
+  syncBackgroundInert();
   const release = trapFocus(panel);
 
-  // Focus the dialog surface itself rather than the first control: focusing the
-  // close button immediately paints a focus ring and reads as an accidental hover.
   if (!panel.hasAttribute("tabindex")) panel.setAttribute("tabindex", "-1");
   panel.focus({ preventScroll: true });
 
   return () => {
     release();
-    previous?.focus?.();
+    activeTraps.delete(panel);
+    syncBackgroundInert();
+    if (
+      previous &&
+      previous.isConnected &&
+      !previous.closest("[inert]") &&
+      previous.getClientRects().length > 0 &&
+      getComputedStyle(previous).visibility !== "hidden"
+    ) {
+      previous.focus({ preventScroll: true });
+    } else if (activeTraps.size === 0) {
+      query<HTMLElement>(
+        '[data-visible="true"] button:not([hidden]), button[data-visible="true"], .ol-pwa-sidebar[data-open="true"] button',
+      )?.focus({ preventScroll: true });
+    }
   };
 }
 
@@ -118,8 +259,12 @@ const overlayStack: OverlayEntry[] = [];
 let escapeListening = false;
 
 function onGlobalEscape(event: KeyboardEvent): void {
+  if (event.isComposing || event.keyCode === 229) return;
   if (event.key !== "Escape" || overlayStack.length === 0) return;
   const top = overlayStack[overlayStack.length - 1];
+  if (top.id !== "lightbox" && hasVisibleHopeOverlay()) {
+    return;
+  }
   event.preventDefault();
   event.stopImmediatePropagation();
   top.close();
@@ -135,11 +280,6 @@ function syncEscapeListener(): void {
   }
 }
 
-/**
- * Push an overlay onto the Escape stack. When `exclusive` is true, any other
- * open exclusive overlay (e.g. Favorites sheet when opening Appearance drawer)
- * is dismissed first so two drawers/scrims never stack.
- */
 export function pushOverlay(id: string, close: () => void, opts?: { exclusive?: boolean }): void {
   const exclusive = opts?.exclusive ?? true;
   if (exclusive) {
@@ -165,50 +305,93 @@ export function popOverlay(id: string): void {
   syncEscapeListener();
 }
 
-/** Ref-counted `data-ol-sheet` coordinator so drawers & sheets never clobber each other. */
 export function setSheetOpenState(id: string, open: boolean): void {
   if (open) openSheets.add(id);
   else openSheets.delete(id);
-  if (openSheets.size > 0) {
-    document.documentElement.dataset.olSheet = "true";
-  } else {
-    document.documentElement.dataset.olSheet = "false";
+  document.documentElement.dataset.olSheet = openSheets.size > 0 ? "true" : "false";
+}
+
+let cancelPendingSearch: (() => void) | null = null;
+
+export function cancelPendingSearchOpen(): void {
+  cancelPendingSearch?.();
+  cancelPendingSearch = null;
+}
+
+export function requestSearchOpen(): void {
+  const bridge = getBridge();
+  cancelPendingSearchOpen();
+  const route = getCurrentRoute();
+  if ((route === "home" || route === "share") && hasFolderContainer()) {
+    bridge.openSearch();
+    return;
   }
+  const target = route === "media" ? "/" : (bridge.parentPath() ?? "/");
+  let timer = 0;
+  const unsub = onAppDomChange(() => {
+    const cur = getCurrentRoute();
+    if ((cur === "home" || cur === "share") && hasFolderContainer() && !query(SELECTORS.objBox)?.querySelector(SELECTORS.hopeSpinner)) {
+      cancelPendingSearchOpen();
+      bridge.openSearch();
+    }
+  });
+  cancelPendingSearch = () => {
+    unsub();
+    window.clearTimeout(timer);
+  };
+  timer = window.setTimeout(cancelPendingSearchOpen, 3000);
+  bridge.navigate(target);
 }
 
 export function clearAllSheetStates(): void {
+  cancelPendingSearchOpen();
+  window.clearTimeout(toastTimer);
+  toastNode = null;
   openSheets.clear();
   overlayStack.length = 0;
+  activeTraps.clear();
   syncEscapeListener();
+  const appRoot = query(SELECTORS.appRoot);
+  if (appRoot instanceof HTMLElement) appRoot.inert = false;
   delete document.documentElement.dataset.olSheet;
 }
 
-/**
- * Enable tactile downward swipe-to-dismiss on bottom sheets (`data-form="sheet"`).
- * Engages when dragging the top handle/header or when the scrollable body is at top.
- */
 export function attachSheetDragDismiss(
   sheet: HTMLElement,
   bodyEl: HTMLElement | null,
   onDismiss: () => void,
 ): Disposer {
   let active = false;
+  let inBody = false;
+  let startX = 0;
   let startY = 0;
   let dy = 0;
 
   const onStart = (event: TouchEvent): void => {
     if (sheet.dataset.form !== "sheet" || sheet.dataset.open !== "true") return;
     if (event.touches.length !== 1) return;
-    const inBody = bodyEl && event.target instanceof Node && bodyEl.contains(event.target);
-    if (inBody && bodyEl.scrollTop > 0) return;
+    inBody = Boolean(bodyEl && event.target instanceof Node && bodyEl.contains(event.target));
+    if (inBody && bodyEl && bodyEl.scrollTop > 0) return;
     active = true;
+    startX = event.touches[0].clientX;
     startY = event.touches[0].clientY;
     dy = 0;
   };
 
   const onMove = (event: TouchEvent): void => {
     if (!active || event.touches.length !== 1) return;
+    if (inBody && bodyEl && bodyEl.scrollTop > 0) {
+      active = false;
+      dy = 0;
+      sheet.style.transform = "";
+      return;
+    }
+    const dx = event.touches[0].clientX - startX;
     const delta = event.touches[0].clientY - startY;
+    if (dy === 0 && Math.abs(dx) > Math.abs(delta) && Math.abs(dx) > 8) {
+      active = false;
+      return;
+    }
     if (delta <= 0) {
       if (dy > 0) {
         dy = 0;
@@ -239,9 +422,10 @@ export function attachSheetDragDismiss(
     ["touchend", onEnd as EventListener, true],
     ["touchcancel", onEnd as EventListener, true],
   ];
-  for (const [ev, fn, passive] of bindings) sheet.addEventListener(ev, fn, { passive });
+  const offs = bindings.map(([ev, fn, passive]) => listen(sheet, ev, fn, { passive }));
+  return () => offs.forEach((f) => f());
+}
 
-  return () => {
-    for (const [ev, fn] of bindings) sheet.removeEventListener(ev, fn);
-  };
+export function canHardReload(): boolean {
+  return document.documentElement.dataset.olMusicBar !== "visible" && !query("audio, video");
 }

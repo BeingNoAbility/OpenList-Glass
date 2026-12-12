@@ -9,18 +9,20 @@ import {
 import { el, getPwaRoot } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
-import { isMobileViewport, isStandalonePwa, isTouchDevice, watchMedia } from "../core/platform";
+import { isMobileViewport, isTouchDevice, watchMedia } from "../core/platform";
 import { getCurrentRoute, onAppDomChange, onRouteChange } from "../core/route";
 import { query, SELECTORS } from "../core/selectors";
 import { setColorMode, getCurrentTheme, onThemeChange } from "../core/theme-sync";
 import type { BackdropPreset, ColorModePreference, DensityMode, ModuleLifecycle, PlatformPreset } from "../types/config";
 import {
-  activateFocusTrap,
   attachSheetDragDismiss,
+  buildSheetShell,
+  captureFocusSelector,
   createDisposer,
   createScrim,
-  popOverlay,
-  pushOverlay,
+  ghostIconBtn,
+  hasActiveFocusTrap,
+  syncModalDom,
   setSheetOpenState,
   type Disposer,
 } from "./ui-kit";
@@ -72,7 +74,6 @@ function segmented<T extends string>(
 
 export function createAppearanceDrawer(): ModuleLifecycle {
   const disposer = createDisposer();
-  const unsubs: Array<() => void> = [];
 
   let scrim: ReturnType<typeof createScrim> | null = null;
   let panel: HTMLElement | null = null;
@@ -83,7 +84,16 @@ export function createAppearanceDrawer(): ModuleLifecycle {
   let moreDivider: HTMLElement | null = null;
   let releaseTrap: Disposer | null = null;
   let isOpen = false;
-  let previouslyFocused: HTMLElement | null = null;
+  let internalPrefWrite = false;
+  const withInternal = (fn: () => void): void => {
+    internalPrefWrite = true;
+    try {
+      fn();
+    } finally {
+      internalPrefWrite = false;
+    }
+  };
+  const writePref = (patch: Parameters<typeof updateUserPrefs>[0]): void => withInternal(() => updateUserPrefs(patch));
 
   function syncMoreState(): void {
     const box = query(SELECTORS.leftToolbarBox);
@@ -104,45 +114,21 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     const visible = !hiddenRoute && !(mobile && isModuleEnabled("bottomNav"));
     launcher.dataset.visible = visible ? "true" : "false";
     launcher.setAttribute("aria-hidden", visible ? "false" : "true");
+    launcher.inert = !visible || hasActiveFocusTrap();
 
     if (visible && !mobile) document.documentElement.dataset.olDock = "right";
     else delete document.documentElement.dataset.olDock;
 
     if (favBtn) {
-      // Sidebar already shows Favorites directly when open; expose the Favorites button
-      // on mid-viewports, collapsed sidebar, or /@media & /@s/.
-      favBtn.hidden = document.documentElement.dataset.olSidebar === "open";
+      favBtn.hidden = route === "share" || document.documentElement.dataset.olSidebar === "open";
     }
     syncMoreState();
   }
 
   function setOpen(next: boolean): void {
-    if (!panel || !scrim) return;
-    if (next === isOpen) return;
-    if (next) {
-      pushOverlay("appearance", () => setOpen(false), { exclusive: true });
-    } else {
-      popOverlay("appearance");
-    }
+    if (!panel || !scrim || next === isOpen) return;
     isOpen = next;
-    panel.dataset.open = next ? "true" : "false";
-    panel.setAttribute("aria-hidden", next ? "false" : "true");
-    scrim.setOpen(next);
-
-    // The native floating orb / multi-select bar must not paint over the sheet.
-    setSheetOpenState("appearance", next);
-
-    if (next) {
-      previouslyFocused = document.activeElement as HTMLElement | null;
-      panel.removeAttribute("inert");
-      releaseTrap = activateFocusTrap(panel);
-    } else {
-      releaseTrap?.();
-      releaseTrap = null;
-      panel.setAttribute("inert", "");
-      previouslyFocused?.focus?.();
-      previouslyFocused = null;
-    }
+    releaseTrap = syncModalDom("appearance", panel, next, () => setOpen(false), releaseTrap, scrim);
 
     for (const listener of openListeners) {
       try {
@@ -154,6 +140,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
   }
 
   function renderField(label: string, control: HTMLElement, hint?: string): HTMLElement {
+    if (control.getAttribute("role") === "group") control.setAttribute("aria-label", label);
     return el("div", { class: "ol-pwa-field" }, [
       el("div", { class: "ol-pwa-field-label", text: label }),
       control,
@@ -207,89 +194,66 @@ export function createAppearanceDrawer(): ModuleLifecycle {
 
   function render(restoreSelector?: string): void {
     if (!body) return;
+    const targetSel = restoreSelector || (isOpen ? captureFocusSelector(body) : "");
     const prefs = getUserPrefs();
     const site = getSiteConfig();
     body.replaceChildren();
 
     if (site.allowUserCustomization) {
-      body.appendChild(
-        renderField(
-          t("drawer.platform"),
-          segmented<PlatformPreset>(
-            [
-              ["auto", t("drawer.auto")],
-              ["apple", "Apple"],
-              ["material", "Material"],
-              ["fluent", "Fluent"],
-            ],
-            prefs.platform,
-            (value) => {
-              updateUserPrefs({ platform: value });
-              render(`button[data-value="${value}"]`);
-            },
+      const addSeg = <T extends string>(
+        label: string,
+        opts: Array<[T, string]>,
+        cur: T,
+        onPick: (v: T) => void,
+        hint?: string,
+      ): void => {
+        body!.appendChild(
+          renderField(
+            label,
+            segmented(opts, cur, (v) => {
+              onPick(v);
+              render(`button[data-value="${v}"]`);
+            }),
+            hint,
           ),
-          t("drawer.platformHint"),
-        ),
+        );
+      };
+      addSeg<PlatformPreset>(
+        t("drawer.platform"),
+        [["auto", t("drawer.auto")], ["apple", "Apple"], ["material", "Material"], ["fluent", "Fluent"]],
+        prefs.platform,
+        (v) => writePref({ platform: v }),
+        t("drawer.platformHint"),
+      );
+      addSeg<ColorModePreference>(
+        t("drawer.colorMode"),
+        [["system", t("drawer.system")], ["light", t("drawer.light")], ["dark", t("drawer.dark")]],
+        prefs.colorMode,
+        (v) => {
+          writePref({ colorMode: v });
+          setColorMode(v);
+        },
+        `${t("drawer.currentThemePrefix")}${getCurrentTheme() === "dark" ? t("drawer.dark") : t("drawer.light")}`,
+      );
+      addSeg<BackdropPreset>(
+        t("drawer.backdrop"),
+        [
+          ["aurora", t("drawer.backdropAurora")],
+          ["mesh", t("drawer.backdropMesh")],
+          ["paper", t("drawer.backdropPaper")],
+          ["clean", t("drawer.backdropClean")],
+        ],
+        prefs.backdrop,
+        (v) => writePref({ backdrop: v }),
+        t("drawer.backdropHint"),
+      );
+      addSeg<DensityMode>(
+        t("drawer.density"),
+        [["comfortable", t("drawer.comfortable")], ["compact", t("drawer.compact")]],
+        prefs.density,
+        (v) => writePref({ density: v }),
       );
 
-      body.appendChild(
-        renderField(
-          t("drawer.colorMode"),
-          segmented<ColorModePreference>(
-            [
-              ["system", t("drawer.system")],
-              ["light", t("drawer.light")],
-              ["dark", t("drawer.dark")],
-            ],
-            prefs.colorMode,
-            (value) => {
-              updateUserPrefs({ colorMode: value });
-              setColorMode(value);
-              render(`button[data-value="${value}"]`);
-            },
-          ),
-          `${t("drawer.currentThemePrefix")}${getCurrentTheme() === "dark" ? t("drawer.dark") : t("drawer.light")}`,
-        ),
-      );
-
-      body.appendChild(
-        renderField(
-          t("drawer.backdrop"),
-          segmented<BackdropPreset>(
-            [
-              ["aurora", t("drawer.backdropAurora")],
-              ["mesh", t("drawer.backdropMesh")],
-              ["paper", t("drawer.backdropPaper")],
-              ["clean", t("drawer.backdropClean")],
-            ],
-            prefs.backdrop,
-            (value) => {
-              updateUserPrefs({ backdrop: value });
-              render(`button[data-value="${value}"]`);
-            },
-          ),
-          t("drawer.backdropHint"),
-        ),
-      );
-
-      body.appendChild(
-        renderField(
-          t("drawer.density"),
-          segmented<DensityMode>(
-            [
-              ["comfortable", t("drawer.comfortable")],
-              ["compact", t("drawer.compact")],
-            ],
-            prefs.density,
-            (value) => {
-              updateUserPrefs({ density: value });
-              render(`button[data-value="${value}"]`);
-            },
-          ),
-        ),
-      );
-
-      // Gestures toggle — only show on touch-capable devices where pull/swipe apply.
       if (isTouchDevice() && (site.enablePullToRefresh || site.enableSwipeBack)) {
         const toggle = el("div", {
           class: "ol-pwa-switch",
@@ -302,7 +266,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
         toggle.appendChild(el("span", { class: "ol-pwa-switch-track" }));
         const flip = (): void => {
           const next = !getUserPrefs().gesturesEnabled;
-          updateUserPrefs({ gesturesEnabled: next });
+          writePref({ gesturesEnabled: next });
           toggle.setAttribute("aria-checked", next ? "true" : "false");
         };
         toggle.addEventListener("click", flip);
@@ -321,9 +285,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
         );
       }
     } else {
-      body.appendChild(
-        el("div", { class: "ol-pwa-field-hint", text: t("drawer.customDisabled") }),
-      );
+      body.appendChild(el("div", { class: "ol-pwa-field-hint", text: t("drawer.customDisabled") }));
     }
 
     body.appendChild(installCard());
@@ -334,115 +296,73 @@ export function createAppearanceDrawer(): ModuleLifecycle {
         el("span", { text: t("drawer.reset") }),
       ]);
       reset.addEventListener("click", () => {
-        resetUserPrefs();
+        withInternal(resetUserPrefs);
         setColorMode("system");
-        render();
+        render(".ol-pwa-drawer-body .ol-pwa-btn:last-child");
       });
       body.appendChild(reset);
     }
 
-    if (restoreSelector && isOpen) {
-      body.querySelector<HTMLElement>(restoreSelector)?.focus({ preventScroll: true });
+    if (targetSel && isOpen) {
+      (body.querySelector<HTMLElement>(targetSel) ?? panel)?.focus({ preventScroll: true });
     }
   }
 
   function buildPanel(): HTMLElement {
-    const node = el("aside", {
-      class: "ol-pwa-drawer",
-      "data-form": isMobileViewport() ? "sheet" : "panel",
-      "data-open": "false",
-      role: "dialog",
-      "aria-modal": "true",
-      "aria-label": t("drawer.aria"),
-      "aria-hidden": "true",
-    });
-
-    const handle = el("div", { class: "ol-pwa-sheet-handle", "aria-hidden": "true" });
-    node.appendChild(handle);
-
-    const head = el("div", { class: "ol-pwa-drawer-head" }, [
-      el("h2", { class: "ol-pwa-drawer-title", text: t("drawer.title") }),
-    ]);
-
-    const close = el("button", {
-      class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
-      type: "button",
-      "aria-label": t("drawer.close"),
-    });
-    close.appendChild(icon("close"));
-    close.addEventListener("click", () => setOpen(false));
-    head.appendChild(close);
-    node.appendChild(head);
-
-    body = el("div", { class: "ol-pwa-drawer-body" });
-    node.appendChild(body);
-
-    return node;
+    const shell = buildSheetShell(
+      "ol-pwa-drawer",
+      t("drawer.title"),
+      "ol-pwa-drawer-title",
+      t("drawer.aria"),
+      t("drawer.close"),
+      isMobileViewport(),
+      () => setOpen(false),
+    );
+    body = shell.body;
+    return shell.node;
   }
 
   function mount(): void {
     const root = getPwaRoot();
     panel = buildPanel();
-    panel.setAttribute("inert", "");
+    panel.inert = true;
     scrim = createScrim(root, () => setOpen(false));
     root.appendChild(panel);
     disposer.add(attachSheetDragDismiss(panel, body, () => setOpen(false)));
 
-    const makeLauncherBtn = (
-      iconName: Parameters<typeof icon>[0],
-      action: string,
-      label: string,
-      onClick: () => void,
-      title = label,
-    ): HTMLButtonElement => {
-      const btn = el("button", {
-        class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
-        type: "button",
-        "data-ol-action": action,
-        "aria-label": label,
-        title,
-      });
-      btn.appendChild(icon(iconName));
-      btn.addEventListener("click", onClick);
-      return btn;
-    };
-
-    // Unified bottom-right floating dock on desktop & tablet (>=769px):
-    // merges Favorites (when sidebar is closed), Appearance, and OpenList's native
-    // "more" toolbar trigger into one cohesive glass pill right where right-side panels open.
     launcher = el("div", {
       class: "ol-pwa-launcher",
       "data-visible": "false",
       "aria-hidden": "true",
     });
-    favBtn = makeLauncherBtn("star", "favorites", t("fav.title"), () => {
+    favBtn = ghostIconBtn("star", t("fav.title"), () => {
       document.dispatchEvent(new CustomEvent("ol-pwa:open-favorites"));
-    });
+    }, { "data-ol-action": "favorites" });
     launcher.appendChild(favBtn);
     launcher.appendChild(
-      makeLauncherBtn(
+      ghostIconBtn(
         "palette",
-        "appearance",
         t("drawer.aria"),
         () => {
           render();
           setOpen(true);
         },
-        `${t("drawer.aria")} (Ctrl/Cmd + ,)`,
+        { "data-ol-action": "appearance", title: `${t("drawer.aria")} (Ctrl/Cmd + ,)` },
       ),
     );
     moreDivider = el("span", { class: "ol-pwa-launcher-sep", "aria-hidden": "true" });
-    moreBtn = makeLauncherBtn("more", "more", t("nav.more"), () => {
-      const box = query(SELECTORS.leftToolbarBox);
-      if (!box) return;
-      const trigger =
-        query<Element>(SELECTORS.toolbarToggle, box) ??
-        query<Element>(SELECTORS.moreTip, box);
-      // OpenList renders `.toolbar-toggle` & `[tips="more"]` as SVGElement (no `.click()` method).
-      // Dispatch a bubbling MouseEvent so SolidJS's delegated click handler fires cleanly on both SVG & HTML buttons.
-      trigger?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-      window.setTimeout(syncMoreState, 40);
-    });
+    moreBtn = ghostIconBtn(
+      "more",
+      t("nav.more"),
+      () => {
+        const box = query(SELECTORS.leftToolbarBox);
+        if (!box) return;
+        const trigger = query<Element>(SELECTORS.toolbarToggle, box) ?? query<Element>(SELECTORS.moreTip, box);
+        trigger?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        window.setTimeout(syncMoreState, 40);
+      },
+      { "data-ol-action": "more" },
+    );
     launcher.append(moreDivider, moreBtn);
     root.appendChild(launcher);
 
@@ -453,33 +373,27 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     });
     disposer.add(() => sidebarAttrObserver.disconnect());
 
-    // Keep More button state synced via the shared rAF-throttled `#root` observer.
-    unsubs.push(onAppDomChange(() => syncMoreState()));
-
-    // Keep the sheet/panel form and launcher in sync with the viewport.
-    unsubs.push(
+    disposer.add(onAppDomChange(() => syncMoreState()));
+    disposer.add(
       watchMedia("(max-width: 768px)", () => {
         if (panel) panel.dataset.form = isMobileViewport() ? "sheet" : "panel";
         syncLauncher();
       }),
     );
-    unsubs.push(
-      watchMedia("(min-width: 1120px)", () => syncLauncher()),
-    );
-    unsubs.push(onRouteChange(() => syncLauncher()));
-
-    unsubs.push(
+    disposer.add(watchMedia("(min-width: 1120px)", () => syncLauncher()));
+    disposer.add(onRouteChange(() => syncLauncher()));
+    disposer.add(
       subscribePrefs(() => {
-        if (isOpen) render();
+        if (isOpen && !internalPrefWrite) render();
         syncLauncher();
       }),
     );
-    unsubs.push(
+    disposer.add(
       onThemeChange(() => {
         if (isOpen) render();
       }),
     );
-    unsubs.push(
+    disposer.add(
       onInstallStateChange(() => {
         if (isOpen) render();
       }),
@@ -513,8 +427,6 @@ export function createAppearanceDrawer(): ModuleLifecycle {
 
   function unmount(): void {
     setOpen(false);
-    for (const unsub of unsubs) unsub();
-    unsubs.length = 0;
     disposer.dispose();
     releaseTrap?.();
     releaseTrap = null;
@@ -537,5 +449,3 @@ export function createAppearanceDrawer(): ModuleLifecycle {
 
   return { id: "appearanceDrawer", mount, unmount };
 }
-
-export { isStandalonePwa as _drawerIsStandalone };

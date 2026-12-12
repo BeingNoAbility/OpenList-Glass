@@ -9,13 +9,14 @@
  * Hard rules:
  *   - Never cache API, download, auth, share or streaming endpoints.
  *   - Never touch requests carrying a Range header.
- *   - Never cache non-GET or cross-origin requests.
+ *   - Never cache non-GET, cross-origin, or SPA fallback `text/html` responses on static paths.
  *   - Keep navigations strictly network-first with clean offline.html fallback.
  *   - Cap static asset cache entries so Cache Storage stays bounded.
  */
 
-const CACHE_VERSION = "ol-pwa-shell-v4";
+const CACHE_VERSION = "ol-pwa-shell-v5";
 const MAX_STATIC_ENTRIES = 120;
+let unregistered = false;
 
 const NEVER_CACHE_PREFIXES = [
   "/api/",
@@ -32,7 +33,7 @@ const NEVER_CACHE_PREFIXES = [
   "/cdn-cgi/",
 ];
 
-const NEVER_CACHE_NAV_PREFIXES = ["/@manage", "/@login", "/@init", "/@s/", "/%40s/", "/cdn-cgi/"];
+const NEVER_CACHE_EXACT = ["/dav", "/s3"];
 const STATIC_PREFIXES = ["/assets/", "/static/", "/images/", "/ol-pwa-icons/", "/ol-pwa-assets/"];
 const NEVER_CACHE_STATIC_PREFIXES = [
   "/static/monaco-editor/",
@@ -65,28 +66,46 @@ function stripScope(pathname) {
 async function trimCache(cache, maxEntries) {
   const keys = await cache.keys();
   if (keys.length <= maxEntries) return;
+  const evictable = keys.filter((req) => stripScope(new URL(req.url).pathname) !== "/offline.html");
   const excess = keys.length - maxEntries;
-  for (let i = 0; i < excess; i++) {
-    const req = keys[i];
-    const rel = stripScope(new URL(req.url).pathname);
-    if (rel === "/offline.html") continue;
-    await cache.delete(req).catch(() => undefined);
+  for (let i = 0; i < excess && i < evictable.length; i++) {
+    await cache.delete(evictable[i]).catch(() => undefined);
   }
 }
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
-      const cache = await caches.open(CACHE_VERSION);
-      // Best effort: an unavailable offline page must not block installation.
-      await cache.add(new Request(offlineUrl(), { cache: "reload" })).catch(() => undefined);
+      try {
+        const cache = await caches.open(CACHE_VERSION);
+        const req = new Request(offlineUrl(), { cache: "reload" });
+        const res = await fetch(req);
+        if (res && res.status === 200) {
+          const body = await res.clone().text();
+          // Guard against Go noRoute returning SPA index.html when /offline.html proxy rule is missing.
+          if (body.includes("data-ol-offline")) {
+            await cache.put(req, res);
+          }
+        }
+      } catch {
+        /* best effort: missing offline.html never blocks SW install */
+      }
     })(),
   );
 });
 
 self.addEventListener("message", (event) => {
-  if (event.data && event.data.type === "SKIP_WAITING") {
+  const type = event.data && event.data.type;
+  if (type === "SKIP_WAITING") {
     void self.skipWaiting();
+  } else if (type === "OL_PWA_UNREGISTER") {
+    unregistered = true;
+    event.waitUntil(
+      caches
+        .keys()
+        .then((keys) => Promise.all(keys.filter((k) => k.startsWith("ol-pwa-shell-")).map((k) => caches.delete(k))))
+        .catch(() => undefined),
+    );
   }
 });
 
@@ -94,7 +113,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
-      await Promise.all(keys.filter((key) => key !== CACHE_VERSION).map((key) => caches.delete(key)));
+      await Promise.all(keys.filter((key) => key.startsWith("ol-pwa-shell-") && key !== CACHE_VERSION).map((key) => caches.delete(key)));
       await self.clients.claim();
     })(),
   );
@@ -102,12 +121,22 @@ self.addEventListener("activate", (event) => {
 
 function isNeverCache(url) {
   const rel = stripScope(url.pathname);
-  return NEVER_CACHE_PREFIXES.some((prefix) => rel.startsWith(prefix));
+  return NEVER_CACHE_EXACT.includes(rel) || NEVER_CACHE_PREFIXES.some((prefix) => rel.startsWith(prefix));
 }
 
 function isSensitiveNav(url) {
   const rel = stripScope(url.pathname);
-  return NEVER_CACHE_NAV_PREFIXES.some((prefix) => rel.startsWith(prefix));
+  if (rel.startsWith("/cdn-cgi/")) return true;
+  const slashIdx = rel.indexOf("/", 1);
+  const firstSeg = slashIdx < 0 ? rel.slice(1) : rel.slice(1, slashIdx);
+  if (/%25/i.test(firstSeg)) return false;
+  let decoded = firstSeg;
+  try {
+    decoded = decodeURIComponent(firstSeg);
+  } catch {
+    /* keep raw */
+  }
+  return /^@(manage|login|init|test|s)$/i.test(decoded);
 }
 
 function isStaticAsset(url) {
@@ -117,10 +146,11 @@ function isStaticAsset(url) {
 }
 
 self.addEventListener("fetch", (event) => {
+  if (unregistered) return;
   const request = event.request;
 
   if (request.method !== "GET") return;
-  if (request.headers.has("range")) return;
+  if (request.headers.has("range") || request.headers.has("authorization")) return;
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
@@ -145,6 +175,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Static assets: stale-while-revalidate with bounded cache size.
+  // Reject Go's `noRoute` 200 text/html SPA fallback so missing chunk hashes never poison Cache Storage.
   if (isStaticAsset(url)) {
     event.respondWith(
       (async () => {
@@ -152,7 +183,16 @@ self.addEventListener("fetch", (event) => {
         const cached = await cache.match(request);
         const network = fetch(request)
           .then((response) => {
-            if (response && response.status === 200 && response.type === "basic") {
+            const ct = (response && response.headers ? response.headers.get("content-type") || "" : "").toLowerCase();
+            const cc = response && response.headers ? response.headers.get("cache-control") || "" : "";
+            if (
+              !unregistered &&
+              response &&
+              response.status === 200 &&
+              response.type === "basic" &&
+              !ct.includes("text/html") &&
+              !/\b(?:no-store|private)\b/i.test(cc)
+            ) {
               cache
                 .put(request, response.clone())
                 .then(() => trimCache(cache, MAX_STATIC_ENTRIES))

@@ -22,7 +22,7 @@ function resolveTs(specifier, context, nextResolve) {
   return nextResolve(specifier, context);
 }
 
-if (typeof nodeModule.registerHooks === "function") {
+if (typeof nodeModule.registerHooks === "function" && Boolean(process.features?.typescript)) {
   nodeModule.registerHooks({ resolve: resolveTs });
 } else if (typeof nodeModule.register === "function") {
   // Node 22.0–22.14 fallback (before synchronous registerHooks landed in 22.15 / 24).
