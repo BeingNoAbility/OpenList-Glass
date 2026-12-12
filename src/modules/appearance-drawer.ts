@@ -6,10 +6,10 @@ import {
   subscribePrefs,
   updateUserPrefs,
 } from "../core/config";
-import { el, getPwaRoot } from "../core/dom-root";
+import { boolStr, el, focusQuiet, getPwaRoot, bindClick } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
-import { isMobileViewport, isTouchDevice, watchMedia } from "../core/platform";
+import { isLocalOrSecure, isMobileViewport, isTouchDevice, watchMedia } from "../core/platform";
 import { getCurrentRoute, onAppDomChange, onRouteChange } from "../core/route";
 import { query, SELECTORS } from "../core/selectors";
 import { setColorMode, getCurrentTheme, onThemeChange } from "../core/theme-sync";
@@ -56,14 +56,13 @@ function segmented<T extends string>(
   const wrap = el("div", { class: "ol-pwa-segmented", role: "group" });
   for (const [value, label] of options) {
     const button = el("button", {
-      type: "button",
       "data-value": value,
-      "aria-pressed": value === current ? "true" : "false",
+      "aria-pressed": boolStr(value === current),
       text: label,
     });
-    button.addEventListener("click", () => {
+    bindClick(button, () => {
       for (const sibling of Array.from(wrap.children)) {
-        sibling.setAttribute("aria-pressed", sibling === button ? "true" : "false");
+        sibling.setAttribute("aria-pressed", boolStr(sibling === button));
       }
       onSelect(value);
     });
@@ -101,7 +100,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     const toolsOpen = Boolean(box && query(SELECTORS.leftToolbar, box));
     if (moreBtn) {
       moreBtn.hidden = !hasTools;
-      moreBtn.setAttribute("aria-expanded", toolsOpen ? "true" : "false");
+      moreBtn.setAttribute("aria-expanded", boolStr(toolsOpen));
     }
     if (moreDivider) moreDivider.hidden = !hasTools;
   }
@@ -112,8 +111,8 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     const hiddenRoute = route === "manage" || route === "login";
     const mobile = isMobileViewport();
     const visible = !hiddenRoute && !(mobile && isModuleEnabled("bottomNav"));
-    launcher.dataset.visible = visible ? "true" : "false";
-    launcher.setAttribute("aria-hidden", visible ? "false" : "true");
+    launcher.dataset.visible = boolStr(visible);
+    launcher.setAttribute("aria-hidden", boolStr(!visible));
     launcher.inert = !visible || hasActiveFocusTrap();
 
     if (visible && !mobile) document.documentElement.dataset.olDock = "right";
@@ -164,7 +163,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
         icon("install"),
         el("span", { text: t("pwa.installBtn") }),
       ]);
-      button.addEventListener("click", async () => {
+      bindClick(button, async () => {
         if ((await promptInstall()) === "accepted") setOpen(false);
       });
       return card(t("pwa.installTitle"), t("pwa.installDesc"), button);
@@ -184,7 +183,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
 
     if (state.iosOtherBrowser) return card(t("pwa.iosOtherTitle"), t("pwa.iosOtherDesc"));
 
-    const secure = window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1";
+    const secure = isLocalOrSecure();
     return card(
       t("pwa.installTitle"),
       secure ? t("pwa.browserHint") : t("pwa.httpDesc"),
@@ -259,7 +258,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
           class: "ol-pwa-switch",
           role: "switch",
           tabindex: "0",
-          "aria-checked": prefs.gesturesEnabled ? "true" : "false",
+          "aria-checked": boolStr(prefs.gesturesEnabled),
           "aria-label": t("drawer.gestures"),
         });
         toggle.appendChild(el("span", { class: "ol-pwa-field-label", text: t("drawer.gestures") }));
@@ -267,9 +266,9 @@ export function createAppearanceDrawer(): ModuleLifecycle {
         const flip = (): void => {
           const next = !getUserPrefs().gesturesEnabled;
           writePref({ gesturesEnabled: next });
-          toggle.setAttribute("aria-checked", next ? "true" : "false");
+          toggle.setAttribute("aria-checked", boolStr(next));
         };
-        toggle.addEventListener("click", flip);
+        bindClick(toggle, flip);
         toggle.addEventListener("keydown", (event) => {
           const key = (event as KeyboardEvent).key;
           if (key === "Enter" || key === " ") {
@@ -295,7 +294,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
         icon("reset"),
         el("span", { text: t("drawer.reset") }),
       ]);
-      reset.addEventListener("click", () => {
+      bindClick(reset, () => {
         withInternal(resetUserPrefs);
         setColorMode("system");
         render(".ol-pwa-drawer-body .ol-pwa-btn:last-child");
@@ -304,7 +303,7 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     }
 
     if (targetSel && isOpen) {
-      (body.querySelector<HTMLElement>(targetSel) ?? panel)?.focus({ preventScroll: true });
+      focusQuiet(query(targetSel, body) ?? panel);
     }
   }
 

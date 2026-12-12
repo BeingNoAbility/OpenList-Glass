@@ -1,4 +1,4 @@
-import { listen } from "./dom-root";
+import { boolStr, listen } from "./dom-root";
 import type { ResolvedPlatform } from "../types/config";
 
 const MOBILE_MEDIA = "(max-width: 768px)";
@@ -69,8 +69,8 @@ export function applyPlatformAttributes(platform: ResolvedPlatform, density: "co
   const root = document.documentElement;
   root.dataset.olPlatform = platform;
   root.dataset.olDensity = density;
-  root.dataset.olStandalone = isStandalonePwa() ? "true" : "false";
-  root.dataset.olTouch = isTouchDevice() ? "true" : "false";
+  root.dataset.olStandalone = boolStr(isStandalonePwa());
+  root.dataset.olTouch = boolStr(isTouchDevice());
 }
 
 export function watchMedia(query: string, cb: (matches: boolean) => void): () => void {
@@ -78,4 +78,8 @@ export function watchMedia(query: string, cb: (matches: boolean) => void): () =>
   const mql = window.matchMedia(query);
   const handler = (event: MediaQueryListEvent): void => cb(event.matches);
   return listen(mql, "change", handler as EventListener);
+}
+
+export function isLocalOrSecure(): boolean {
+  return window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1";
 }

@@ -206,6 +206,9 @@ test.describe("chief architect hardening regressions", () => {
 
     await expect(lb.locator(".ol-pwa-lb-title")).toContainText("Sunset.jpg");
     await expect(lb.locator(".ol-pwa-lb-img")).toHaveCSS("opacity", "1");
+    if (isMobile()) {
+      await expect(lb.locator(".ol-pwa-lb-nav").first()).toHaveCSS("display", "none");
+    }
 
     // Previous image via keyboard ArrowLeft (Sunset.jpg is 2 / 2 in /Photos)
     await page.keyboard.press("ArrowLeft");
@@ -798,4 +801,496 @@ test.describe("chief architect hardening regressions", () => {
     await expect(page.locator('.ol-pwa-sidebar-tree .ol-pwa-sidebar-item[data-path="/Documents"]')).toBeVisible();
   });
 
+
+  test("context menu submenus ('Open with' & 'Play with') stay viewport-anchored across skins, corner transit, edge-flips, sibling dismissal & mobile tap", async ({
+    page,
+  }) => {
+    await page.goto("/Documents");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    const notesRow = page.locator(".obj-box .list-item", { hasText: "Notes.md" }).first();
+    await expect(notesRow).toBeVisible();
+
+    const rootMenu = page.locator("body > .solid-contextmenu, .solid-contextmenu:not(.solid-contextmenu__submenu)").first();
+    const openWithItem = rootMenu.locator(":scope > .solid-contextmenu__item:has(.solid-contextmenu__submenu-arrow)").first();
+    const submenu = openWithItem.locator(":scope > .solid-contextmenu__submenu");
+
+    if (isMobile()) {
+      const box = await notesRow.boundingBox();
+      expect(box).not.toBeNull();
+      await notesRow.evaluate(
+        (el, pt) => {
+          el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, view: window, clientX: pt.x, clientY: pt.y }));
+        },
+        { x: Math.round(box!.x + 40), y: Math.round(box!.y + box!.height / 2) },
+      );
+      await expect(rootMenu).toBeVisible();
+      // Real touch tap activation must open submenu (without synthetic mouseenter+click self-cancelling!)
+      await openWithItem.tap();
+      await expect(submenu).toBeVisible();
+      const mobileMetrics = await submenu.evaluate((sub) => {
+        const itemContent = sub.parentElement?.querySelector(".solid-contextmenu__item__content");
+        const sr = sub.getBoundingClientRect();
+        const ir = itemContent!.getBoundingClientRect();
+        const cs = getComputedStyle(sub);
+        const menuCs = getComputedStyle(sub.closest(".solid-contextmenu:not(.solid-contextmenu__submenu)")!);
+        return {
+          pointerEvents: cs.pointerEvents,
+          menuBackdrop: menuCs.backdropFilter,
+          menuTransform: menuCs.transform,
+          inViewportX: sr.left >= -1 && sr.right <= window.innerWidth + 1,
+          topDelta: Math.abs(sr.top - ir.top),
+        };
+      });
+      expect(mobileMetrics.pointerEvents).toBe("auto");
+      expect(mobileMetrics.menuBackdrop).toBe("none");
+      expect(mobileMetrics.menuTransform).toBe("none");
+      expect(mobileMetrics.inViewportX).toBe(true);
+      expect(mobileMetrics.topDelta).toBeLessThanOrEqual(1);
+
+      // Second tap on open parent trigger collapses submenu cleanly; re-tapping opens it again
+      const triggerBox = await openWithItem.boundingBox();
+      await page.touchscreen.tap(triggerBox!.x + 24, triggerBox!.y + triggerBox!.height / 2);
+      await expect(submenu).toHaveCount(0);
+
+      // Simulate iOS WebKit hover-first tap (touchstart -> mouseenter opens submenu without synthetic click on Tap 1),
+      // then immediately (<100ms) tap a submenu option: Tap 2 must NOT be swallowed!
+      await openWithItem.evaluate((el) => {
+        el.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true }));
+        el.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true }));
+        el.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false, cancelable: false }));
+      });
+      await expect(submenu).toBeVisible();
+      await submenu.locator(".solid-contextmenu__item").first().tap();
+      await expect(page).toHaveURL(/\/Documents\/Notes\.md\?preview=/);
+      await expect(page.locator(".solid-contextmenu")).toHaveCount(0);
+      return;
+    }
+
+    // 1. Desktop: test immediate hover (0ms after right-click, during 120ms enter fade) across all 3 OS skins
+    for (const skin of ["apple", "material", "fluent"] as const) {
+      await page.evaluate((s) => {
+        document.documentElement.dataset.olPlatform = s;
+      }, skin);
+
+      await notesRow.click({ button: "right" });
+      await expect(rootMenu).toBeVisible();
+
+      const itemBox = await openWithItem.boundingBox();
+      expect(itemBox).not.toBeNull();
+      await page.mouse.move(itemBox!.x + itemBox!.width * 0.5, itemBox!.y + itemBox!.height * 0.5);
+      await expect(submenu).toBeVisible();
+
+      const metrics = await submenu.evaluate((sub) => {
+        const root = sub.closest(".solid-contextmenu:not(.solid-contextmenu__submenu)")!;
+        const itemContent = sub.parentElement!.querySelector(".solid-contextmenu__item__content")!;
+        const sr = sub.getBoundingClientRect();
+        const ir = itemContent.getBoundingClientRect();
+        const rootCs = getComputedStyle(root);
+        const beforeCs = getComputedStyle(root, "::before");
+        return {
+          rootBg: rootCs.backgroundColor,
+          rootBackdrop: rootCs.backdropFilter,
+          rootTransform: rootCs.transform,
+          beforeBackdrop: beforeCs.backdropFilter || beforeCs.getPropertyValue("-webkit-backdrop-filter"),
+          leftDelta: Math.abs(sr.left - ir.right),
+          topDelta: Math.abs(sr.top - ir.top),
+        };
+      });
+
+      expect(metrics.rootBg, `skin=${skin} root menu background must stay transparent`).toBe("rgba(0, 0, 0, 0)");
+      expect(metrics.rootBackdrop, `skin=${skin} root menu must have no backdrop-filter`).toBe("none");
+      expect(metrics.rootTransform, `skin=${skin} root menu must have no transform`).toBe("none");
+      expect(metrics.beforeBackdrop, `skin=${skin} ::before must carry frosted blur`).not.toBe("none");
+      expect(metrics.leftDelta, `skin=${skin} submenu left must anchor to parent item right`).toBeLessThanOrEqual(1);
+      expect(metrics.topDelta, `skin=${skin} submenu top must anchor to parent item top`).toBeLessThanOrEqual(1);
+
+      // Dismiss by clicking outside before testing next skin
+      await page.mouse.click(12, 12);
+      await expect(page.locator(".solid-contextmenu")).toHaveCount(0);
+    }
+
+    // 2. Right-edge viewport flip: contextmenu near right border flips submenu cleanly to the left
+    const rowBox = await notesRow.boundingBox();
+    const vp = page.viewportSize()!;
+    await notesRow.evaluate(
+      (el, pt) => {
+        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, view: window, clientX: pt.x, clientY: pt.y }));
+      },
+      { x: vp.width - 28, y: Math.round(rowBox!.y + rowBox!.height / 2) },
+    );
+    await expect(rootMenu).toBeVisible();
+    const flipItemBox = await openWithItem.boundingBox();
+    await page.mouse.move(flipItemBox!.x + flipItemBox!.width * 0.5, flipItemBox!.y + flipItemBox!.height * 0.5);
+    await expect(submenu).toBeVisible();
+
+    const flipMetrics = await submenu.evaluate((sub) => {
+      const itemContent = sub.parentElement!.querySelector(".solid-contextmenu__item__content")!;
+      const sr = sub.getBoundingClientRect();
+      const ir = itemContent.getBoundingClientRect();
+      return {
+        rightToLeftDelta: Math.abs(sr.right - ir.left),
+        inViewport: sr.left >= 0 && sr.right <= window.innerWidth + 1,
+        seamX: sr.right - 2,
+        cornerY: sr.top + 3,
+      };
+    });
+    expect(flipMetrics.rightToLeftDelta).toBeLessThanOrEqual(1);
+    expect(flipMetrics.inViewport).toBe(true);
+
+    // Move diagonally across the top-right rounded corner of the left-flipped submenu: must NOT prematurely close
+    await page.mouse.move(flipMetrics.seamX, flipMetrics.cornerY, { steps: 8 });
+    await expect(submenu).toBeVisible();
+
+    // 3. Sibling hover dismissal: moving down to a sibling item in the parent menu must close the submenu
+    const siblingItem = rootMenu.locator(":scope > .solid-contextmenu__item:not(:has(.solid-contextmenu__submenu-arrow))").first();
+    const sibBox = await siblingItem.boundingBox();
+    expect(sibBox).not.toBeNull();
+    await page.mouse.move(sibBox!.x + sibBox!.width * 0.5, sibBox!.y + sibBox!.height * 0.5, { steps: 6 });
+    await expect(submenu).toHaveCount(0);
+    await expect(rootMenu).toBeVisible();
+    await page.mouse.click(12, 12);
+    await expect(page.locator(".solid-contextmenu")).toHaveCount(0);
+
+    // 4. Diagonal rounded-corner mouse transit (Material 16px radius) + click option -> navigates & unmounts cleanly
+    await page.evaluate(() => {
+      document.documentElement.dataset.olPlatform = "material";
+    });
+    await notesRow.click({ button: "right" });
+    await expect(rootMenu).toBeVisible();
+    const matItemBox = await openWithItem.boundingBox();
+    await page.mouse.move(matItemBox!.x + matItemBox!.width - 4, matItemBox!.y + 3);
+    await expect(submenu).toBeVisible();
+
+    const subBox = await submenu.boundingBox();
+    expect(subBox).not.toBeNull();
+    // Cross directly through top-left rounded corner (subBox.x + 2, subBox.y + 3) into second submenu item
+    await page.mouse.move(subBox!.x + 2, subBox!.y + 3, { steps: 5 });
+    await expect(submenu).toBeVisible();
+    const secondOpt = submenu.locator(".solid-contextmenu__item").nth(1);
+    const optBox = await secondOpt.boundingBox();
+    await page.mouse.move(optBox!.x + optBox!.width * 0.5, optBox!.y + optBox!.height * 0.5, { steps: 6 });
+    await page.mouse.click(optBox!.x + optBox!.width * 0.5, optBox!.y + optBox!.height * 0.5);
+    await expect(page).toHaveURL(/\/Documents\/Notes\.md\?preview=/);
+    await expect(page.locator(".solid-contextmenu")).toHaveCount(0);
+
+    // 5. Video 'Play with' (外部播放器) second Submenu in /Movies stays pixel-anchored too
+    await page.goto("/Movies");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    const videoRow = page.locator(".obj-box .list-item", { hasText: "Big Buck Bunny.mp4" }).first();
+    await expect(videoRow).toBeVisible();
+    await videoRow.click({ button: "right" });
+    await expect(rootMenu).toBeVisible();
+
+    const playWithItem = rootMenu.locator(":scope > .solid-contextmenu__item:has(.solid-contextmenu__submenu-arrow)").last();
+    const pwBox = await playWithItem.boundingBox();
+    await page.mouse.move(pwBox!.x + pwBox!.width * 0.5, pwBox!.y + pwBox!.height * 0.5);
+    const pwSub = playWithItem.locator(":scope > .solid-contextmenu__submenu");
+    await expect(pwSub).toBeVisible();
+
+    const pwDelta = await pwSub.evaluate((sub) => {
+      const itemContent = sub.parentElement!.querySelector(".solid-contextmenu__item__content")!;
+      const sr = sub.getBoundingClientRect();
+      const ir = itemContent.getBoundingClientRect();
+      const leftMatch = Math.abs(sr.left - ir.right) <= 1 || Math.abs(sr.right - ir.left) <= 1;
+      const topMatch = Math.abs(sr.top - ir.top) <= 1 || Math.abs(sr.bottom - ir.bottom) <= 1 || sr.bottom >= window.innerHeight - 2;
+      return { leftMatch, topMatch, count: sub.querySelectorAll(".solid-contextmenu__item").length };
+    });
+    expect(pwDelta.leftMatch).toBe(true);
+    expect(pwDelta.topMatch).toBe(true);
+    expect(pwDelta.count).toBeGreaterThan(2);
+
+    // 6. Hybrid touch+mouse guard: prior touch on screen must never trap mouse-opened submenu on mouseleave or swallow fast mouse clicks
+    await page.mouse.click(12, 12);
+    await expect(page.locator(".solid-contextmenu")).toHaveCount(0);
+    await page.evaluate(() => {
+      document.body.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true }));
+      document.body.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true }));
+    });
+    await videoRow.click({ button: "right" });
+    await expect(rootMenu).toBeVisible();
+    const hybridOpenWith = rootMenu.locator(":scope > .solid-contextmenu__item:has(.solid-contextmenu__submenu-arrow)").first();
+    const hwBox = await hybridOpenWith.boundingBox();
+    await page.mouse.move(hwBox!.x + hwBox!.width * 0.5, hwBox!.y + hwBox!.height * 0.5);
+    const hwSub = hybridOpenWith.locator(":scope > .solid-contextmenu__submenu");
+    await expect(hwSub).toBeVisible();
+    // Moving mouse directly outside menu within <380ms of touch must still close the mouse-opened submenu
+    await page.mouse.move(10, 10);
+    await expect(hwSub).toHaveCount(0);
+  });
+
+  test("glassStrength: 'off' removes backdrop-filter on .solid-contextmenu::before while keeping submenus anchored", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      window.OPENLIST_PWA_CONFIG = { glassStrength: "off" };
+    });
+    await page.goto("/Documents");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    const notesRow = page.locator(".obj-box .list-item", { hasText: "Notes.md" }).first();
+    await expect(notesRow).toBeVisible();
+
+    const box = await notesRow.boundingBox();
+    await notesRow.evaluate(
+      (el, pt) => {
+        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, view: window, clientX: pt.x, clientY: pt.y }));
+      },
+      { x: Math.round(box!.x + 40), y: Math.round(box!.y + box!.height / 2) },
+    );
+
+    const rootMenu = page.locator(".solid-contextmenu:not(.solid-contextmenu__submenu)").first();
+    await expect(rootMenu).toBeVisible();
+    const openWithItem = rootMenu.locator(":scope > .solid-contextmenu__item:has(.solid-contextmenu__submenu-arrow)").first();
+    if (isMobile()) await openWithItem.tap();
+    else await openWithItem.hover();
+
+    const submenu = openWithItem.locator(":scope > .solid-contextmenu__submenu");
+    await expect(submenu).toBeVisible();
+
+    const check = await submenu.evaluate((sub) => {
+      const root = sub.closest(".solid-contextmenu:not(.solid-contextmenu__submenu)")!;
+      const beforeCs = getComputedStyle(root, "::before");
+      const subBeforeCs = getComputedStyle(sub, "::before");
+      const ir = sub.parentElement!.querySelector(".solid-contextmenu__item__content")!.getBoundingClientRect();
+      const sr = sub.getBoundingClientRect();
+      return {
+        rootBeforeBlur: beforeCs.backdropFilter,
+        subBeforeBlur: subBeforeCs.backdropFilter,
+        opaqueBg: !beforeCs.backgroundColor.includes("0)") && beforeCs.backgroundColor !== "transparent",
+        topDelta: Math.abs(sr.top - ir.top),
+      };
+    });
+    expect(check.rootBeforeBlur).toBe("none");
+    expect(check.subBeforeBlur).toBe("none");
+    expect(check.opaqueBg).toBe(true);
+    expect(check.topDelta).toBeLessThanOrEqual(1);
+  });
+
+  test("disabled submenus stay closed, cross-file contextmenu clears stale submenus, and virtual-cursor resets never overlap or stick", async ({
+    page,
+  }) => {
+    await page.goto("/Documents");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    const rows = page.locator(".obj-box .list-item");
+    const notesRow = rows.filter({ hasText: "Notes.md" }).first();
+    const otherRow = rows.filter({ hasNotText: "Notes.md" }).first();
+    await expect(notesRow).toBeVisible();
+    await expect(otherRow).toBeVisible();
+
+    const nBox = await notesRow.boundingBox();
+    await notesRow.evaluate(
+      (el, pt) => {
+        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, view: window, clientX: pt.x, clientY: pt.y }));
+      },
+      { x: Math.round(nBox!.x + 48), y: Math.round(nBox!.y + nBox!.height / 2) },
+    );
+
+    const rootMenu = page.locator(".solid-contextmenu:not(.solid-contextmenu__submenu)").first();
+    await expect(rootMenu).toBeVisible();
+    const openWith = rootMenu.locator(":scope > .solid-contextmenu__item:has(.solid-contextmenu__submenu-arrow)").first();
+    const sub1 = openWith.locator(":scope > .solid-contextmenu__submenu");
+
+    // 1. Disabled Submenu trigger must never mount or display a submenu on hover, click, or mobile tap
+    await openWith.evaluate((el) => el.classList.add("solid-contextmenu__item--disabled"));
+    if (isMobile()) {
+      await openWith.tap();
+    } else {
+      await openWith.hover();
+      await openWith.click({ force: true });
+    }
+    await expect(sub1).toBeHidden();
+    await expect(rootMenu).toBeVisible();
+    await openWith.evaluate((el) => el.classList.remove("solid-contextmenu__item--disabled"));
+
+    // 2. Open submenu on File A, then directly trigger contextmenu on File B without dismissing first:
+    //    stale submenu must close immediately and re-opening on File B must anchor to File B's menu row
+    if (isMobile()) {
+      await openWith.tap();
+    } else {
+      await page.mouse.move(4, 4);
+      await openWith.hover();
+    }
+    await expect(sub1).toBeVisible();
+
+    const oBox = await otherRow.boundingBox();
+    await otherRow.evaluate(
+      (el, pt) => {
+        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, view: window, clientX: pt.x, clientY: pt.y }));
+      },
+      { x: Math.round(oBox!.x + 60), y: Math.round(oBox!.y + oBox!.height / 2) },
+    );
+    await expect(page.locator(".solid-contextmenu__submenu")).toHaveCount(0);
+
+    if (isMobile()) await openWith.tap();
+    else await openWith.hover();
+    await expect(sub1).toBeVisible();
+    const anchoredTopDelta = await sub1.evaluate((sub) => {
+      const ir = sub.parentElement!.querySelector(".solid-contextmenu__item__content")!.getBoundingClientRect();
+      const sr = sub.getBoundingClientRect();
+      return Math.abs(sr.top - ir.top);
+    });
+    expect(anchoredTopDelta).toBeLessThanOrEqual(1);
+
+    // 3. Post-tap virtual-cursor mouseleave suppression followed by sibling submenu tap & hybrid mouse exit
+    await page.goto("/Movies");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    const videoRow = page.locator(".obj-box .list-item", { hasText: "Big Buck Bunny.mp4" }).first();
+    await expect(videoRow).toBeVisible();
+    const vBox = await videoRow.boundingBox();
+    await videoRow.evaluate(
+      (el, pt) => {
+        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, view: window, clientX: pt.x, clientY: pt.y }));
+      },
+      { x: Math.round(vBox!.x + 48), y: Math.round(vBox!.y + vBox!.height / 2) },
+    );
+    await expect(rootMenu).toBeVisible();
+
+    const subTriggers = rootMenu.locator(":scope > .solid-contextmenu__item:has(.solid-contextmenu__submenu-arrow)");
+    const firstTrigger = subTriggers.first();
+    const secondTrigger = subTriggers.last();
+    const firstSub = firstTrigger.locator(":scope > .solid-contextmenu__submenu");
+    const secondSub = secondTrigger.locator(":scope > .solid-contextmenu__submenu");
+
+    if (isMobile()) {
+      const cdp = await page.context().newCDPSession(page);
+      await firstTrigger.tap();
+      await expect(firstSub).toBeVisible();
+      await firstTrigger.evaluate((el) => {
+        el.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false, cancelable: false, relatedTarget: document.body }));
+      });
+      await expect(firstSub).toBeVisible();
+
+      // Tapping sibling 'Play with' after virtual-cursor reset must close firstSub and open only secondSub
+      await secondTrigger.tap();
+      await expect(firstSub).toHaveCount(0);
+      await expect(secondSub).toBeVisible();
+      await expect(page.locator(".solid-contextmenu__submenu")).toHaveCount(1);
+
+      // Hybrid real-mouse takeover outside menu must close touch-opened secondSub immediately
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2, pointerType: "mouse" });
+      await expect(secondSub).toHaveCount(0);
+    } else {
+      // Hybrid touch+mouse laptop: touch opens firstTrigger + virtual-cursor mouseleave is absorbed, then real mouse moves to (2, 2)
+      await firstTrigger.evaluate((el) => {
+        el.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true }));
+        el.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true }));
+        el.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false, cancelable: false }));
+        el.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false, cancelable: false, relatedTarget: document.body }));
+      });
+      await expect(firstSub).toBeVisible();
+      await page.mouse.move(2, 2);
+      await expect(firstSub).toHaveCount(0);
+    }
+
+    // 4. Multi-level nested <Submenu> (L2 inside L1): fast click protection, single-level collapse without
+    //    cascading L1 dismissal, ancestor virtual-cursor survival, and full ancestor cleanup on sibling/mouse exit
+    await videoRow.evaluate(
+      (el, pt) => {
+        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, view: window, clientX: pt.x, clientY: pt.y }));
+      },
+      { x: Math.round(vBox!.x + 48), y: Math.round(vBox!.y + vBox!.height / 2) },
+    );
+    await expect(rootMenu).toBeVisible();
+    if (isMobile()) await firstTrigger.tap();
+    else await firstTrigger.hover();
+    await expect(firstSub).toBeVisible();
+
+    // Mount an authentic SolidJS-style 2nd-level <Submenu> (with delegated $$click + mouseenter/mouseleave) inside firstSub
+    await firstSub.evaluate((sub1El) => {
+      const l2 = document.createElement("div");
+      l2.className = "solid-contextmenu__item";
+      l2.setAttribute("data-test-l2", "true");
+      const content = document.createElement("div");
+      content.className = "solid-contextmenu__item__content";
+      content.textContent = "More players";
+      const arrow = document.createElement("span");
+      arrow.className = "solid-contextmenu__submenu-arrow";
+      arrow.textContent = "▶️";
+      content.appendChild(arrow);
+      l2.appendChild(content);
+
+      let open = false;
+      let sub2: HTMLDivElement | null = null;
+      const openFn = () => {
+        if (open) return;
+        open = true;
+        sub2 = document.createElement("div");
+        sub2.className = "solid-contextmenu solid-contextmenu__submenu";
+        sub2.setAttribute("data-test-sub2", "true");
+        const ir = content.getBoundingClientRect();
+        sub2.style.left = `${Math.max(4, Math.min(window.innerWidth - 150, ir.right))}px`;
+        sub2.style.top = `${ir.top}px`;
+        const leaf = document.createElement("div");
+        leaf.className = "solid-contextmenu__item";
+        const leafC = document.createElement("div");
+        leafC.className = "solid-contextmenu__item__content";
+        leafC.textContent = "Nested Player";
+        leaf.appendChild(leafC);
+        sub2.appendChild(leaf);
+        l2.appendChild(sub2);
+      };
+      const closeFn = () => {
+        open = false;
+        sub2?.remove();
+        sub2 = null;
+      };
+      (l2 as unknown as { $$click: () => void }).$$click = () => (open ? closeFn() : openFn());
+      l2.addEventListener("mouseenter", openFn);
+      l2.addEventListener("mouseleave", closeFn);
+      sub1El.appendChild(l2);
+    });
+
+    const l2Trigger = firstSub.locator('[data-test-l2="true"]');
+    const l2Sub = l2Trigger.locator('[data-test-sub2="true"]');
+
+    if (isMobile()) {
+      await l2Trigger.tap();
+      await expect(firstSub).toBeVisible();
+      await expect(l2Sub).toBeVisible();
+
+      // Virtual-cursor mouseleave on both L2 and ancestor L1 must be absorbed so both stay open
+      await l2Trigger.evaluate((l2El) => {
+        const l1El = l2El.parentElement!.closest(".solid-contextmenu__item")!;
+        l2El.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false, relatedTarget: document.body }));
+        l1El.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false, relatedTarget: document.body }));
+      });
+      await expect(firstSub).toBeVisible();
+      await expect(l2Sub).toBeVisible();
+
+      // Second tap on L2 trigger row collapses ONLY L2 while keeping L1 open
+      const l2Box = await l2Trigger.locator(":scope > .solid-contextmenu__item__content").boundingBox();
+      await page.touchscreen.tap(l2Box!.x + 16, l2Box!.y + l2Box!.height / 2);
+      await expect(l2Sub).toHaveCount(0);
+      await expect(firstSub).toBeVisible();
+
+      // Re-open L2, simulate virtual-cursor reset, then tap root sibling secondTrigger ('Play with'):
+      // both L2 and ancestor L1 must close so only secondSub is open
+      await page.touchscreen.tap(l2Box!.x + 16, l2Box!.y + l2Box!.height / 2);
+      await expect(l2Sub).toBeVisible();
+      await l2Trigger.evaluate((l2El) => {
+        const l1El = l2El.parentElement!.closest(".solid-contextmenu__item")!;
+        l2El.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false, relatedTarget: document.body }));
+        l1El.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false, relatedTarget: document.body }));
+      });
+      await secondTrigger.tap();
+      await expect(firstSub).toHaveCount(0);
+      await expect(secondSub).toBeVisible();
+      await expect(page.locator(".solid-contextmenu__submenu")).toHaveCount(1);
+    } else {
+      // Desktop: hover L2 + immediate (<60ms) click on L2 trigger row keeps BOTH L1 and L2 open;
+      // second click on L2 trigger row collapses ONLY L2 without collapsing L1
+      const l2ContentBox = await l2Trigger.locator(":scope > .solid-contextmenu__item__content").boundingBox();
+      const cx = l2ContentBox!.x + 20;
+      const cy = l2ContentBox!.y + l2ContentBox!.height / 2;
+      await page.mouse.move(cx, cy);
+      await expect(l2Sub).toBeVisible();
+      await page.mouse.click(cx, cy);
+      await expect(firstSub).toBeVisible();
+      await expect(l2Sub).toBeVisible();
+
+      // Second click on L2 trigger row collapses L2 only (L1 remains visible!)
+      await page.mouse.click(cx, cy);
+      await expect(l2Sub).toHaveCount(0);
+      await expect(firstSub).toBeVisible();
+    }
+  });
 });

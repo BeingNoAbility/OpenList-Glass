@@ -25,11 +25,11 @@
 
 适用版本：**OpenList ≥ 4.2.9**（推荐 4.2.10 及以上）。
 
-打开 OpenList 管理后台 → **设置 → 全局 → 自定义头部**，粘贴以下两行并保存（建议保留具体版本号如 `@1.1.2`，日常使用更稳定）：
+打开 OpenList 管理后台 → **设置 → 全局 → 自定义头部**，粘贴以下两行并保存（建议保留具体版本号如 `@1.1.3`，日常使用更稳定）：
 
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.2/dist/openlist-pwa.min.css">
-<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.2/dist/openlist-pwa.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.3/dist/openlist-pwa.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.3/dist/openlist-pwa.min.js"></script>
 ```
 
 <details>

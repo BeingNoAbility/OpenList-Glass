@@ -7,7 +7,7 @@ import {
   postFsJson,
   stripBasePath,
 } from "../core/bridge";
-import { el, getPwaRoot, listen, lsGet } from "../core/dom-root";
+import { boolStr, el, focusQuiet, getPwaRoot, listen, lsGet, bindClick } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { getCurrentPath, getCurrentRoute, onRouteChange } from "../core/route";
@@ -87,7 +87,7 @@ function formatBytes(bytes?: number): string {
 }
 
 function isMultiSelectActive(box: Element): boolean {
-  return box.querySelector(SELECTORS.hopeCheckbox) !== null;
+  return query(SELECTORS.hopeCheckbox, box) !== null;
 }
 
 /**
@@ -246,7 +246,7 @@ export function createLightbox(): ModuleLifecycle {
 
   function syncZoomButton(zoomed: boolean): void {
     if (!zoomBtn) return;
-    zoomBtn.setAttribute("aria-pressed", zoomed ? "true" : "false");
+    zoomBtn.setAttribute("aria-pressed", boolStr(zoomed));
     const label = zoomed ? t("lb.zoomOut") : t("lb.zoom");
     zoomBtn.setAttribute("aria-label", label);
     zoomBtn.title = label;
@@ -288,7 +288,7 @@ export function createLightbox(): ModuleLifecycle {
     dragY = 0;
     applyTransform(animate);
     const zoomed = scale > 1.01;
-    if (stage) stage.dataset.zoomed = zoomed ? "true" : "false";
+    if (stage) stage.dataset.zoomed = boolStr(zoomed);
     syncZoomButton(zoomed);
   }
 
@@ -399,9 +399,9 @@ export function createLightbox(): ModuleLifecycle {
     const atFirst = index <= 0;
     const atLast = index >= items.length - 1;
     if (atFirst && prevBtn && document.activeElement === prevBtn) {
-      (!atLast && nextBtn ? nextBtn : rootNode)?.focus({ preventScroll: true });
+      focusQuiet(!atLast && nextBtn ? nextBtn : rootNode);
     } else if (atLast && nextBtn && document.activeElement === nextBtn) {
-      (!atFirst && prevBtn ? prevBtn : rootNode)?.focus({ preventScroll: true });
+      focusQuiet(!atFirst && prevBtn ? prevBtn : rootNode);
     }
     if (prevBtn) prevBtn.disabled = atFirst;
     if (nextBtn) nextBtn.disabled = atLast;
@@ -482,21 +482,26 @@ export function createLightbox(): ModuleLifecycle {
     }
   }
 
+  function syncLbDom(next: boolean): void {
+    if (!rootNode) return;
+    rootNode.dataset.open = boolStr(next);
+    delete rootNode.dataset.chromeHidden;
+    syncChromeInert(false);
+    rootNode.setAttribute("aria-hidden", boolStr(!next));
+    rootNode.inert = !next;
+    if (next) document.documentElement.dataset.olLightbox = "open";
+    else delete document.documentElement.dataset.olLightbox;
+  }
+
   function openGallery(gallery: GalleryItem[], startIndex: number): void {
     if (!rootNode || gallery.length === 0) return;
     items = gallery;
     index = Math.max(0, Math.min(startIndex, gallery.length - 1));
+    if (!open) previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     open = true;
-    previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
     pushOverlay("lightbox", close, { exclusive: false });
     openedAtPath = getCurrentPath();
-    rootNode.dataset.open = "true";
-    delete rootNode.dataset.chromeHidden;
-    syncChromeInert(false);
-    rootNode.setAttribute("aria-hidden", "false");
-    rootNode.inert = false;
-    document.documentElement.dataset.olLightbox = "open";
+    syncLbDom(true);
     renderCurrent();
     releaseTrap?.();
     releaseTrap = activateFocusTrap(rootNode);
@@ -521,15 +526,10 @@ export function createLightbox(): ModuleLifecycle {
       imgEl.src = "";
     }
     resetTransform(false);
+    syncLbDom(false);
     releaseTrap?.();
     releaseTrap = null;
-    rootNode.dataset.open = "false";
-    delete rootNode.dataset.chromeHidden;
-    syncChromeInert(false);
-    rootNode.setAttribute("aria-hidden", "true");
-    rootNode.inert = true;
-    delete document.documentElement.dataset.olLightbox;
-    previousFocus?.focus?.();
+    focusQuiet(previousFocus);
     previousFocus = null;
     if (historyPushed && !closingFromPopstate) {
       historyPushed = false;
@@ -565,7 +565,7 @@ export function createLightbox(): ModuleLifecycle {
     const currentDir = decodeApiPath(bridge.currentPath());
     const out: Array<{ tile: HTMLElement; item: GalleryItem }> = [];
     for (const tile of imageTiles) {
-      const im = tile.querySelector<HTMLImageElement>("img");
+      const im = query<HTMLImageElement>("img", tile);
       const src = im?.getAttribute("src") || im?.currentSrc || "";
       if (!src || !isSafeMediaUrl(src)) continue;
       const explicitName = tile.getAttribute("data-ol-name") || im?.getAttribute("alt");
@@ -590,7 +590,7 @@ export function createLightbox(): ModuleLifecycle {
       const hrefAttr = a.getAttribute("href") || "";
       if (!hrefAttr || !isImagePath(hrefAttr)) continue;
       const logicalPath = resolveAnchorPath(hrefAttr);
-      const nameNode = a.querySelector<HTMLElement>(".name, [title]");
+      const nameNode = query(".name, [title]", a);
       const name = (nameNode?.getAttribute("title") || nameNode?.textContent || logicalPath.split("/").pop() || "").trim();
       const explicitRaw = a.getAttribute("data-ol-raw");
       const safeExplicit = explicitRaw && isSafeMediaUrl(explicitRaw) ? explicitRaw : "";
@@ -673,20 +673,26 @@ export function createLightbox(): ModuleLifecycle {
     return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
   }
 
+  function anchorDrag(x: number, y: number): void {
+    startX = x;
+    startY = y;
+    dragX = 0;
+    dragY = 0;
+    startPanX = panX;
+    startPanY = panY;
+  }
+
   function onTouchStart(event: TouchEvent): void {
     if (!open) return;
     lastTouchAt = Date.now();
     if (event.touches.length === 2) {
       lastTapAt = 0;
-      dragX = 0;
-      dragY = 0;
+      anchorDrag(0, 0);
       touchMode = "pinch";
       pinchStartDist = touchDistance(event.touches[0], event.touches[1]);
       pinchStartScale = scale;
       pinchStartMidX = (event.touches[0].clientX + event.touches[1].clientX) / 2;
       pinchStartMidY = (event.touches[0].clientY + event.touches[1].clientY) / 2;
-      startPanX = panX;
-      startPanY = panY;
       return;
     }
     if (event.touches.length !== 1) return;
@@ -706,13 +712,7 @@ export function createLightbox(): ModuleLifecycle {
     lastTapAt = now;
     lastTapX = t0.clientX;
     lastTapY = t0.clientY;
-
-    startX = t0.clientX;
-    startY = t0.clientY;
-    dragX = 0;
-    dragY = 0;
-    startPanX = panX;
-    startPanY = panY;
+    anchorDrag(t0.clientX, t0.clientY);
     touchMode = scale > 1.05 ? "pan" : "none";
   }
 
@@ -748,30 +748,19 @@ export function createLightbox(): ModuleLifecycle {
       touchMode = Math.abs(dy) > Math.abs(dx) * 1.15 && dy > 0 ? "dismiss" : "swipe";
     }
 
-    if (touchMode === "dismiss") {
+    if (touchMode === "dismiss" || touchMode === "swipe") {
       if (event.cancelable) event.preventDefault();
-      dragX = dx * 0.25;
-      dragY = Math.max(0, dy);
-      applyTransform(false);
-    } else if (touchMode === "swipe") {
-      if (event.cancelable) event.preventDefault();
-      dragX = dx;
-      dragY = 0;
+      dragX = touchMode === "dismiss" ? dx * 0.25 : dx;
+      dragY = touchMode === "dismiss" ? Math.max(0, dy) : 0;
       applyTransform(false);
     }
   }
 
   function onTouchEnd(event: TouchEvent): void {
     if (!open) return;
-    // Re-anchor remaining finger cleanly when transitioning from 2-finger pinch to 1-finger pan.
     if (event.touches.length === 1) {
       const rem = event.touches[0];
-      startX = rem.clientX;
-      startY = rem.clientY;
-      startPanX = panX;
-      startPanY = panY;
-      dragX = 0;
-      dragY = 0;
+      anchorDrag(rem.clientX, rem.clientY);
       if (touchMode === "pinch" && scale <= 1.05) {
         setZoom(1, true);
         touchMode = "none";
@@ -780,37 +769,24 @@ export function createLightbox(): ModuleLifecycle {
       }
       return;
     }
-    if (touchMode === "dismiss") {
-      if (dragY >= DISMISS_DISTANCE) {
-        close();
-        return;
-      }
-      dragX = 0;
-      dragY = 0;
-      touchMode = "none";
-      applyTransform(true);
-      return;
-    }
-    if (touchMode === "swipe") {
-      const dx = dragX;
-      dragX = 0;
-      dragY = 0;
-      touchMode = "none";
-      if (dx <= -SWIPE_DISTANCE && index < items.length - 1) {
-        step(1);
-        return;
-      }
-      if (dx >= SWIPE_DISTANCE && index > 0) {
-        step(-1);
-        return;
-      }
-      applyTransform(true);
-      return;
-    }
-    if (touchMode === "pinch" && scale <= 1.05) {
-      setZoom(1, true);
-    }
+    const mode = touchMode;
+    const dx = dragX;
+    const dy = dragY;
+    dragX = 0;
+    dragY = 0;
     touchMode = "none";
+    if (mode === "dismiss") {
+      if (dy >= DISMISS_DISTANCE) close();
+      else applyTransform(true);
+      return;
+    }
+    if (mode === "swipe") {
+      if (dx <= -SWIPE_DISTANCE && index < items.length - 1) step(1);
+      else if (dx >= SWIPE_DISTANCE && index > 0) step(-1);
+      else applyTransform(true);
+      return;
+    }
+    if (mode === "pinch" && scale <= 1.05) setZoom(1, true);
   }
 
   function onWheel(event: WheelEvent): void {
@@ -825,10 +801,7 @@ export function createLightbox(): ModuleLifecycle {
     event.preventDefault();
     mouseDragging = true;
     mouseMoved = false;
-    startX = event.clientX;
-    startY = event.clientY;
-    startPanX = panX;
-    startPanY = panY;
+    anchorDrag(event.clientX, event.clientY);
     if (stage) stage.dataset.dragging = "true";
   }
 
@@ -914,7 +887,7 @@ export function createLightbox(): ModuleLifecycle {
       draggable: "false",
       alt: "",
     });
-    imgEl.addEventListener("click", () => {
+    bindClick(imgEl, () => {
       if (mouseMoved || !rootNode) return;
       window.clearTimeout(tapTimer);
       tapTimer = window.setTimeout(() => {
@@ -936,14 +909,13 @@ export function createLightbox(): ModuleLifecycle {
     errorBox.appendChild(el("p", { text: t("lb.failed") }));
     const fallbackBtn = el("button", {
       class: "ol-pwa-btn ol-pwa-btn--primary",
-      type: "button",
       text: t("lb.openNative"),
     });
-    fallbackBtn.addEventListener("click", openNativePage);
+    bindClick(fallbackBtn, openNativePage);
     errorBox.appendChild(fallbackBtn);
 
     stage.append(spinner, imgEl, errorBox);
-    stage.addEventListener("click", (e) => {
+    bindClick(stage, (e) => {
       if (!mouseMoved && e.target === stage) close();
     });
     const stageBindings: Array<[string, EventListener, boolean?]> = [

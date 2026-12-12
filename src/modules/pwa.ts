@@ -1,6 +1,6 @@
 import { getSiteConfig } from "../core/config";
-import { el, listen } from "../core/dom-root";
-import { isStandalonePwa } from "../core/platform";
+import { boolStr, el, listen } from "../core/dom-root";
+import { isLocalOrSecure, isStandalonePwa } from "../core/platform";
 import { getBridge, normalizedBasePath } from "../core/bridge";
 import { t } from "../core/i18n";
 import { metaByName, query, SELECTORS } from "../core/selectors";
@@ -56,7 +56,7 @@ function computeState(): InstallState {
 function publishState(): void {
   installState = computeState();
   if (mounted) {
-    document.documentElement.dataset.olCanInstall = installState.canInstall ? "true" : "false";
+    document.documentElement.dataset.olCanInstall = boolStr(installState.canInstall);
   }
   for (const listener of installListeners) {
     try {
@@ -140,7 +140,7 @@ function ensureAppleTouchIcon(): void {
 
 export async function auditManifest(epoch = mountEpoch): Promise<boolean> {
   const link = query<HTMLLinkElement>(SELECTORS.linkManifest);
-  const secure = window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  const secure = isLocalOrSecure();
   let ok = false;
 
   if (link && secure) {
@@ -173,7 +173,7 @@ export async function auditManifest(epoch = mountEpoch): Promise<boolean> {
   }
 
   if (mounted && epoch === mountEpoch) {
-    document.documentElement.dataset.olManifestOk = ok ? "true" : "false";
+    document.documentElement.dataset.olManifestOk = boolStr(ok);
     publishState();
   }
   return ok;

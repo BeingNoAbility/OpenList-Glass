@@ -12,7 +12,7 @@ import {
   readLegacyHopeColorMode,
   subscribePrefs,
 } from "./core/config";
-import { getPwaRoot, listen, onDomReady, removePwaRoot } from "./core/dom-root";
+import { boolStr, getPwaRoot, listen, onDomReady, removePwaRoot } from "./core/dom-root";
 import { applyPlatformAttributes, resolvePlatform, watchMedia } from "./core/platform";
 import {
   getCurrentDirPath,
@@ -24,7 +24,7 @@ import {
   startRouteTracking,
   stopRouteTracking,
 } from "./core/route";
-import { query, SELECTORS } from "./core/selectors";
+import { query, queryAll, SELECTORS } from "./core/selectors";
 import {
   applyAccentColor,
   clearThemeInlineStyles,
@@ -47,7 +47,7 @@ import { mountFavoritesSheet, unmountFavoritesSheet } from "./modules/favorites-
 import { clearAllSheetStates, ensureToastRegion, showToast } from "./modules/ui-kit";
 import type { ModuleName } from "./types/config";
 
-export const version = "1.1.2";
+export const version = "1.1.3";
 
 const MODULE_ORDER: ModuleName[] = [
   "pwa",
@@ -97,7 +97,7 @@ function applyLook(): void {
   const root = document.documentElement;
   root.dataset.olBackdrop = prefs.backdrop;
   root.dataset.olGlass = site.glassStrength;
-  root.dataset.olBackdropMotion = site.backdropMotion ? "true" : "false";
+  root.dataset.olBackdropMotion = boolStr(site.backdropMotion);
 
   const safeWallpaper = sanitizeWallpaperUrl(site.wallpaperUrl);
   if (safeWallpaper) {
@@ -110,7 +110,7 @@ function applyLook(): void {
     delete root.dataset.olWallpaper;
   }
 
-  root.dataset.olHideFooter = site.hideFooter ? "true" : "false";
+  root.dataset.olHideFooter = boolStr(site.hideFooter);
   applyAccentColor();
   syncMetaThemeColor();
 }
@@ -158,8 +158,8 @@ function syncRecentOnRoute(): void {
 
 function isBoxFreshForDir(dir: string): boolean {
   const box = query(SELECTORS.objBox);
-  if (!box || box.querySelector(SELECTORS.hopeSpinner)) return false;
-  const href = box.querySelector<HTMLAnchorElement>(`${SELECTORS.folderListAnchor}, a${SELECTORS.gridItem}[href]`)?.getAttribute("href") ?? "";
+  if (!box || query(SELECTORS.hopeSpinner, box)) return false;
+  const href = query(`${SELECTORS.folderListAnchor}, a${SELECTORS.gridItem}[href]`, box)?.getAttribute("href") ?? "";
   if (href.startsWith("/")) {
     const rel = normalizeBookmarkPath(stripBasePath(href));
     if ((rel.slice(0, rel.lastIndexOf("/")) || "/") !== normalizeBookmarkPath(dir)) return false;
@@ -171,10 +171,7 @@ function syncRecentOnDom(): void {
   syncRecentAuth();
   const route = getCurrentRoute();
   const dir = getCurrentDirPath();
-  if (route === "file") {
-    if (pendingRecentDir === dir) pendingRecentDir = null;
-    removeRecentDir(dir);
-  } else if (route === "home" && isInvalidOrLockedBox()) {
+  if (route === "file" || (route === "home" && isInvalidOrLockedBox())) {
     if (pendingRecentDir === dir) pendingRecentDir = null;
     removeRecentDir(dir);
   } else if (pendingRecentDir === dir && route === "home" && hasFolderContainer() && isBoxFreshForDir(dir)) {
@@ -245,6 +242,93 @@ function start(): void {
   const onStorageOrFocus = (): void => {
     syncRecentAuth();
   };
+  let autoSub: Element | null = null;
+  let tapTrigger: Element | null = null;
+  let touchSub: Element | null = null;
+  let autoAt = 0;
+  let tapAt = 0;
+  const parentItem = (el: Element): Element | null => el.parentElement?.closest(SELECTORS.ctxItem) ?? null;
+  const dropSub = (el?: Element | null): void => {
+    if (el && query(SELECTORS.ctxDirectSub, el)) el.dispatchEvent(new MouseEvent("mouseleave"));
+  };
+  const closeTouchSub = (keep?: EventTarget | null): void => {
+    let cur = touchSub;
+    touchSub = null;
+    while (cur) {
+      if (keep instanceof Node && cur.contains(keep)) {
+        touchSub = cur;
+        break;
+      }
+      dropSub(cur);
+      cur = parentItem(cur);
+    }
+  };
+  const clearMouseTouch = (e: Event): void => {
+    const pt = (e as PointerEvent).pointerType;
+    if (pt && pt !== "touch" && (tapTrigger || touchSub)) {
+      autoSub = tapTrigger = null;
+      closeTouchSub(e.target);
+      touchSub = null;
+    }
+  };
+  for (const [ev, fn] of [
+    ["pointermove", clearMouseTouch],
+    ["pointerdown", clearMouseTouch],
+    ["contextmenu", () => {
+      autoSub = tapTrigger = touchSub = null;
+      for (const s of queryAll(SELECTORS.ctxSubmenu)) dropSub(s.parentElement);
+    }],
+    ["touchstart", (e: Event) => {
+      autoSub = null;
+      tapAt = Date.now();
+      const t = e.target;
+      const row = t instanceof Element ? t.closest(SELECTORS.ctxItem) : null;
+      closeTouchSub(t);
+      if (row && touchSub === row) touchSub = parentItem(row);
+      tapTrigger = row && !row.matches(SELECTORS.ctxDisabled) && !query(SELECTORS.ctxDirectSub, row) && query(SELECTORS.ctxDirectArrow, row) ? row : null;
+    }],
+    ["touchcancel", () => { tapTrigger = null; }],
+    ["mouseenter", (e: Event) => {
+      const el = e.target;
+      if (el instanceof Element && el.matches(SELECTORS.ctxItem)) {
+        if (el.matches(SELECTORS.ctxDisabled)) e.stopImmediatePropagation();
+        else if (!query(SELECTORS.ctxDirectSub, el) && query(SELECTORS.ctxDirectArrow, el)) {
+          autoSub = el;
+          autoAt = Date.now();
+          if (el === tapTrigger && autoAt - tapAt < 500) touchSub = el;
+        }
+      }
+    }],
+    ["click", (e: Event) => {
+      const t = e.target;
+      if (!(t instanceof Element)) return;
+      const dis = t.closest(SELECTORS.ctxDisabled);
+      const openSub = autoSub && query(SELECTORS.ctxDirectSub, autoSub);
+      const row = t.closest(SELECTORS.ctxItem);
+      if (dis || (openSub && autoSub!.contains(t) && Date.now() - autoAt < 380 && (tapTrigger === autoSub || !openSub.contains(t)))) {
+        if (!dis) autoSub = tapTrigger = null;
+        e.preventDefault();
+        e.stopPropagation();
+      } else if (row && parentItem(row) && query(SELECTORS.ctxDirectArrow, row)) {
+        if (query(SELECTORS.ctxDirectSub, row)) dropSub(row);
+        else {
+          row.dispatchEvent(new MouseEvent("mouseenter"));
+          autoSub = null;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }],
+    ["mouseleave", (e: Event) => {
+      const el = e.target;
+      const rel = (e as MouseEvent).relatedTarget;
+      if (touchSub && el instanceof Element && el.matches(SELECTORS.ctxItem) && el.contains(touchSub) && Date.now() - tapAt < 500 && !el.parentElement?.contains(rel as Node)) {
+        e.stopImmediatePropagation();
+      }
+    }],
+  ] as const) {
+    mediaUnsubscribes.push(listen(document, ev, fn, true));
+  }
   mediaUnsubscribes.push(
     listen(window, "storage", onStorageOrFocus),
     listen(window, "focus", onStorageOrFocus),

@@ -16,11 +16,7 @@ function findMusicBar(): HTMLElement | null {
   for (let i = 0; i < candidates.length; i++) {
     const node = candidates[i];
     const style = node.getAttribute("style");
-    if (!style) continue;
-    if (!/position\s*:\s*fixed/i.test(style)) continue;
-    if (!/bottom\s*:\s*0(px)?\s*(;|$)/i.test(style)) continue;
-    if (!/z-index\s*:\s*"?1[0-9]{2}/i.test(style)) continue;
-    if (node.closest(`#${PWA_ROOT_ID}`)) continue;
+    if (!style || !/position\s*:\s*fixed/i.test(style) || !/bottom\s*:\s*0(px)?\s*(;|$)/i.test(style) || !/z-index\s*:\s*"?1\d\d/i.test(style) || node.closest(`#${PWA_ROOT_ID}`)) continue;
     const rect = node.getBoundingClientRect();
     if (rect.height > 0 && rect.height < 220) return node;
   }
@@ -105,15 +101,7 @@ export function createMediaCompat(): ModuleLifecycle {
   function mount(): void {
     getPwaRoot();
     syncWatchState();
-    disposer.add(() => stopObserver());
-
-    disposer.add(onRouteChange(() => syncWatchState()));
-    disposer.add(bridge.onMediaEnabled(() => syncWatchState()));
-
-    const onResize = (): void => {
-      if (shouldWatch()) scheduleMeasure();
-    };
-    disposer.add(listen(window, "resize", onResize));
+    disposer.add(stopObserver, onRouteChange(syncWatchState), bridge.onMediaEnabled(syncWatchState), listen(window, "resize", () => { if (shouldWatch()) scheduleMeasure(); }));
   }
 
   function unmount(): void {
