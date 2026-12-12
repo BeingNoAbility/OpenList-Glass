@@ -1,6 +1,6 @@
 import { getBridge } from "../core/bridge";
-import { getPwaRoot, PWA_ROOT_ID } from "../core/dom-root";
-import { MUSIC_BAR_CANDIDATE_TAG } from "../core/selectors";
+import { getPwaRoot, listen, PWA_ROOT_ID } from "../core/dom-root";
+import { MUSIC_BAR_CANDIDATES, SELECTORS } from "../core/selectors";
 import { onRouteChange } from "../core/route";
 import type { ModuleLifecycle } from "../types/config";
 import { createDisposer } from "./ui-kit";
@@ -8,16 +8,13 @@ import { createDisposer } from "./ui-kit";
 /**
  * The native media library ships a persistent bottom music bar rendered at the
  * App root with inline styles (`position: fixed; bottom: 0; z-index: 150`).
- * Because it persists even after navigating away from `/@media` back to `/`,
- * we track it on all browsing routes whenever media support is enabled and
- * publish its height as `--ol-music-bar-offset` for the tab bar, dock, and
- * page padding to consume.
+ * Querying only shallow top-level App `div`s keeps measurement O(1) even on
+ * directories with thousands of items.
  */
 function findMusicBar(): HTMLElement | null {
-  const candidates = Array.from(
-    document.querySelectorAll<HTMLElement>(MUSIC_BAR_CANDIDATE_TAG),
-  );
-  for (const node of candidates) {
+  const candidates = document.querySelectorAll<HTMLElement>(MUSIC_BAR_CANDIDATES);
+  for (let i = 0; i < candidates.length; i++) {
+    const node = candidates[i];
     const style = node.getAttribute("style");
     if (!style) continue;
     if (!/position\s*:\s*fixed/i.test(style)) continue;
@@ -33,7 +30,6 @@ function findMusicBar(): HTMLElement | null {
 export function createMediaCompat(): ModuleLifecycle {
   const bridge = getBridge();
   const disposer = createDisposer();
-  const unsubs: Array<() => void> = [];
 
   let observer: MutationObserver | null = null;
   let barHeight = 0;
@@ -76,8 +72,12 @@ export function createMediaCompat(): ModuleLifecycle {
 
   function startObserver(): void {
     if (observer) return;
-    observer = new MutationObserver(() => {
-      scheduleMeasure();
+    observer = new MutationObserver((records) => {
+      const relevant = records.some((rec) => {
+        const target = rec.target instanceof Element ? rec.target : rec.target.parentElement;
+        return !target || (!target.closest(`#${PWA_ROOT_ID}`) && !target.closest(SELECTORS.objBox));
+      });
+      if (relevant) scheduleMeasure();
     });
     observer.observe(document.body, {
       childList: true,
@@ -103,20 +103,17 @@ export function createMediaCompat(): ModuleLifecycle {
   }
 
   function mount(): void {
-    // Ensure our own root exists so CSS custom properties are inherited from <html>.
     getPwaRoot();
-
     syncWatchState();
     disposer.add(() => stopObserver());
 
-    unsubs.push(onRouteChange(() => syncWatchState()));
-    unsubs.push(bridge.onMediaEnabled(() => syncWatchState()));
+    disposer.add(onRouteChange(() => syncWatchState()));
+    disposer.add(bridge.onMediaEnabled(() => syncWatchState()));
 
     const onResize = (): void => {
       if (shouldWatch()) scheduleMeasure();
     };
-    window.addEventListener("resize", onResize);
-    disposer.add(() => window.removeEventListener("resize", onResize));
+    disposer.add(listen(window, "resize", onResize));
   }
 
   function unmount(): void {
@@ -124,8 +121,6 @@ export function createMediaCompat(): ModuleLifecycle {
       window.cancelAnimationFrame(pendingRaf);
       pendingRaf = 0;
     }
-    for (const unsub of unsubs) unsub();
-    unsubs.length = 0;
     disposer.dispose();
     observer = null;
     barHeight = 0;

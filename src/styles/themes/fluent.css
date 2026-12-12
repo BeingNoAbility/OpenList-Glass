@@ -5,8 +5,7 @@
    ========================================================================== */
 
 html[data-ol-platform="fluent"] {
-  --ol-font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI",
-    "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif;
+  --ol-font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", var(--ol-cjk);
 
   --ol-blur: blur(18px) saturate(145%);
   --ol-blur-strong: blur(28px) saturate(155%);
@@ -19,7 +18,6 @@ html[data-ol-platform="fluent"] {
   --ol-radius-sheet: 14px;
 
   --ol-row-py: 7px;
-  --ol-row-gap: 8px;
   --ol-ease-spring: cubic-bezier(0.33, 0, 0.67, 1);
   --ol-duration: 150ms;
 
@@ -32,26 +30,29 @@ html[data-ol-platform="fluent"][data-ol-density="compact"] {
   --ol-row-py: 4px;
 }
 
-/* Mica translucent command bar */
-html[data-ol-platform="fluent"] .header {
-  background: color-mix(in srgb, var(--ol-chrome-bg) 84%, transparent);
+html[data-ol-platform="fluent"] :is(.header, .ol-pwa-sheet) {
   backdrop-filter: var(--ol-blur-strong);
   -webkit-backdrop-filter: var(--ol-blur-strong);
+}
+
+html[data-ol-platform="fluent"] :is(.ol-pwa-tabbar, .ol-pwa-sidebar) {
+  backdrop-filter: var(--ol-blur);
+  -webkit-backdrop-filter: var(--ol-blur);
+}
+
+html[data-ol-platform="fluent"] .header {
+  background: color-mix(in srgb, var(--ol-chrome-bg) 84%, transparent);
   border-bottom: 1px solid var(--ol-border);
 }
 
-/* Windows 11 Fluent search box with subtle bottom emphasis */
-html[data-ol-platform="fluent"] .header-right > div {
+html[data-ol-platform="fluent"] :is(.header-right > div, .header-right > button) {
   border-radius: var(--ol-radius-sm) !important;
   background: var(--ol-surface) !important;
   border: 1px solid var(--ol-border) !important;
-  border-bottom: 1.5px solid var(--ol-border-strong) !important;
 }
 
-html[data-ol-platform="fluent"] .header-right > button {
-  border-radius: var(--ol-radius-sm) !important;
-  background: var(--ol-surface) !important;
-  border: 1px solid var(--ol-border) !important;
+html[data-ol-platform="fluent"] .header-right > div {
+  border-bottom: 1.5px solid var(--ol-border-strong) !important;
 }
 
 html[data-ol-platform="fluent"] .ol-pwa-sidebar-toggle {
@@ -60,15 +61,13 @@ html[data-ol-platform="fluent"] .ol-pwa-sidebar-toggle {
   border: 1px solid var(--ol-border);
 }
 
-/* Win11 Explorer surface card */
-html[data-ol-platform="fluent"] .obj-box {
+html[data-ol-platform="fluent"] :is(.obj-box, :where(.body > div:not(.obj-box):has(.markdown-body))) {
   background-color: color-mix(in srgb, var(--ol-surface) 92%, transparent) !important;
   border-radius: var(--ol-radius-lg);
   border: 1px solid var(--ol-border);
   box-shadow: var(--ol-shadow-card);
 }
 
-/* Subtle Explorer column header band */
 html[data-ol-platform="fluent"] .list > .title {
   background: color-mix(in srgb, var(--ol-surface-hover) 80%, transparent);
   border-radius: var(--ol-radius-sm);
@@ -76,7 +75,6 @@ html[data-ol-platform="fluent"] .list > .title {
   margin-bottom: 4px;
 }
 
-/* Fluent list rows: crisp 1px hover border + 3px left accent on selection */
 html[data-ol-platform="fluent"] .list-item {
   border-radius: var(--ol-radius-sm);
   border: 1px solid transparent;
@@ -105,8 +103,6 @@ html[data-ol-platform="fluent"] .grid-item:hover {
 
 html[data-ol-platform="fluent"] .ol-pwa-tabbar {
   background: color-mix(in srgb, var(--ol-chrome-bg) 90%, transparent);
-  backdrop-filter: var(--ol-blur);
-  -webkit-backdrop-filter: var(--ol-blur);
   border-top: 1px solid var(--ol-border);
 }
 
@@ -114,11 +110,6 @@ html[data-ol-platform="fluent"] .ol-pwa-tabbar-item {
   border-radius: var(--ol-radius-sm);
 }
 
-html[data-ol-platform="fluent"] .ol-pwa-tabbar-item[aria-current="page"] {
-  color: var(--ol-accent);
-}
-
-/* Fluent's signature: a short horizontal pill under the active item. */
 html[data-ol-platform="fluent"] .ol-pwa-tabbar-item[aria-current="page"]::after {
   content: "";
   position: absolute;
@@ -131,17 +122,10 @@ html[data-ol-platform="fluent"] .ol-pwa-tabbar-item[aria-current="page"]::after 
   background: var(--ol-accent);
 }
 
-html[data-ol-platform="fluent"] .ol-pwa-segmented {
-  background: var(--ol-surface-hover);
-  border-radius: var(--ol-radius-sm);
-  border: 1px solid var(--ol-border);
-}
-
-html[data-ol-platform="fluent"] .ol-pwa-segmented button[aria-pressed="true"],
-html[data-ol-platform="fluent"] .ol-pwa-segmented button[aria-selected="true"] {
+html[data-ol-platform="fluent"] .ol-pwa-segmented button:is([aria-pressed="true"], [aria-selected="true"]) {
   background: var(--ol-surface-elevated);
   border-radius: calc(var(--ol-radius-sm) - 1px);
-  box-shadow: 0 1px 2px rgba(16, 19, 26, 0.14), inset 0 -2px 0 0 var(--ol-accent);
+  box-shadow: 0 1px 2px rgba(16, 19, 26, 0.14), inset 0 -2px 0 0 var(--ol-accent-text);
   color: var(--ol-text);
 }
 
@@ -149,54 +133,25 @@ html[data-ol-platform="fluent"] .ol-pwa-switch-track {
   width: 40px;
   height: 20px;
   background: transparent;
-  border: 1.5px solid var(--ol-text-muted);
-  box-sizing: border-box;
 }
 
 html[data-ol-platform="fluent"] .ol-pwa-switch-track::after {
-  top: 2px;
   left: 3px;
   width: 13px;
   height: 13px;
-  background: var(--ol-text-secondary);
-  box-shadow: none;
 }
 
-html[data-ol-platform="fluent"] .ol-pwa-switch[aria-checked="true"] .ol-pwa-switch-track {
-  background: var(--ol-accent);
-  border-color: var(--ol-accent);
-}
-
-html[data-ol-platform="fluent"] .ol-pwa-switch[aria-checked="true"] .ol-pwa-switch-track::after {
-  background: var(--ol-accent-fg);
-  transform: translateX(18px);
-}
-
-html[data-ol-platform="fluent"] .toolbar-toggle,
-html[data-ol-platform="fluent"] .left-toolbar {
+html[data-ol-platform="fluent"] :is(.toolbar-toggle, .left-toolbar) {
   border-radius: var(--ol-radius-md);
   background: var(--ol-chrome-bg);
   border: 1px solid var(--ol-border);
   box-shadow: var(--ol-shadow-float);
 }
 
-html[data-ol-platform="fluent"] .ol-pwa-sheet,
-html[data-ol-platform="fluent"] .ol-pwa-drawer {
+html[data-ol-platform="fluent"] .ol-pwa-sheet {
   background: color-mix(in srgb, var(--ol-chrome-bg) 88%, transparent);
-  backdrop-filter: var(--ol-blur-strong);
-  -webkit-backdrop-filter: var(--ol-blur-strong);
 }
 
-html[data-ol-platform="fluent"] .ol-pwa-sheet[data-form="sheet"],
-html[data-ol-platform="fluent"] .ol-pwa-drawer[data-form="sheet"] {
-  border-radius: var(--ol-radius-xl) var(--ol-radius-xl) 0 0;
-  border-top: 1px solid var(--ol-border);
-}
-
-html[data-ol-platform="fluent"] .ol-pwa-sheet[data-form="panel"],
-html[data-ol-platform="fluent"] .ol-pwa-drawer[data-form="panel"] {
-  border-radius: var(--ol-radius-lg) 0 0 var(--ol-radius-lg);
-}
 
 html[data-ol-platform="fluent"] .ol-pwa-launcher {
   border-radius: var(--ol-radius-md);
@@ -208,13 +163,7 @@ html[data-ol-platform="fluent"] .ol-pwa-launcher .ol-pwa-btn--icon {
 
 html[data-ol-platform="fluent"] .ol-pwa-sidebar {
   background: color-mix(in srgb, var(--ol-chrome-bg) 82%, transparent);
-  backdrop-filter: var(--ol-blur);
-  -webkit-backdrop-filter: var(--ol-blur);
   border-right: 1px solid var(--ol-border);
-}
-
-html[data-ol-platform="fluent"] .ol-pwa-sidebar-item {
-  border-radius: var(--ol-radius-sm);
 }
 
 html[data-ol-platform="fluent"] .ol-pwa-sidebar-item[aria-current="page"] {

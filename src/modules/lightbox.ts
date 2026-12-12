@@ -1,21 +1,22 @@
 import {
   decodeApiPath,
-  getApiBase,
-  getAuthHeaders,
+  encodeNavPath,
   getBridge,
   getFolderPassword,
   normalizedBasePath,
+  postFsJson,
   stripBasePath,
 } from "../core/bridge";
-import { el, getPwaRoot } from "../core/dom-root";
+import { el, getPwaRoot, listen, lsGet } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
-import { getCurrentRoute } from "../core/route";
+import { getCurrentPath, getCurrentRoute, onRouteChange } from "../core/route";
 import { query, queryAll, SELECTORS } from "../core/selectors";
 import type { ModuleLifecycle } from "../types/config";
-import { activateFocusTrap, createDisposer, popOverlay, pushOverlay, type Disposer } from "./ui-kit";
+import { activateFocusTrap, createDisposer, ghostIconBtn, popOverlay, pushOverlay, type Disposer } from "./ui-kit";
 
 const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|avif|bmp|svg)$/i;
+const SAFE_MEDIA_URL_RE = /^(https?:\/\/|\/(?!\/)|\.\/|blob:|data:image\/)/i;
 const DISMISS_DISTANCE = 96;
 const SWIPE_DISTANCE = 60;
 const DOUBLE_TAP_MS = 320;
@@ -37,6 +38,10 @@ function isImagePath(path: string): boolean {
   return IMAGE_EXT_RE.test(stripQueryHash(path));
 }
 
+function isSafeMediaUrl(url: string): boolean {
+  return SAFE_MEDIA_URL_RE.test(url.trim());
+}
+
 function decodeSegment(seg: string): string {
   try {
     return decodeURIComponent(seg);
@@ -45,16 +50,16 @@ function decodeSegment(seg: string): string {
   }
 }
 
-function encodePathSegments(path: string): string {
-  return path
+function encodePathSegments(decodedPath: string): string {
+  return decodedPath
     .split("/")
-    .map((seg) => (seg ? encodeURIComponent(decodeSegment(seg)) : ""))
+    .map((seg) => (seg ? encodeURIComponent(seg) : ""))
     .join("/");
 }
 
-function buildDirectUrl(logicalPath: string, sign?: string): string {
+function buildDirectUrl(decodedLogicalPath: string, sign?: string): string {
   const base = normalizedBasePath();
-  const clean = stripBasePath(stripQueryHash(logicalPath));
+  const clean = decodedLogicalPath || "/";
   const path = clean.startsWith("/") ? clean : `/${clean}`;
   const encoded = encodePathSegments(path);
   const queryStr = sign ? `?sign=${encodeURIComponent(sign)}` : "";
@@ -90,14 +95,7 @@ function isMultiSelectActive(box: Element): boolean {
  * (`checkbox-open === "true"`) is active — never permanently while unchecked.
  */
 function isDoubleClickOpenMode(): boolean {
-  try {
-    return (
-      window.localStorage.getItem("checkbox-open") === "true" &&
-      window.localStorage.getItem("open_item_on_checkbox") === "dblclick"
-    );
-  } catch {
-    return false;
-  }
+  return lsGet("checkbox-open") === "true" && lsGet("open_item_on_checkbox") === "dblclick";
 }
 
 function isInteractiveChild(target: EventTarget | null, item: Element): boolean {
@@ -106,26 +104,34 @@ function isInteractiveChild(target: EventTarget | null, item: Element): boolean 
   return hit !== null && hit !== item && item.contains(hit);
 }
 
-/** Extract logical OpenList path from an Image View `<img src="...">` URL. */
-function logicalPathFromImageSrc(src: string, fallbackDir: string): { href: string; name: string } {
+/**
+ * Derive logical frontend path for an Image View (`.image-item`) tile.
+ * Always anchor on `currentDir` rather than `/d/<user_base_path>/...` so accounts
+ * with a non-root `base_path` never double-prefix `/api/fs/get` or router paths.
+ */
+function resolveImageTileInfo(
+  src: string,
+  currentDir: string,
+  explicitName?: string | null,
+): { href: string; name: string; resolved: boolean } {
+  let isDirectRaw = false;
+  let urlTail = "";
   try {
     const parsed = new URL(src, window.location.origin);
-    let rel = stripBasePath(parsed.pathname);
-    if (rel.startsWith("/d/") || rel.startsWith("/p/")) {
-      rel = rel.slice(2);
-    }
-    const decoded = decodeApiPath(rel);
-    const name = decodeSegment(decoded.split("/").pop() || "image");
-    if (parsed.origin === window.location.origin && decoded && decoded !== "/") {
-      return { href: decoded, name };
-    }
-    const dir = fallbackDir === "/" ? "" : fallbackDir.replace(/\/+$/, "");
-    return { href: `${dir}/${name}`, name };
+    const rel = stripBasePath(parsed.pathname);
+    isDirectRaw = parsed.origin === window.location.origin && rel.startsWith("/d/");
+    urlTail = decodeSegment(parsed.pathname.split("/").filter(Boolean).pop() || "");
   } catch {
-    const name = decodeSegment(stripQueryHash(src).split("/").pop() || "image");
-    const dir = fallbackDir === "/" ? "" : fallbackDir.replace(/\/+$/, "");
-    return { href: `${dir}/${name}`, name };
+    urlTail = decodeSegment(stripQueryHash(src).split("/").filter(Boolean).pop() || "");
   }
+  const cleanExplicit = (explicitName || "").trim();
+  const name = cleanExplicit || urlTail || "image";
+  const dir = currentDir === "/" ? "" : currentDir.replace(/\/+$/, "");
+  return {
+    href: `${dir}/${name}`,
+    name,
+    resolved: isDirectRaw,
+  };
 }
 
 /**
@@ -140,6 +146,7 @@ export function createLightbox(): ModuleLifecycle {
   const disposer = createDisposer();
 
   let rootNode: HTMLElement | null = null;
+  let topBarEl: HTMLElement | null = null;
   let stage: HTMLElement | null = null;
   let imgEl: HTMLImageElement | null = null;
   let spinner: HTMLElement | null = null;
@@ -159,7 +166,9 @@ export function createLightbox(): ModuleLifecycle {
   let releaseTrap: Disposer | null = null;
   let historyPushed = false;
   let closingFromPopstate = false;
+  let pendingIgnorePop = 0;
   let tapTimer = 0;
+  let openedAtPath = '';
 
   // Transform state (zoom, pan & rotation)
   let scale = 1;
@@ -187,11 +196,22 @@ export function createLightbox(): ModuleLifecycle {
   let mouseMoved = false;
   let previousFocus: HTMLElement | null = null;
 
+  function getRotationFitScale(): number {
+    if (!imgEl || !stage || Math.abs(rotateDeg % 180) !== 90) return 1;
+    const w = imgEl.offsetWidth;
+    const h = imgEl.offsetHeight;
+    const sw = stage.clientWidth - 24;
+    const sh = stage.clientHeight - 24;
+    if (w <= 0 || h <= 0 || sw <= 0 || sh <= 0) return 1;
+    return Math.min(1, sw / h, sh / w);
+  }
+
   function clampPan(nx: number, ny: number): [number, number] {
     if (!imgEl || scale <= 1.01) return [0, 0];
     const rotated = Math.abs(rotateDeg % 180) === 90;
-    const rawW = imgEl.offsetWidth || window.innerWidth * 0.8;
-    const rawH = imgEl.offsetHeight || window.innerHeight * 0.7;
+    const fit = getRotationFitScale();
+    const rawW = (imgEl.offsetWidth || window.innerWidth * 0.8) * fit;
+    const rawH = (imgEl.offsetHeight || window.innerHeight * 0.7) * fit;
     const baseW = rotated ? rawH : rawW;
     const baseH = rotated ? rawW : rawH;
     const maxX = Math.max(40, (baseW * scale - window.innerWidth) / 2 + 48);
@@ -211,8 +231,9 @@ export function createLightbox(): ModuleLifecycle {
       touchMode === "dismiss" && dragY > 0
         ? Math.max(0.82, 1 - Math.min(dragY / 360, 1) * 0.16)
         : 1;
+    const effScale = scale * getRotationFitScale() * dismissScale;
     const rot = rotateDeg ? ` rotate(${rotateDeg}deg)` : "";
-    imgEl.style.transform = `translate3d(${Math.round(tx)}px, ${Math.round(ty)}px, 0) scale(${(scale * dismissScale).toFixed(3)})${rot}`;
+    imgEl.style.transform = `translate3d(${Math.round(tx)}px, ${Math.round(ty)}px, 0) scale(${effScale.toFixed(3)})${rot}`;
     if (rootNode) {
       if (touchMode === "dismiss" && dragY > 0) {
         const bgAlpha = Math.max(0.25, 0.94 - Math.min(dragY / 320, 1) * 0.68);
@@ -256,7 +277,6 @@ export function createLightbox(): ModuleLifecycle {
       panX = 0;
       panY = 0;
     } else if (focalX !== undefined && focalY !== undefined && prevScale > 0) {
-      // Shift pan toward pointer/tap focal point relative to viewport center.
       const ratio = scale / prevScale;
       const ox = focalX - window.innerWidth / 2;
       const oy = focalY - window.innerHeight / 2;
@@ -273,7 +293,7 @@ export function createLightbox(): ModuleLifecycle {
   }
 
   function rotateBy(deltaDeg: number): void {
-    rotateDeg = (rotateDeg + deltaDeg) % 360;
+    rotateDeg += deltaDeg;
     [panX, panY] = clampPan(panX, panY);
     applyTransform(true);
   }
@@ -286,7 +306,7 @@ export function createLightbox(): ModuleLifecycle {
   }
 
   async function resolveRawUrlViaApi(rawLogicalPath: string): Promise<{ url: string; size?: number } | null> {
-    const logicalPath = decodeApiPath(rawLogicalPath);
+    const logicalPath = rawLogicalPath || "/";
     const pwd = getFolderPassword();
     const extract = (res: unknown): { url: string; size?: number } | null => {
       if (!res || typeof res !== "object") return null;
@@ -298,7 +318,7 @@ export function createLightbox(): ModuleLifecycle {
       };
       const data = obj.data && typeof obj.data === "object" ? obj.data : obj;
       const size = typeof data.size === "number" ? data.size : undefined;
-      if (typeof data.raw_url === "string" && data.raw_url.trim()) {
+      if (typeof data.raw_url === "string" && isSafeMediaUrl(data.raw_url)) {
         return { url: data.raw_url.trim(), size };
       }
       if (typeof data.sign === "string" && data.sign.trim()) {
@@ -317,17 +337,8 @@ export function createLightbox(): ModuleLifecycle {
       }
     }
 
-    try {
-      const resp = await window.fetch(`${getApiBase()}/api/fs/get`, {
-        method: "POST",
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ path: logicalPath, password: pwd }),
-      });
-      if (!resp.ok) return null;
-      return extract(await resp.json());
-    } catch {
-      return null;
-    }
+    const res = await postFsJson("/api/fs/get", { path: logicalPath, password: pwd });
+    return res.status === "ok" ? extract(res.data) : null;
   }
 
   function preloadAdjacent(currentIdx: number, seq: number): void {
@@ -335,24 +346,22 @@ export function createLightbox(): ModuleLifecycle {
     const targets = [currentIdx + 1, currentIdx - 1].filter(
       (i) => i >= 0 && i < items.length && i !== currentIdx,
     );
+    const loadImg = (url: string): void => {
+      if (!isSafeMediaUrl(url)) return;
+      const im = new Image();
+      im.decoding = "async";
+      im.src = url;
+      preloadImgs.push(im);
+    };
     for (const i of targets) {
       const entry = items[i];
-      if (entry.resolved) {
-        const im = new Image();
-        im.decoding = "async";
-        im.src = entry.rawUrl;
-        preloadImgs.push(im);
-      } else {
-        // Lazily resolve only immediate ±1 neighbors via lightweight single-item fs/get
-        // after active image settles — never fires a heavy per_page:0 directory dump.
+      if (entry.resolved) loadImg(entry.rawUrl);
+      else {
         void resolveRawUrlViaApi(entry.href).then((hit) => {
           if (!open || seq !== loadSeq || !items[i]) return;
           const url = hit?.url || entry.rawUrl;
           items[i] = { ...entry, rawUrl: url, resolved: true, size: hit?.size ?? entry.size };
-          const im = new Image();
-          im.decoding = "async";
-          im.src = url;
-          preloadImgs.push(im);
+          loadImg(url);
         });
       }
     }
@@ -365,14 +374,17 @@ export function createLightbox(): ModuleLifecycle {
     const sizeText = formatBytes(item.size);
     counterEl.textContent = sizeText ? `${index + 1} / ${items.length} · ${sizeText}` : `${index + 1} / ${items.length}`;
     if (downloadLink) {
-      downloadLink.href = item.rawUrl;
-      downloadLink.download = item.name;
-      // Browsers ignore the `download` attribute on cross-origin cloud storage URLs (OSS/S3/Aliyun/OneDrive);
-      // open cross-origin links in a new tab so clicking Download never navigates away from OpenList.
-      if (isCrossOriginUrl(item.rawUrl)) {
-        downloadLink.target = "_blank";
-      } else {
+      const isSvg = /\.svg(?:$|[?#])|^data:image\/svg\+xml/im.test(`${item.name}\n${item.rawUrl}`);
+      const safeHref = !isSvg && isSafeMediaUrl(item.rawUrl) ? item.rawUrl : "";
+      downloadLink.hidden = !safeHref;
+      if (!safeHref) {
+        downloadLink.removeAttribute("href");
         downloadLink.removeAttribute("target");
+      } else {
+        downloadLink.href = safeHref;
+        downloadLink.download = item.name;
+        if (isCrossOriginUrl(safeHref)) downloadLink.target = "_blank";
+        else downloadLink.removeAttribute("target");
       }
     }
   }
@@ -384,8 +396,15 @@ export function createLightbox(): ModuleLifecycle {
 
     resetTransform(false);
     syncMeta();
-    if (prevBtn) prevBtn.disabled = index <= 0;
-    if (nextBtn) nextBtn.disabled = index >= items.length - 1;
+    const atFirst = index <= 0;
+    const atLast = index >= items.length - 1;
+    if (atFirst && prevBtn && document.activeElement === prevBtn) {
+      (!atLast && nextBtn ? nextBtn : rootNode)?.focus({ preventScroll: true });
+    } else if (atLast && nextBtn && document.activeElement === nextBtn) {
+      (!atFirst && prevBtn ? prevBtn : rootNode)?.focus({ preventScroll: true });
+    }
+    if (prevBtn) prevBtn.disabled = atFirst;
+    if (nextBtn) nextBtn.disabled = atLast;
 
     errorBox.hidden = true;
     spinner.hidden = false;
@@ -394,49 +413,52 @@ export function createLightbox(): ModuleLifecycle {
     imgEl.alt = item.name;
 
     const seq = ++loadSeq;
-    let triedFsGet = Boolean(item.resolved);
+    let triedFsGet = false;
+    const showFail = (): void => {
+      if (!spinner || !imgEl || !errorBox) return;
+      spinner.hidden = true;
+      imgEl.hidden = true;
+      errorBox.hidden = false;
+    };
+    const applyHit = (url: string, size?: number): void => {
+      if (!imgEl || !isSafeMediaUrl(url)) {
+        showFail();
+        return;
+      }
+      items[index] = { ...item, rawUrl: url, resolved: true, size: size ?? item.size };
+      syncMeta();
+      imgEl.src = url;
+    };
 
     imgEl.onload = () => {
       if (seq !== loadSeq || !imgEl || !spinner) return;
       spinner.hidden = true;
       imgEl.hidden = false;
       imgEl.style.opacity = "1";
+      if (Math.abs(rotateDeg % 180) === 90) applyTransform(false);
       preloadAdjacent(index, seq);
     };
     imgEl.onerror = () => {
-      if (seq !== loadSeq || !imgEl || !spinner || !errorBox) return;
+      if (seq !== loadSeq || !imgEl) return;
       if (!triedFsGet) {
         triedFsGet = true;
         void resolveRawUrlViaApi(item.href).then((hit) => {
-          if (seq !== loadSeq || !imgEl || !spinner || !errorBox) return;
-          if (hit?.url && hit.url !== imgEl.src) {
-            items[index] = { ...item, rawUrl: hit.url, resolved: true, size: hit.size ?? item.size };
-            syncMeta();
-            imgEl.src = hit.url;
-            return;
-          }
-          spinner.hidden = true;
-          imgEl.hidden = true;
-          errorBox.hidden = false;
+          if (seq !== loadSeq || !imgEl) return;
+          if (hit?.url && hit.url !== imgEl.src) applyHit(hit.url, hit.size);
+          else showFail();
         });
         return;
       }
-      spinner.hidden = true;
-      imgEl.hidden = true;
-      errorBox.hidden = false;
+      showFail();
     };
 
     if (!item.resolved) {
       triedFsGet = true;
       void resolveRawUrlViaApi(item.href).then((hit) => {
-        if (seq !== loadSeq || !imgEl) return;
-        const targetUrl = hit?.url || item.rawUrl;
-        items[index] = { ...item, rawUrl: targetUrl, resolved: true, size: hit?.size ?? item.size };
-        syncMeta();
-        imgEl.src = targetUrl;
+        if (seq === loadSeq) applyHit(hit?.url || item.rawUrl, hit?.size);
       });
     } else {
-      imgEl.src = item.rawUrl;
+      applyHit(item.rawUrl, item.size);
     }
   }
 
@@ -450,11 +472,14 @@ export function createLightbox(): ModuleLifecycle {
   function openNativePage(): void {
     const item = items[index];
     if (!item) return;
-    const target = item.href;
-    // Prevent close() from calling history.back() while we navigate to the file route.
-    historyPushed = false;
+    const target = encodeNavPath(item.href);
+    const hadHistory = historyPushed;
     close();
-    bridge.navigate(target);
+    if (hadHistory) {
+      window.setTimeout(() => bridge.navigate(target), 24);
+    } else {
+      bridge.navigate(target);
+    }
   }
 
   function openGallery(gallery: GalleryItem[], startIndex: number): void {
@@ -465,8 +490,10 @@ export function createLightbox(): ModuleLifecycle {
     previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     pushOverlay("lightbox", close, { exclusive: false });
+    openedAtPath = getCurrentPath();
     rootNode.dataset.open = "true";
     delete rootNode.dataset.chromeHidden;
+    syncChromeInert(false);
     rootNode.setAttribute("aria-hidden", "false");
     rootNode.inert = false;
     document.documentElement.dataset.olLightbox = "open";
@@ -498,6 +525,7 @@ export function createLightbox(): ModuleLifecycle {
     releaseTrap = null;
     rootNode.dataset.open = "false";
     delete rootNode.dataset.chromeHidden;
+    syncChromeInert(false);
     rootNode.setAttribute("aria-hidden", "true");
     rootNode.inert = true;
     delete document.documentElement.dataset.olLightbox;
@@ -507,6 +535,7 @@ export function createLightbox(): ModuleLifecycle {
       historyPushed = false;
       try {
         if ((window.history.state as { olPwaLb?: boolean } | null)?.olPwaLb) {
+          pendingIgnorePop += 1;
           window.history.back();
         }
       } catch {
@@ -517,84 +546,92 @@ export function createLightbox(): ModuleLifecycle {
     }
   }
 
+  function resolveAnchorPath(rawHref: string): string {
+    const clean = stripQueryHash(rawHref);
+    if (!clean.startsWith("/") && !/^https?:\/\//i.test(clean)) {
+      const dir = bridge.currentPath();
+      return decodeApiPath(`${dir === "/" ? "" : dir.replace(/\/+$/, "")}/${clean.replace(/^\/+/, "")}`);
+    }
+    try {
+      return decodeApiPath(stripBasePath(new URL(clean, window.location.origin).pathname));
+    } catch {
+      return decodeApiPath(stripBasePath(clean));
+    }
+  }
+
+  function collectImageTileEntries(box: Element): Array<{ tile: HTMLElement; item: GalleryItem }> {
+    const imageTiles = queryAll<HTMLElement>(SELECTORS.imageItem, box);
+    if (imageTiles.length === 0) return [];
+    const currentDir = decodeApiPath(bridge.currentPath());
+    const out: Array<{ tile: HTMLElement; item: GalleryItem }> = [];
+    for (const tile of imageTiles) {
+      const im = tile.querySelector<HTMLImageElement>("img");
+      const src = im?.getAttribute("src") || im?.currentSrc || "";
+      if (!src || !isSafeMediaUrl(src)) continue;
+      const explicitName = tile.getAttribute("data-ol-name") || im?.getAttribute("alt");
+      const { href, name, resolved } = resolveImageTileInfo(src, currentDir, explicitName);
+      out.push({ tile, item: { name, href, rawUrl: src, resolved } });
+    }
+    return out;
+  }
+
   function collectDomImages(): GalleryItem[] {
     const box = query(SELECTORS.objBox);
     if (!box) return [];
 
-    // 1. Image View (`.image-item`): each tile already embeds a signed `<img>` src.
-    const imageTiles = queryAll<HTMLElement>(SELECTORS.imageItem, box);
-    if (imageTiles.length > 0) {
-      const currentDir = bridge.currentPath();
-      const tiles: GalleryItem[] = [];
-      for (const tile of imageTiles) {
-        const im = tile.querySelector<HTMLImageElement>("img");
-        const src = im?.getAttribute("src") || im?.currentSrc || "";
-        if (!src) continue;
-        const { href, name } = logicalPathFromImageSrc(src, currentDir);
-        tiles.push({ name, href, rawUrl: src, resolved: true });
+    // 1. Image View (`.image-item`): tiles embed either a `/d/` raw link or a cloud thumbnail `<img>`.
+    const imageTiles = collectImageTileEntries(box);
+    if (imageTiles.length === 0) {
+      // 2. List View (`a.list-item[href]`) and Grid View (`.grid-item`, which emits relative `href="File.jpg"`)
+      const anchors = queryAll<HTMLAnchorElement>(`${SELECTORS.folderListAnchor}, ${SELECTORS.gridItem}`, box);
+      const result: GalleryItem[] = [];
+      for (const a of anchors) {
+        const hrefAttr = a.getAttribute("href") || "";
+        if (!hrefAttr || !isImagePath(hrefAttr)) continue;
+        const logicalPath = resolveAnchorPath(hrefAttr);
+        const nameNode = a.querySelector<HTMLElement>(".name, [title]");
+        const name = (nameNode?.getAttribute("title") || nameNode?.textContent || logicalPath.split("/").pop() || "").trim();
+        const explicitRaw = a.getAttribute("data-ol-raw");
+        const safeExplicit = explicitRaw && isSafeMediaUrl(explicitRaw) ? explicitRaw : "";
+        result.push({
+          name,
+          href: logicalPath,
+          rawUrl: safeExplicit || buildDirectUrl(logicalPath),
+          resolved: Boolean(safeExplicit),
+        });
       }
-      if (tiles.length > 0) return tiles;
+      return result;
     }
-
-    // 2. List View (`.list-item`) and Grid View (`.grid-item`)
-    const anchors = queryAll<HTMLAnchorElement>(`${SELECTORS.listItem}, ${SELECTORS.gridItem}`, box);
-    const result: GalleryItem[] = [];
-    for (const a of anchors) {
-      const hrefAttr = a.getAttribute("href") || "";
-      if (!hrefAttr || !isImagePath(hrefAttr)) continue;
-      let pathname = hrefAttr;
-      try {
-        pathname = new URL(hrefAttr, window.location.origin).pathname;
-      } catch {
-        /* keep hrefAttr */
-      }
-      const logicalPath = decodeApiPath(stripBasePath(stripQueryHash(pathname)));
-      const nameNode = a.querySelector<HTMLElement>(".name");
-      const rawName = (nameNode?.textContent || logicalPath.split("/").pop() || "").trim();
-      const name = decodeSegment(rawName);
-      const explicitRaw = a.getAttribute("data-ol-raw");
-      result.push({
-        name,
-        href: logicalPath,
-        rawUrl: explicitRaw || buildDirectUrl(logicalPath),
-        resolved: Boolean(explicitRaw),
-      });
-    }
-    return result;
+    return imageTiles.map((e) => e.item);
   }
 
   function onDocumentClick(event: MouseEvent): void {
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    // Never hijack share routes (/@s/<sid> uses /sd/<sid>/ and share tokens) or manage/media/login.
-    const route = getCurrentRoute();
-    if (route !== "home" && route !== "file") return;
+    // Only intercept folder listing clicks (`home`), never file/archive previews, share, manage, media, or login.
+    if (getCurrentRoute() !== "home") return;
     if (!(event.target instanceof Element)) return;
 
     const box = query(SELECTORS.objBox);
     if (!box) return;
-    // Respect OpenList native multi-select checkboxes and active double-click open mode.
     if (isMultiSelectActive(box) || isDoubleClickOpenMode()) return;
 
-    // 1. Check Image View tiles first
+    // 1. Check Image View tiles first (match by DOM node reference so duplicate placeholder URLs never collide)
     const imageTile = event.target.closest<HTMLElement>(`${SELECTORS.objBox} ${SELECTORS.imageItem}`);
     if (imageTile) {
       if (isInteractiveChild(event.target, imageTile)) return;
-      const im = imageTile.querySelector<HTMLImageElement>("img");
-      const clickedSrc = im?.getAttribute("src") || im?.currentSrc || "";
-      if (!clickedSrc) return;
-      const gallery = collectDomImages();
-      const startIdx = gallery.findIndex((it) => it.rawUrl === clickedSrc);
+      const entries = collectImageTileEntries(box);
+      const startIdx = entries.findIndex((e) => e.tile === imageTile);
       if (startIdx < 0) return;
       event.preventDefault();
       event.stopPropagation();
-      openGallery(gallery, startIdx);
+      openGallery(entries.map((e) => e.item), startIdx);
       return;
     }
 
     // 2. List & Grid anchors
     const anchor = event.target.closest<HTMLAnchorElement>(
-      `${SELECTORS.objBox} ${SELECTORS.listItem}, ${SELECTORS.objBox} ${SELECTORS.gridItem}`,
+      `${SELECTORS.objBox} ${SELECTORS.folderListAnchor}, ${SELECTORS.objBox} ${SELECTORS.gridItem}`,
     );
     if (!anchor) return;
     if (isInteractiveChild(event.target, anchor)) return;
@@ -605,12 +642,7 @@ export function createLightbox(): ModuleLifecycle {
     const gallery = collectDomImages();
     if (gallery.length === 0) return;
 
-    let clickedPath = hrefAttr;
-    try {
-      clickedPath = decodeApiPath(stripBasePath(stripQueryHash(new URL(hrefAttr, window.location.origin).pathname)));
-    } catch {
-      clickedPath = decodeApiPath(stripBasePath(stripQueryHash(hrefAttr)));
-    }
+    const clickedPath = resolveAnchorPath(hrefAttr);
     const startIdx = gallery.findIndex((it) => it.href === clickedPath);
     if (startIdx < 0) return;
 
@@ -619,28 +651,23 @@ export function createLightbox(): ModuleLifecycle {
     openGallery(gallery, startIdx);
   }
 
+  function syncChromeInert(hidden: boolean): void {
+    if (topBarEl) topBarEl.inert = hidden;
+    if (prevBtn) prevBtn.inert = hidden;
+    if (nextBtn) nextBtn.inert = hidden;
+  }
+
   function onKeyDown(event: KeyboardEvent): void {
-    if (!open) return;
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      step(-1);
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      step(1);
-    } else if (event.key === "+" || event.key === "=") {
-      event.preventDefault();
-      setZoom(scale + 0.6);
-    } else if (event.key === "-") {
-      event.preventDefault();
-      setZoom(scale - 0.6);
-    } else if (event.key === "0") {
-      event.preventDefault();
-      resetTransform(true);
-    } else if (event.key === "r" || event.key === "R") {
-      event.preventDefault();
+    if (!open || event.metaKey || event.ctrlKey || event.altKey) return;
+    const k = event.key;
+    if (k === "ArrowLeft" || k === "ArrowRight") step(k === "ArrowLeft" ? -1 : 1);
+    else if (k === "+" || k === "=" || k === "-") setZoom(scale + (k === "-" ? -0.6 : 0.6));
+    else if (k === "0") resetTransform(true);
+    else if (k === "r" || k === "R") {
       event.stopPropagation();
       rotateBy(event.shiftKey ? -90 : 90);
-    }
+    } else return;
+    event.preventDefault();
   }
 
   function touchDistance(t1: Touch, t2: Touch): number {
@@ -652,6 +679,8 @@ export function createLightbox(): ModuleLifecycle {
     lastTouchAt = Date.now();
     if (event.touches.length === 2) {
       lastTapAt = 0;
+      dragX = 0;
+      dragY = 0;
       touchMode = "pinch";
       pinchStartDist = touchDistance(event.touches[0], event.touches[1]);
       pinchStartScale = scale;
@@ -694,25 +723,12 @@ export function createLightbox(): ModuleLifecycle {
       if (event.cancelable) event.preventDefault();
       const dist = touchDistance(event.touches[0], event.touches[1]);
       if (pinchStartDist > 0) {
-        const nextScale = Math.max(1, Math.min(4, pinchStartScale * (dist / pinchStartDist)));
         const midX = (event.touches[0].clientX + event.touches[1].clientX) / 2;
         const midY = (event.touches[0].clientY + event.touches[1].clientY) / 2;
-        scale = nextScale;
-        if (scale <= 1.01) {
-          panX = 0;
-          panY = 0;
-        } else {
-          const ratio = nextScale / pinchStartScale;
-          const ox = pinchStartMidX - window.innerWidth / 2;
-          const oy = pinchStartMidY - window.innerHeight / 2;
-          const nextPanX = ox - (ox - startPanX) * ratio + (midX - pinchStartMidX);
-          const nextPanY = oy - (oy - startPanY) * ratio + (midY - pinchStartMidY);
-          [panX, panY] = clampPan(nextPanX, nextPanY);
-        }
-        applyTransform(false);
-        const zoomed = scale > 1.01;
-        if (stage) stage.dataset.zoomed = zoomed ? "true" : "false";
-        syncZoomButton(zoomed);
+        scale = pinchStartScale;
+        panX = startPanX + (midX - pinchStartMidX);
+        panY = startPanY + (midY - pinchStartMidY);
+        setZoom(pinchStartScale * (dist / pinchStartDist), false, midX, midY);
       }
       return;
     }
@@ -746,8 +762,25 @@ export function createLightbox(): ModuleLifecycle {
     }
   }
 
-  function onTouchEnd(): void {
+  function onTouchEnd(event: TouchEvent): void {
     if (!open) return;
+    // Re-anchor remaining finger cleanly when transitioning from 2-finger pinch to 1-finger pan.
+    if (event.touches.length === 1) {
+      const rem = event.touches[0];
+      startX = rem.clientX;
+      startY = rem.clientY;
+      startPanX = panX;
+      startPanY = panY;
+      dragX = 0;
+      dragY = 0;
+      if (touchMode === "pinch" && scale <= 1.05) {
+        setZoom(1, true);
+        touchMode = "none";
+      } else {
+        touchMode = scale > 1.05 ? "pan" : "none";
+      }
+      return;
+    }
     if (touchMode === "dismiss") {
       if (dragY >= DISMISS_DISTANCE) {
         close();
@@ -834,6 +867,7 @@ export function createLightbox(): ModuleLifecycle {
     node.inert = true;
 
     const topBar = el("div", { class: "ol-pwa-lb-bar" });
+    topBarEl = topBar;
     const meta = el("div", { class: "ol-pwa-lb-meta" });
     titleEl = el("span", { class: "ol-pwa-lb-title" });
     counterEl = el("span", { class: "ol-pwa-lb-counter" });
@@ -847,15 +881,10 @@ export function createLightbox(): ModuleLifecycle {
       label: string,
       onClick: () => void,
       extra?: Record<string, string>,
-    ): HTMLButtonElement => {
-      const btn = el("button", { class: "ol-pwa-lb-btn", type: "button", "aria-label": label, title: label, ...extra });
-      btn.appendChild(icon(iconName));
-      btn.addEventListener("click", onClick);
-      return btn;
-    };
+    ): HTMLButtonElement => ghostIconBtn(iconName, label, onClick, { class: "ol-pwa-lb-btn", ...extra });
 
     zoomBtn = makeBtn("zoomIn", t("lb.zoom"), () => setZoom(scale > 1.05 ? 1 : 2.2, true), { "aria-pressed": "false" });
-    const rotateBtn = makeBtn("rotateRight", t("lb.rotate"), () => rotateBy(90), { "data-ol-lb-rotate": "true" });
+    const rotateBtn = makeBtn("refresh", t("lb.rotate"), () => rotateBy(90), { "data-ol-lb-rotate": "true" });
 
     downloadLink = el("a", {
       class: "ol-pwa-lb-btn",
@@ -891,8 +920,10 @@ export function createLightbox(): ModuleLifecycle {
       window.clearTimeout(tapTimer);
       tapTimer = window.setTimeout(() => {
         if (!open || !rootNode) return;
-        if (rootNode.dataset.chromeHidden === "true") delete rootNode.dataset.chromeHidden;
-        else rootNode.dataset.chromeHidden = "true";
+        const nextHidden = rootNode.dataset.chromeHidden !== "true";
+        if (nextHidden) rootNode.dataset.chromeHidden = "true";
+        else delete rootNode.dataset.chromeHidden;
+        syncChromeInert(nextHidden);
       }, DOUBLE_TAP_MS);
     });
     imgEl.addEventListener("dblclick", (event) => {
@@ -912,44 +943,28 @@ export function createLightbox(): ModuleLifecycle {
     fallbackBtn.addEventListener("click", openNativePage);
     errorBox.appendChild(fallbackBtn);
 
-    stage.appendChild(spinner);
-    stage.appendChild(imgEl);
-    stage.appendChild(errorBox);
-
+    stage.append(spinner, imgEl, errorBox);
     stage.addEventListener("click", (e) => {
-      if (mouseMoved) return;
-      if (e.target === stage) close();
+      if (!mouseMoved && e.target === stage) close();
     });
-    stage.addEventListener("wheel", onWheel, { passive: false });
-    stage.addEventListener("mousedown", onMouseDown);
-    stage.addEventListener("touchstart", onTouchStart, { passive: true });
-    stage.addEventListener("touchmove", onTouchMove, { passive: false });
-    stage.addEventListener("touchend", onTouchEnd, { passive: true });
-    stage.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    const stageBindings: Array<[string, EventListener, boolean?]> = [
+      ["wheel", onWheel as EventListener, false],
+      ["mousedown", onMouseDown as EventListener],
+      ["touchstart", onTouchStart as EventListener, true],
+      ["touchmove", onTouchMove as EventListener, false],
+      ["touchend", onTouchEnd as EventListener, true],
+      ["touchcancel", onTouchEnd as EventListener, true],
+    ];
+    for (const [ev, fn, pas] of stageBindings) {
+      stage.addEventListener(ev, fn, pas !== undefined ? { passive: pas } : undefined);
+    }
 
-    prevBtn = el("button", {
-      class: "ol-pwa-lb-nav ol-pwa-lb-nav--prev",
-      type: "button",
-      "aria-label": t("lb.prev"),
-    });
-    prevBtn.appendChild(icon("chevronLeft"));
-    prevBtn.addEventListener("click", () => step(-1));
-
-    nextBtn = el("button", {
-      class: "ol-pwa-lb-nav ol-pwa-lb-nav--next",
-      type: "button",
-      "aria-label": t("lb.next"),
-    });
-    nextBtn.appendChild(icon("chevronRight"));
-    nextBtn.addEventListener("click", () => step(1));
+    prevBtn = makeBtn("chevronLeft", t("lb.prev"), () => step(-1), { class: "ol-pwa-lb-nav ol-pwa-lb-nav--prev" });
+    nextBtn = makeBtn("chevronRight", t("lb.next"), () => step(1), { class: "ol-pwa-lb-nav ol-pwa-lb-nav--next" });
 
     const hint = el("div", { class: "ol-pwa-lb-hint", text: t("lb.swipeHint") });
 
-    node.appendChild(topBar);
-    node.appendChild(stage);
-    node.appendChild(prevBtn);
-    node.appendChild(nextBtn);
-    node.appendChild(hint);
+    node.append(topBar, stage, prevBtn, nextBtn, hint);
     return node;
   }
 
@@ -959,28 +974,32 @@ export function createLightbox(): ModuleLifecycle {
     pwaRoot.appendChild(rootNode);
 
     const onPopState = (): void => {
+      if (pendingIgnorePop > 0) {
+        pendingIgnorePop -= 1;
+        return;
+      }
       if (!open) return;
       closingFromPopstate = true;
       close();
       closingFromPopstate = false;
     };
 
+    const onResize = (): void => {
+      if (open && Math.abs(rotateDeg % 180) === 90) applyTransform(false);
+    };
+
     const winBindings: Array<[string, EventListener]> = [
       ["mousemove", onMouseMove as EventListener],
       ["mouseup", onMouseUp as EventListener],
       ["popstate", onPopState as EventListener],
+      ["resize", onResize as EventListener],
     ];
-    document.addEventListener("click", onDocumentClick, true);
-    document.addEventListener("keydown", onKeyDown, true);
-    for (const [ev, fn] of winBindings) window.addEventListener(ev, fn);
-    disposer.add(() => {
-      document.removeEventListener("click", onDocumentClick, true);
-      document.removeEventListener("keydown", onKeyDown, true);
-      for (const [ev, fn] of winBindings) window.removeEventListener(ev, fn);
-    });
+    disposer.add(listen(document, "click", onDocumentClick as EventListener, true));
+    disposer.add(listen(document, "keydown", onKeyDown as EventListener, true));
+    for (const [ev, fn] of winBindings) disposer.add(listen(window, ev, fn));
     disposer.add(
-      bridge.onPathnameChange(() => {
-        if (open) {
+      onRouteChange((_route, nextPath) => {
+        if (open && nextPath !== openedAtPath) {
           historyPushed = false;
           close();
         }
@@ -989,11 +1008,13 @@ export function createLightbox(): ModuleLifecycle {
   }
 
   function unmount(): void {
-    historyPushed = false;
     close();
+    historyPushed = false;
+    pendingIgnorePop = 0;
     disposer.dispose();
     rootNode?.remove();
     rootNode = null;
+    topBarEl = null;
     stage = null;
     imgEl = null;
     spinner = null;

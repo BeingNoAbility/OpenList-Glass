@@ -1,10 +1,8 @@
 /* ==========================================================================
    components.css — restyles OpenList's own components (never restructures
    the DOM): list rows, grid cards, tool orbs, modals → bottom sheets,
-   preview frames, login card, /@media and a light /@manage pass.
+   context menus, preview frames, login card, /@media and a light /@manage pass.
    ========================================================================== */
-
-/* ------------------------------ list rows --------------------------------- */
 
 .list > .title {
   font-size: var(--ol-font-size-xs);
@@ -27,18 +25,14 @@
   flex: 0 0 auto;
 }
 
-/* Specificity note: Hope UI emits single-class atomic rules that load after us.
-   We anchor on the upstream container to win without !important everywhere. */
 :is(.obj-box, .list) .list-item {
   min-height: 44px;
   padding-block: var(--ol-row-py);
   border-radius: var(--ol-radius-sm);
   transition: background var(--ol-duration-fast) var(--ol-ease-out),
     box-shadow var(--ol-duration-fast) var(--ol-ease-out);
-  /* Skip offscreen layout & paint in large folders (hundreds/thousands of rows). */
   content-visibility: auto;
   contain-intrinsic-size: auto 48px;
-  /* Kill the upstream hover scale — it blurs text on subpixel grids. */
   transform: none !important;
 }
 
@@ -61,7 +55,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ------------------------------ grid cards -------------------------------- */
+:is(.obj-box, .list) .list-item.selected :is(.size, .modified) {
+  color: var(--ol-text-secondary);
+}
 
 .grid-item {
   border-radius: var(--ol-radius-md);
@@ -95,8 +91,6 @@
   contain-intrinsic-size: 180px 160px;
 }
 
-/* ---------------------------- floating tool orb --------------------------- */
-
 .left-toolbar-box .toolbar-toggle {
   width: 46px;
   height: 46px;
@@ -114,8 +108,6 @@
     box-shadow var(--ol-duration-fast) var(--ol-ease-out);
 }
 
-/* Strip CgMoreO's heavy outer SVG ring so only the three clean dots appear inside
-   our platform-styled orb / Material 3 Squircle FAB (zero DOM mutation). */
 .left-toolbar-box .toolbar-toggle path[fill-rule="evenodd"] {
   display: none;
 }
@@ -124,33 +116,32 @@
   transform: scale(0.94);
 }
 
-.left-toolbar {
-  border-radius: var(--ol-radius-lg);
+.left-toolbar,
+.center-toolbar {
   border: 1px solid var(--ol-border);
   background: var(--ol-chrome-bg-translucent);
   backdrop-filter: var(--ol-blur);
   -webkit-backdrop-filter: var(--ol-blur);
   box-shadow: var(--ol-shadow-float);
+}
+
+.left-toolbar {
+  border-radius: var(--ol-radius-lg);
 }
 
 .center-toolbar {
   border-radius: var(--ol-radius-pill);
-  border: 1px solid var(--ol-border);
-  background: var(--ol-chrome-bg-translucent);
-  backdrop-filter: var(--ol-blur);
-  -webkit-backdrop-filter: var(--ol-blur);
-  box-shadow: var(--ol-shadow-float);
   padding: var(--ol-space-1) var(--ol-space-3);
 }
 
-/* Keep the native multi-select bar harmonized across runtime Light/Dark toggles. */
-.center-toolbar > div {
+.center-toolbar > div,
+.center-toolbar > div > div {
   background: transparent !important;
   box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   color: var(--ol-text) !important;
 }
-
-/* ------------------------------- buttons ---------------------------------- */
 
 .hope-button,
 button {
@@ -159,16 +150,49 @@ button {
     transform var(--ol-duration-fast) var(--ol-ease-out);
 }
 
-/* ------------------------- modals & search dialog ------------------------- */
-
-.hope-modal__content {
+.solid-contextmenu,
+.hope-menu__content,
+.hope-select__content,
+.hope-popover__content,
+.hope-modal__content,
+.hope-drawer__content {
   background: var(--ol-chrome-bg-translucent) !important;
   backdrop-filter: var(--ol-blur-strong);
   -webkit-backdrop-filter: var(--ol-blur-strong);
   border: 1px solid var(--ol-border) !important;
-  border-radius: var(--ol-radius-lg) !important;
   color: var(--ol-text) !important;
   box-shadow: var(--ol-shadow-float) !important;
+}
+
+.solid-contextmenu,
+.hope-menu__content,
+.hope-select__content,
+.hope-popover__content {
+  border-radius: var(--ol-radius-md) !important;
+}
+
+.solid-contextmenu {
+  padding: 5px !important;
+}
+
+.solid-contextmenu__item__content {
+  color: var(--ol-text) !important;
+  border-radius: var(--ol-radius-sm) !important;
+}
+
+.solid-contextmenu__item__content:hover {
+  background: var(--ol-accent-soft) !important;
+  color: var(--ol-accent-text) !important;
+}
+
+.solid-contextmenu__separator {
+  background-color: var(--ol-divider) !important;
+  padding: 0 !important;
+  height: 1px !important;
+}
+
+.hope-modal__content {
+  border-radius: var(--ol-radius-lg) !important;
 }
 
 .hope-modal__content .hope-input {
@@ -183,11 +207,8 @@ button {
   box-shadow: 0 0 0 2px var(--ol-accent-soft-strong) !important;
 }
 
-/* ------------------------- modals → bottom sheets ------------------------- */
-
 @media (max-width: 768px) {
-  .obj-box .list-item,
-  .list .list-item {
+  :is(.obj-box, .list) .list-item {
     min-height: 48px !important;
     height: auto !important;
   }
@@ -198,7 +219,6 @@ button {
     margin: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
-    max-height: 86vh !important;
     max-height: 86dvh !important;
     display: flex !important;
     flex-direction: column !important;
@@ -222,13 +242,8 @@ button {
   }
 
   html:not([data-ol-route="manage"]) .hope-drawer__content {
-    max-height: 86vh;
     max-height: 86dvh;
     border-radius: var(--ol-radius-sheet) var(--ol-radius-sheet) 0 0;
-  }
-
-  .hope-menu__content {
-    border-radius: var(--ol-radius-md);
   }
 }
 
@@ -243,24 +258,16 @@ button {
   }
 }
 
-/* ---------------------------- preview frames ------------------------------ */
-
 .obj-box > *:only-child {
   min-width: 0;
 }
 
-/* Video / audio / iframe preview: rounded frame, no harsh edges. */
-.obj-box video,
-.obj-box iframe,
-.obj-box .art-video-player,
-.obj-box .lg-outer {
+.obj-box :is(video, iframe, .art-video-player, .lg-outer) {
   border-radius: var(--ol-radius-md);
   overflow: hidden;
 }
 
-.obj-box video,
-.obj-box iframe,
-.obj-box .art-video-player {
+.obj-box :is(video, iframe, .art-video-player) {
   touch-action: manipulation;
 }
 
@@ -269,46 +276,34 @@ button {
   border: 1px solid var(--ol-border);
 }
 
-/* Large-directory performance guard: pause ambient backdrop animation (on html::before)
-   & ease compositor pressure when a folder renders 120+ items without pagination. */
+html[data-ol-large-list="true"],
 html[data-ol-large-list="true"]::before,
 html[data-ol-large-list="true"] body::before {
   animation: none !important;
+  background-attachment: scroll !important;
 }
 
-html[data-ol-large-list="true"] .obj-box {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  background: var(--ol-surface-elevated);
-}
+/* De-blur & containing-block safety rules live in src/styles/overrides.css (loaded after OS skins). */
 
-/* Keep Markdown images responsive without clamping OpenList's native image
-   viewer (which relies on unconstrained img dimensions for zoom & drag). */
-.obj-box .markdown-body img {
+.markdown-body img {
   max-width: 100%;
   height: auto;
 }
 
-/* Markdown / text previews: comfortable measure. */
 .markdown-body {
   font-family: var(--ol-font-sans);
   line-height: 1.68;
 }
 
-.markdown-body pre,
-.markdown-body code {
+.markdown-body :is(pre, code) {
   font-family: var(--ol-font-mono);
   border-radius: var(--ol-radius-sm);
 }
-
-/* ------------------------------ login page -------------------------------- */
 
 html[data-ol-route="login"] #root > * {
   min-height: 100vh;
 }
 
-/* Harmonize OpenList login card with active glass theme (also fixes v4.2.9/v4.2.10
-   split-theme card when system dark mode is active). */
 html[data-ol-route="login"] .hope-center > .hope-stack {
   background: var(--ol-chrome-bg-translucent) !important;
   backdrop-filter: var(--ol-blur-strong);
@@ -319,38 +314,29 @@ html[data-ol-route="login"] .hope-center > .hope-stack {
   color: var(--ol-text) !important;
 }
 
-/* Hide bright light-mode blue SVG wave on login page in dark mode so the dark
-   ambient backdrop shines cleanly behind the glass card. */
 html[data-ol-route="login"][data-ol-theme="dark"] .hope-center > div:not(.hope-stack) {
   opacity: 0 !important;
+  visibility: hidden !important;
   pointer-events: none !important;
 }
 
-html[data-ol-route="login"] .hope-stack > .hope-box,
-html[data-ol-route="login"] .hope-vstack {
+html[data-ol-route="login"] :is(.hope-stack > .hope-box, .hope-vstack) {
   border-radius: var(--ol-radius-xl);
 }
-
-/* ------------------------------ /@media ----------------------------------- */
 
 html[data-ol-route="media"] .header {
   border-bottom-color: color-mix(in srgb, var(--ol-accent) 18%, var(--ol-border));
 }
 
-html[data-ol-route="media"] .obj-box,
-html[data-ol-route="media"] .ol-pwa-card {
+html[data-ol-route="media"] :is(.obj-box, .ol-pwa-card) {
   border-radius: var(--ol-radius-lg);
 }
 
-/* Modernize the unclassed native filter bar buttons & inputs on /@media */
 html[data-ol-route="media"] #root button:not(.hope-button) {
   border-radius: var(--ol-radius-pill) !important;
   border-color: var(--ol-border) !important;
   font-family: var(--ol-font-sans);
   font-weight: 500;
-  transition: background var(--ol-duration-fast) var(--ol-ease-out),
-    border-color var(--ol-duration-fast) var(--ol-ease-out),
-    transform var(--ol-duration-fast) var(--ol-ease-spring);
 }
 
 html[data-ol-route="media"] #root input {
@@ -360,7 +346,6 @@ html[data-ol-route="media"] #root input {
   color: var(--ol-text) !important;
 }
 
-/* Keep the native music player clear of the tab bar on mobile. */
 @media (max-width: 768px) {
   html[data-ol-route="media"] .body {
     padding-bottom: calc(
@@ -369,24 +354,17 @@ html[data-ol-route="media"] #root input {
   }
 }
 
-/* ------------------------------ /@manage ---------------------------------- */
-
 html[data-ol-route="manage"] {
   --ol-radius-md: 8px;
 }
 
-html[data-ol-route="manage"] .hope-button,
-html[data-ol-route="manage"] .hope-input,
-html[data-ol-route="manage"] .hope-select__trigger {
+html[data-ol-route="manage"] :is(.hope-button, .hope-input, .hope-select__trigger) {
   border-radius: var(--ol-radius-sm);
 }
 
-html[data-ol-route="manage"] .hope-table,
-html[data-ol-route="manage"] .hope-card {
+html[data-ol-route="manage"] :is(.hope-table, .hope-card) {
   border-radius: var(--ol-radius-md);
 }
-
-/* ------------------------------ scrollbars -------------------------------- */
 
 * {
   scrollbar-width: thin;
@@ -411,26 +389,17 @@ html[data-ol-route="manage"] .hope-card {
   background: var(--ol-text-faint);
 }
 
-/* --------------------------- focus visibility ----------------------------- */
-
-/* Higher specificity than a bare `:focus-visible` so that host stylesheets
-   loaded after us (Hope UI's injected style tags) cannot win the outline. */
 :focus-visible,
 #ol-pwa-root :focus-visible,
 body :focus-visible {
-  outline: 2px solid var(--ol-accent);
+  outline: 2px solid var(--ol-accent-text);
   outline-offset: 2px;
   border-radius: var(--ol-radius-xs);
 }
 
-/* The theme's own chrome is already visually distinct — a soft ring is enough. */
-#ol-pwa-root .ol-pwa-btn:focus-visible,
-#ol-pwa-root .ol-pwa-tabbar-item:focus-visible,
-#ol-pwa-root .ol-pwa-sidebar-item:focus-visible {
+#ol-pwa-root :is(.ol-pwa-btn, .ol-pwa-tabbar-item, .ol-pwa-sidebar-item):focus-visible {
   outline-offset: 1px;
 }
-
-/* --------------------------- reduced motion ------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
   *,
