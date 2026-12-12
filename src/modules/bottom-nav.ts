@@ -1,5 +1,5 @@
 import { getBridge } from "../core/bridge";
-import { getPwaRoot, el, listen } from "../core/dom-root";
+import { getPwaRoot, el, listen, bindClick } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isMobileViewport, watchMedia } from "../core/platform";
@@ -104,60 +104,43 @@ export function createBottomNav(): ModuleLifecycle {
     const tabs = buildTabs();
     const signature = tabs.map((tab) => tab.key).join("|");
 
-    // Patch buttons in-place when the tab set hasn't changed, preserving focus & press animations.
-    if (signature === renderedTabSignature && tabElements.size === tabs.length) {
+    if (signature !== renderedTabSignature || tabElements.size !== tabs.length) {
+      renderedTabSignature = signature;
+      tabElements.clear();
+      bar.replaceChildren();
       for (const tab of tabs) {
-        const entry = tabElements.get(tab.key);
-        if (!entry) continue;
-        entry.handler = tab.onClick;
-        if (entry.iconName !== tab.iconName) {
-          entry.iconWrap.replaceChildren(icon(tab.iconName));
-          entry.iconName = tab.iconName;
-        }
-        entry.labelEl.textContent = tab.label;
-        entry.button.setAttribute("aria-label", tab.label);
-        if (tab.isActive()) entry.button.setAttribute("aria-current", "page");
-        else entry.button.removeAttribute("aria-current");
-
-        const existingBadge = entry.button.querySelector(".ol-pwa-tabbar-badge");
-        if (tab.badge && !existingBadge) {
-          entry.button.appendChild(el("span", { class: "ol-pwa-tabbar-badge", "aria-hidden": "true" }));
-        } else if (!tab.badge && existingBadge) {
-          existingBadge.remove();
-        }
+        const iconWrap = el("span", { class: "ol-pwa-tabbar-icon" }, icon(tab.iconName));
+        const labelEl = el("span", { class: "ol-pwa-tabbar-label" });
+        const button = el("button", { class: "ol-pwa-tabbar-item", "data-ol-pwa-tab": tab.key }, [iconWrap, labelEl]);
+        const entry = { button, iconWrap, labelEl, iconName: tab.iconName, handler: tab.onClick };
+        tabElements.set(tab.key, entry);
+        bindClick(button, () => {
+          entry.handler();
+          window.setTimeout(update, 0);
+        });
+        bar.appendChild(button);
       }
-      return;
     }
 
-    renderedTabSignature = signature;
-    tabElements.clear();
-    bar.replaceChildren();
     for (const tab of tabs) {
-      const iconWrap = el("span", { class: "ol-pwa-tabbar-icon" }, icon(tab.iconName));
-      const labelEl = el("span", { class: "ol-pwa-tabbar-label", text: tab.label });
-      const button = el(
-        "button",
-        {
-          class: "ol-pwa-tabbar-item",
-          type: "button",
-          "data-ol-pwa-tab": tab.key,
-          "aria-current": tab.isActive() ? "page" : null,
-          "aria-label": tab.label,
-        },
-        [iconWrap, labelEl],
-      );
-
-      if (tab.badge) {
-        button.appendChild(el("span", { class: "ol-pwa-tabbar-badge", "aria-hidden": "true" }));
+      const entry = tabElements.get(tab.key);
+      if (!entry) continue;
+      entry.handler = tab.onClick;
+      if (entry.iconName !== tab.iconName) {
+        entry.iconWrap.replaceChildren(icon(tab.iconName));
+        entry.iconName = tab.iconName;
       }
+      entry.labelEl.textContent = tab.label;
+      entry.button.setAttribute("aria-label", tab.label);
+      if (tab.isActive()) entry.button.setAttribute("aria-current", "page");
+      else entry.button.removeAttribute("aria-current");
 
-      const entry = { button, iconWrap, labelEl, iconName: tab.iconName, handler: tab.onClick };
-      tabElements.set(tab.key, entry);
-      button.addEventListener("click", () => {
-        entry.handler();
-        window.setTimeout(update, 0);
-      });
-      bar.appendChild(button);
+      const existingBadge = entry.button.querySelector(".ol-pwa-tabbar-badge");
+      if (tab.badge && !existingBadge) {
+        entry.button.appendChild(el("span", { class: "ol-pwa-tabbar-badge", "aria-hidden": "true" }));
+      } else if (!tab.badge && existingBadge) {
+        existingBadge.remove();
+      }
     }
   }
 

@@ -10,7 +10,7 @@ import {
   toggleFavorite,
 } from "../core/bookmarks";
 import { encodeNavPath, getBridge, isSystemAtPath } from "../core/bridge";
-import { el, getPwaRoot, listen } from "../core/dom-root";
+import { boolStr, el, focusQuiet, getPwaRoot, listen, bindClick } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isMobileViewport, watchMedia } from "../core/platform";
@@ -101,13 +101,12 @@ function renderFavSheet(restoreSelector?: string, fallbackSelector?: string): vo
       "button",
       {
         class: starred ? "ol-pwa-btn" : "ol-pwa-btn ol-pwa-btn--primary",
-        type: "button",
         "data-ol-fav-toggle": "true",
-        "aria-pressed": starred ? "true" : "false",
+        "aria-pressed": boolStr(starred),
       },
       [icon("star"), el("span", { text: starred ? t("fav.addedCurrent") : t("fav.addCurrent") })],
     );
-    starBtn.addEventListener("click", () => {
+    bindClick(starBtn, () => {
       runInternalBookmarkWrite(() => toggleFavorite(current, true));
       renderFavSheet('[data-ol-fav-toggle="true"]');
     });
@@ -118,7 +117,7 @@ function renderFavSheet(restoreSelector?: string, fallbackSelector?: string): vo
         icon("home"),
         el("span", { text: t("sidebar.root") }),
       ]);
-      homeBtn.addEventListener("click", () => {
+      bindClick(homeBtn, () => {
         setFavOpen(false);
         bridge.navigate("/");
       });
@@ -134,15 +133,14 @@ function renderFavSheet(restoreSelector?: string, fallbackSelector?: string): vo
     const selected = favTab === key;
     const btn = el("button", {
       id: `ol-pwa-tab-${key}`,
-      type: "button",
       role: "tab",
       "data-fav-tab": key,
-      "aria-selected": selected ? "true" : "false",
+      "aria-selected": boolStr(selected),
       "aria-controls": "ol-pwa-fav-panel",
       tabindex: selected ? "0" : "-1",
       text: key === "favorites" ? t("fav.tabFavorites") : t("fav.tabRecent"),
     });
-    btn.addEventListener("click", () => {
+    bindClick(btn, () => {
       favTab = key;
       renderFavSheet(`[data-fav-tab="${key}"]`);
     });
@@ -170,11 +168,10 @@ function renderFavSheet(restoreSelector?: string, fallbackSelector?: string): vo
   if (favTab === "recent" && items.length > 0) {
     const clearBtn = el("button", {
       class: "ol-pwa-sidebar-clear",
-      type: "button",
       "data-ol-recent-clear": "true",
       text: t("recent.clear"),
     });
-    clearBtn.addEventListener("click", () => {
+    bindClick(clearBtn, () => {
       runInternalBookmarkWrite(() => clearRecentDirs());
       renderFavSheet('[data-fav-tab="recent"]');
       showToast(getPwaRoot(), t("recent.clearedToast"));
@@ -195,7 +192,6 @@ function renderFavSheet(restoreSelector?: string, fallbackSelector?: string): vo
       const row = el("div", { class: "ol-pwa-fav-row" });
       const navBtn = el("button", {
         class: "ol-pwa-fav-item",
-        type: "button",
         "data-fav-path": item.path,
       });
       navBtn.appendChild(icon(favTab === "favorites" ? "star" : "clock"));
@@ -208,7 +204,7 @@ function renderFavSheet(restoreSelector?: string, fallbackSelector?: string): vo
           el("span", { class: "ol-pwa-fav-path", text: item.path }),
         ]),
       );
-      navBtn.addEventListener("click", () => {
+      bindClick(navBtn, () => {
         setFavOpen(false);
         bridge.navigate(encodeNavPath(item.path));
       });
@@ -243,11 +239,7 @@ function renderFavSheet(restoreSelector?: string, fallbackSelector?: string): vo
   favBody.appendChild(list);
 
   if (targetSel && favOpen) {
-    (
-      favBody.querySelector<HTMLElement>(targetSel) ??
-      (fbSel ? favBody.querySelector<HTMLElement>(fbSel) : null) ??
-      favSheet
-    )?.focus({ preventScroll: true });
+    focusQuiet(favBody.querySelector(targetSel) ?? (fbSel ? favBody.querySelector(fbSel) : null) ?? favSheet);
   }
 }
 

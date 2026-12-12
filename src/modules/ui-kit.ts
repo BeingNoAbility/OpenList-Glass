@@ -4,7 +4,7 @@
  */
 
 import { getBridge } from "../core/bridge";
-import { el, getPwaRoot, listen, trapFocus } from "../core/dom-root";
+import { boolStr, el, focusQuiet, getPwaRoot, listen, trapFocus, bindClick } from "../core/dom-root";
 import { icon } from "../core/icons";
 import { getCurrentRoute, hasFolderContainer, onAppDomChange } from "../core/route";
 import { hasVisibleHopeOverlay, query, SELECTORS } from "../core/selectors";
@@ -71,13 +71,12 @@ export function ghostIconBtn(
 ): HTMLButtonElement {
   const btn = el("button", {
     class: "ol-pwa-btn ol-pwa-btn--icon ol-pwa-btn--ghost",
-    type: "button",
     "aria-label": label,
     title: label,
     ...extra,
   });
   btn.appendChild(icon(iconName));
-  btn.addEventListener("click", onClick);
+  bindClick(btn, onClick);
   return btn;
 }
 
@@ -103,7 +102,7 @@ export function createScrim(container: HTMLElement, onDismiss: () => void): Scri
   return {
     node,
     setOpen(open: boolean) {
-      node.dataset.open = open ? "true" : "false";
+      node.dataset.open = boolStr(open);
     },
     destroy() {
       off();
@@ -189,8 +188,8 @@ export function syncModalDom(
 ): Disposer | null {
   if (next) pushOverlay(id, onClose, { exclusive: true });
   else popOverlay(id);
-  node.dataset.open = next ? "true" : "false";
-  node.setAttribute("aria-hidden", next ? "false" : "true");
+  node.dataset.open = boolStr(next);
+  node.setAttribute("aria-hidden", boolStr(!next));
   node.inert = !next;
   if (scrim) {
     scrim.setOpen(next);
@@ -212,7 +211,7 @@ export function activateFocusTrap(panel: HTMLElement): Disposer {
   const release = trapFocus(panel);
 
   if (!panel.hasAttribute("tabindex")) panel.setAttribute("tabindex", "-1");
-  panel.focus({ preventScroll: true });
+  focusQuiet(panel);
 
   return () => {
     release();
@@ -225,11 +224,9 @@ export function activateFocusTrap(panel: HTMLElement): Disposer {
       previous.getClientRects().length > 0 &&
       getComputedStyle(previous).visibility !== "hidden"
     ) {
-      previous.focus({ preventScroll: true });
+      focusQuiet(previous);
     } else if (activeTraps.size === 0) {
-      query<HTMLElement>(
-        '[data-visible="true"] button:not([hidden]), button[data-visible="true"], .ol-pwa-sidebar[data-open="true"] button',
-      )?.focus({ preventScroll: true });
+      focusQuiet(query<HTMLElement>('[data-visible="true"] button:not([hidden]), button[data-visible="true"], .ol-pwa-sidebar[data-open="true"] button'));
     }
   };
 }
@@ -308,7 +305,7 @@ export function popOverlay(id: string): void {
 export function setSheetOpenState(id: string, open: boolean): void {
   if (open) openSheets.add(id);
   else openSheets.delete(id);
-  document.documentElement.dataset.olSheet = openSheets.size > 0 ? "true" : "false";
+  document.documentElement.dataset.olSheet = boolStr(openSheets.size > 0);
 }
 
 let cancelPendingSearch: (() => void) | null = null;

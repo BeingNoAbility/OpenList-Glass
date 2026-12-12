@@ -1,6 +1,6 @@
 import { getBridge } from "../core/bridge";
 import { getUserPrefs, updateUserPrefs } from "../core/config";
-import { el, getPwaRoot, listen } from "../core/dom-root";
+import { el, getPwaRoot, listen, bindClick } from "../core/dom-root";
 import { t, type I18nKey } from "../core/i18n";
 import { getCurrentRoute } from "../core/route";
 import type { ModuleLifecycle } from "../types/config";
@@ -72,7 +72,7 @@ export function createShortcuts(): ModuleLifecycle {
     }
 
     node.appendChild(card);
-    node.addEventListener("click", (event) => {
+    bindClick(node, (event) => {
       if (event.target === node) setDialogOpen(false);
     });
     return node;

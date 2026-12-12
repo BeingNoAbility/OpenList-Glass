@@ -230,38 +230,19 @@ export function createGestures(): ModuleLifecycle {
     reset();
   }
 
-  function onTouchCancel(): void {
-    reset();
-  }
-
   function mount(): void {
     if (!isTouchDevice()) return;
 
     const root = getPwaRoot();
-
-    ptr = el("div", {
-      class: "ol-pwa-ptr",
-      "data-active": "false",
-      "data-armed": "false",
-      "data-refreshing": "false",
-      "aria-hidden": "true",
-    });
-    ptr.appendChild(icon("refresh"));
-    root.appendChild(ptr);
-
-    bubble = el("div", {
-      class: "ol-pwa-swipe-bubble",
-      "data-active": "false",
-      "data-armed": "false",
-      "aria-hidden": "true",
-    });
-    bubble.appendChild(icon("back"));
-    root.appendChild(bubble);
+    const base = { "data-active": "false", "data-armed": "false", "aria-hidden": "true" };
+    ptr = el("div", { class: "ol-pwa-ptr", "data-refreshing": "false", ...base }, icon("refresh"));
+    bubble = el("div", { class: "ol-pwa-swipe-bubble", ...base }, icon("back"));
+    root.append(ptr, bubble);
 
     const touchBindings: Array<[string, EventListener]> = [
       ["touchstart", onTouchStart as EventListener],
       ["touchend", onTouchEnd as EventListener],
-      ["touchcancel", onTouchCancel as EventListener],
+      ["touchcancel", reset as EventListener],
     ];
     disposer.add(detachTouchMove);
     for (const [ev, fn] of touchBindings) disposer.add(listen(document, ev, fn, { passive: true }));
