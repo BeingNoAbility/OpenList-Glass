@@ -26,9 +26,11 @@
   --ol-accent: #0a84ff;
   --ol-accent-hover: #2c95ff;
   --ol-accent-raw: #0a84ff;
+  --ol-accent-solid: #0066d6;
+  --ol-accent-solid-hover: #0058bd;
   --ol-accent-soft: #e3f0ff;
   --ol-accent-soft-strong: #c9e3ff;
-  --ol-accent-fg: #000000;
+  --ol-accent-fg: #ffffff;
   --ol-accent-text: #074482;
   --ol-accent-rgb: 10 132 255;
 

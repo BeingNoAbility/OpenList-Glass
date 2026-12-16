@@ -54,6 +54,7 @@ html[data-ol-platform="apple"] :is(.header, .ol-pwa-sidebar, .ol-pwa-sheet) {
 }
 
 html[data-ol-platform="apple"] .header {
+  background: var(--ol-chrome-bg-translucent);
   background: color-mix(in srgb, var(--ol-chrome-bg) 68%, transparent);
   border-bottom: 0.5px solid var(--ol-border);
 }
@@ -77,6 +78,7 @@ html[data-ol-platform="apple"] .nav .nav-item:first-child:last-child .nav-link {
 
 html[data-ol-platform="apple"] :is(.header-right > div, .header-right > button) {
   border-radius: var(--ol-radius-pill) !important;
+  background: var(--ol-surface-hover) !important;
   background: color-mix(in srgb, var(--ol-surface) 64%, transparent) !important;
   border: 0.5px solid var(--ol-border) !important;
 }
@@ -91,11 +93,13 @@ html[data-ol-platform="apple"][data-ol-theme="dark"] .header-right > div {
 
 html[data-ol-platform="apple"] .ol-pwa-sidebar-toggle {
   border-radius: var(--ol-radius-pill);
+  background: var(--ol-surface-hover);
   background: color-mix(in srgb, var(--ol-surface) 64%, transparent);
   border: 0.5px solid var(--ol-border);
 }
 
-html[data-ol-platform="apple"] :is(.obj-box, :where(.body > div:not(.obj-box):has(.markdown-body)), .ol-pwa-card) {
+html[data-ol-platform="apple"] :is(.obj-box, :where(.body > div:not(.obj-box):has(.markdown-body))) {
+  background-color: var(--ol-chrome-bg-translucent) !important;
   background-color: color-mix(in srgb, var(--ol-surface) 76%, transparent) !important;
   backdrop-filter: var(--ol-blur);
   -webkit-backdrop-filter: var(--ol-blur);
@@ -129,6 +133,7 @@ html[data-ol-platform="apple"] .list > div:not(.title):hover + div .list-item::b
 }
 
 html[data-ol-platform="apple"] .ol-pwa-sidebar {
+  background: var(--ol-chrome-bg-translucent);
   background: color-mix(in srgb, var(--ol-chrome-bg) 72%, transparent);
   border-right: 0.5px solid var(--ol-border);
 }
@@ -143,6 +148,7 @@ html[data-ol-platform="apple"] .ol-pwa-sidebar-item {
 
 html[data-ol-platform="apple"] :is(.toolbar-toggle, .left-toolbar) {
   border-radius: var(--ol-radius-pill);
+  background: var(--ol-chrome-bg-translucent);
   background: color-mix(in srgb, var(--ol-chrome-bg) 78%, transparent);
   backdrop-filter: var(--ol-blur);
   -webkit-backdrop-filter: var(--ol-blur);
@@ -159,7 +165,9 @@ html[data-ol-platform="apple"] :is(.toolbar-toggle, .left-toolbar) {
     height: var(--ol-tabbar-h);
     padding: 5px 8px;
     border-radius: 26px;
+    border: 0.5px solid var(--ol-border-strong);
     border: 0.5px solid color-mix(in srgb, var(--ol-border-strong) 80%, transparent);
+    background: var(--ol-chrome-bg-translucent);
     background: color-mix(in srgb, var(--ol-chrome-bg) 76%, transparent);
     backdrop-filter: var(--ol-blur-strong);
     -webkit-backdrop-filter: var(--ol-blur-strong);
@@ -176,6 +184,7 @@ html[data-ol-platform="apple"] :is(.toolbar-toggle, .left-toolbar) {
 }
 
 html[data-ol-platform="apple"] .ol-pwa-sheet {
+  background: var(--ol-chrome-bg-translucent);
   background: color-mix(in srgb, var(--ol-chrome-bg) 82%, transparent);
 }
 

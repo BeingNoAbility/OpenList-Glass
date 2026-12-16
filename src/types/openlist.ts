@@ -54,7 +54,6 @@ export type OpenListToolName =
 export interface OpenListPluginFs {
   list(path: string, password?: string, page?: number, per_page?: number): Promise<OpenListFsListResult>;
   get?(path: string, password?: string): Promise<unknown>;
-  dirs?(path: string, password?: string): Promise<OpenListObj[]>;
   search?(keywords: string, parent?: string, page?: number, per_page?: number): Promise<unknown>;
 }
 

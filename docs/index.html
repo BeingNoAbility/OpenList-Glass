@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="description" content="OpenList-Glass — Native-feeling adaptive PWA theme for OpenList: Apple HIG / Material 3 / Fluent 2 skins, Native Lightbox, Favorites Dock, ~40 KB gzip, zero runtime dependencies." />
+    <meta name="description" content="OpenList-Glass — Native-feeling adaptive PWA theme for OpenList: Apple HIG / Material 3 / Fluent 2 skins, Native Lightbox, Favorites Dock, ~48 KB gzip, zero runtime dependencies." />
     <title>OpenList-Glass · Native-Feeling PWA Theme for OpenList</title>
     <style>
       :root {
@@ -284,7 +284,7 @@
           </div>
 
           <div class="stats">
-            <div class="stat"><b>~40 KB</b><span data-i18n="stat.size">合计 gzip</span></div>
+            <div class="stat"><b>~48 KB</b><span data-i18n="stat.size">合计 gzip</span></div>
             <div class="stat"><b>3</b><span data-i18n="stat.skins">套 OS 皮肤</span></div>
             <div class="stat"><b>0</b><span data-i18n="stat.deps">额外插件</span></div>
             <div class="stat"><b>0</b><span data-i18n="stat.backend">后端改动</span></div>
@@ -310,8 +310,8 @@
           </div>
           <div class="card">
             <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h16v13H4zM10 5.5v13"/></svg></div>
-            <h3 data-i18n="feat.sidebarTitle">桌面常驻分栏</h3>
-            <p data-i18n="feat.sidebarDesc">≥1120px 时左侧提供可拖拽调宽（200–360px）的目录树、收藏与最近访问，支持 Ctrl/Cmd+B 一键折叠。</p>
+            <h3 data-i18n="feat.sidebarTitle">桌面分栏 &amp; 平板抽屉</h3>
+            <p data-i18n="feat.sidebarDesc">≥1120px 左侧常驻可调宽（200–360px）目录树、收藏与最近访问，769–1119px 平板支持抽屉侧栏，支持 Ctrl/Cmd+B 切换。</p>
           </div>
           <div class="card">
             <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
@@ -462,6 +462,9 @@
                 <label class="check"><input type="checkbox" id="b-antifouc" checked /> <span data-i18n="gen.bAntiFouc">防暗色首屏闪白</span></label>
                 <label class="check"><input type="checkbox" id="b-sw" /> <span data-i18n="gen.bSw">启用可选 SW（需反代）</span></label>
               </div>
+              <div class="sw-presets">
+                <button type="button" class="sw-preset" id="sw-preset-unregister" data-sw-val="unregister" data-i18n="gen.swUnregister">一键回滚 unregister</button>
+              </div>
             </div>
             <div class="field" id="sw-url-field" style="display:none">
               <label for="sw-url" data-i18n="gen.swUrl">Service Worker 路径（子路径填 /pan/sw.js；回滚填 unregister）</label>
@@ -469,7 +472,6 @@
               <div class="sw-presets">
                 <button type="button" class="sw-preset" data-sw-val="/sw.js" data-i18n="gen.swRoot">根路径 /sw.js</button>
                 <button type="button" class="sw-preset" data-sw-val="/pan/sw.js" data-i18n="gen.swSub">子路径 /pan/sw.js</button>
-                <button type="button" class="sw-preset" id="sw-preset-unregister" data-sw-val="unregister" data-i18n="gen.swUnregister">一键回滚 unregister</button>
               </div>
             </div>
             <div class="field">
@@ -485,10 +487,10 @@
               <label for="custom-base" data-i18n="gen.customBase">自托管目录前缀（放置 openlist-pwa.min.css/js）</label>
               <input id="custom-base" type="text" value="/ol-pwa-assets" placeholder="/ol-pwa-assets" />
             </div>
-            <div class="field">
+            <div class="field" id="version-field">
               <label for="version" data-i18n="gen.version">版本策略</label>
               <select id="version">
-                <option value="pinned" selected data-i18n="gen.versionPinned">固定版本 v1.1.3（推荐，更稳妥）</option>
+                <option value="pinned" selected data-i18n="gen.versionPinned">固定版本 v1.2.0（推荐，更稳妥）</option>
                 <option value="latest" data-i18n="gen.versionLatest">@latest（始终跟随最新）</option>
               </select>
             </div>
@@ -525,7 +527,7 @@
           fastly: "https://fastly.jsdelivr.net/npm/openlist-glass@",
           unpkg: "https://unpkg.com/openlist-glass@",
         };
-        var VERSION_PIN = "1.1.3";
+        var VERSION_PIN = "1.2.0";
         var LANG_KEY = "ol_glass_docs_lang";
         var MODULE_KEYS = [
           "lightbox",
@@ -558,8 +560,8 @@
             "feat.lbDesc": "列表/网格点图直接弹出沉浸式灯箱：移动端丝滑下滑关闭、双指缩放，桌面端滚轮缩放与拖拽平移，按需懒加载彻底解决多大图目录卡死。",
             "feat.dockTitle": "移动端底栏 & 收藏抽屉",
             "feat.dockDesc": "返回 / 搜索 / 收藏与最近 / 外观。弹窗自动转 Bottom Sheet，与桌面端侧边栏收藏夹实时双向同步。",
-            "feat.sidebarTitle": "桌面常驻分栏",
-            "feat.sidebarDesc": "≥1120px 时左侧提供可拖拽调宽（200–360px）的目录树、收藏与最近访问，支持 Ctrl/Cmd+B 一键折叠。",
+            "feat.sidebarTitle": "桌面分栏 & 平板抽屉",
+            "feat.sidebarDesc": "≥1120px 左侧常驻可调宽（200–360px）目录树、收藏与最近访问，769–1119px 平板支持抽屉侧栏，支持 Ctrl/Cmd+B 切换。",
             "feat.perfTitle": "大目录性能护航",
             "feat.perfDesc": "几百上千个文件的大文件夹也能顺滑滚动，列表较多时自动减轻毛玻璃与背景负担，旧手机和轻薄本同样流畅省电。",
             "feat.gestureTitle": "浏览器友好的手势增强",
@@ -569,13 +571,13 @@
             "skins.heading": "三套 OS 皮肤，自动识别",
             "skins.sub": "打开网页自动匹配你正在使用的设备风格，访客也可以随时在「外观」面板里一键切换偏爱的样式与背景。",
             "install.heading": "安装",
-            "install.sub": "后台 → 设置 → 全局 → 自定义头部（customize_head），粘贴下面两行即可。",
+            "install.sub": "后台 → 设置 → 全局 → 自定义头部（`customize_head`），粘贴下面两行即可。",
             "install.s1t": "粘贴注入代码",
             "install.s1d": "用下方的生成器按需定制后一键复制。",
             "install.s2t": "刷新页面",
             "install.s2d": "主题会自动识别操作系统、继承主色与亮暗模式。",
             "install.s3t": "（可选）解锁满血 PWA",
-            "install.s3d": "按 deploy/nginx-pwa.conf 或 deploy/caddy-pwa.conf 托管静态 PWA 资产并按需开启 swUrl。",
+            "install.s3d": "按 `deploy/nginx-pwa.conf` 或 `deploy/caddy-pwa.conf` 托管静态 PWA 资产并按需开启 `swUrl`。",
             "gen.heading": "自定义头部配置生成器",
             "gen.sub": "选择选项，实时生成可直接粘贴到 OpenList 自定义头部（customize_head）的代码。",
             "gen.platform": "默认平台风格",
@@ -655,8 +657,8 @@
             "feat.lbDesc": "Tap any photo in List or Grid view to open an immersive gallery: swipe down to dismiss, pinch/wheel zoom, mouse pan, and 1-at-a-time lazy loading that eliminates multi-image lag.",
             "feat.dockTitle": "Mobile Dock & Favorites Sheet",
             "feat.dockDesc": "Back / Search / Favorites & Recent / Style. Modals transform into spring Bottom Sheets, synced live with the desktop sidebar.",
-            "feat.sidebarTitle": "Persistent Desktop Sidebar",
-            "feat.sidebarDesc": "Resizable 200–360px folder tree, favorites, and recent folders on viewports ≥1120px, collapsible via Ctrl/Cmd+B.",
+            "feat.sidebarTitle": "Desktop Split & Tablet Drawer",
+            "feat.sidebarDesc": "Resizable 200–360px docked folder tree on ≥1120px viewports plus a slide-over drawer on tablets (769–1119px), toggleable via Ctrl/Cmd+B.",
             "feat.perfTitle": "Large-Folder Performance",
             "feat.perfDesc": "Scroll smoothly even in folders with hundreds of files — visual blur and background effects automatically lighten in large folders to stay fast and battery-friendly.",
             "feat.gestureTitle": "Browser-Safe Touch Gestures",
@@ -666,13 +668,13 @@
             "skins.heading": "Three OS skins, auto-detected",
             "skins.sub": "Automatically matches the device you're using, and visitors can switch styles or ambient backgrounds anytime from the Appearance panel.",
             "install.heading": "Installation",
-            "install.sub": "Admin → Settings → Global → Custom head (customize_head) — paste two lines and save.",
+            "install.sub": "Admin → Settings → Global → Custom head (`customize_head`) — paste two lines and save.",
             "install.s1t": "Paste the snippet",
             "install.s1d": "Customize options below and copy the generated HTML.",
             "install.s2t": "Reload OpenList",
             "install.s2d": "The theme auto-detects OS style, site accent color, and light/dark mode.",
             "install.s3t": "(Optional) Full PWA offline shell",
-            "install.s3d": "Serve the optional PWA static kit via deploy/nginx-pwa.conf or deploy/caddy-pwa.conf and set swUrl.",
+            "install.s3d": "Serve the optional PWA static kit via `deploy/nginx-pwa.conf` or `deploy/caddy-pwa.conf` and set `swUrl`.",
             "gen.heading": "Custom Head Config Generator",
             "gen.sub": "Toggle options to generate a ready-to-paste snippet for OpenList's customize_head setting.",
             "gen.platform": "Default platform skin",
@@ -753,6 +755,22 @@
           return (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
         }
 
+        function setRichText(node, template) {
+          var parts = String(template || "").split("`");
+          var frag = document.createDocumentFragment();
+          for (var i = 0; i < parts.length; i++) {
+            if (!parts[i]) continue;
+            if (i % 2 === 1) {
+              var code = document.createElement("code");
+              code.textContent = parts[i];
+              frag.appendChild(code);
+            } else {
+              frag.appendChild(document.createTextNode(parts[i]));
+            }
+          }
+          node.replaceChildren(frag);
+        }
+
         function applyLang(lang) {
           currentLang = lang === "en" ? "en" : "zh";
           try { localStorage.setItem(LANG_KEY, currentLang); } catch (e) {}
@@ -772,8 +790,8 @@
           );
 
           $("cta-demo").href = "./demo/?lang=" + currentLang;
-          $("install-sub").textContent = dict["install.sub"];
-          $("install-s3d").textContent = dict["install.s3d"];
+          setRichText($("install-sub"), dict["install.sub"]);
+          setRichText($("install-s3d"), dict["install.s3d"]);
           $("footer-built").textContent = dict["footer.built"];
           $("footer-built-tail").textContent = dict["footer.builtTail"];
           $("doc-link").href = dict["footer.readme"];
@@ -905,6 +923,7 @@
           $("wallpaper-opacity-field").style.display = v.wallpaper ? "" : "none";
           $("sw-url-field").style.display = v.enableSw ? "" : "none";
           $("custom-base-field").style.display = v.cdnSource === "custom" ? "" : "none";
+          $("version-field").style.display = v.cdnSource === "custom" ? "none" : "";
 
           var tag = v.version === "latest" ? "latest" : VERSION_PIN;
           var cssUrl =
@@ -918,7 +937,8 @@
           var lines = configLines(v);
 
           var PRE_PAINT =
-            '<script>(function(){var b=function(e){if(!window.__OPENLIST_PWA_LOADED__){e.preventDefault();window.__OL_PWA_DEFERRED_PROMPT__=e}};addEventListener("beforeinstallprompt",b,{once:true});window.__OL_PWA_CLEAR_BP__=function(){removeEventListener("beforeinstallprompt",b)};try{var p=JSON.parse(localStorage.getItem("ol_pwa_prefs_v1")||"{}"),h=p.colorMode==="light"||p.colorMode==="dark"||p.colorMode==="system",l=localStorage.getItem("hope-ui-color-mode");if(l&&l===localStorage.getItem("ol_pwa_hope_synced"))l="";var m=h?p.colorMode:(l||"system"),d=m==="dark"||(m==="system"&&matchMedia("(prefers-color-scheme:dark)").matches),v=d?"dark":"light",r=document.documentElement;r.dataset.olTheme=v;r.style.colorScheme=v;r.classList.toggle("hope-ui-dark",d);r.classList.toggle("hope-ui-light",!d);localStorage.setItem("hope-ui-color-mode",v);if(m==="system")localStorage.setItem("ol_pwa_hope_synced",v);else localStorage.removeItem("ol_pwa_hope_synced")}catch(e){}})()<\/script>';
+            '<script>(function(){var b=function(e){if(!window.__OPENLIST_PWA_LOADED__){e.preventDefault();window.__OL_PWA_DEFERRED_PROMPT__=e}};addEventListener("beforeinstallprompt",b,{once:true});window.__OL_PWA_CLEAR_BP__=function(){removeEventListener("beforeinstallprompt",b)};try{var p=JSON.parse(localStorage.getItem("ol_pwa_prefs_v1")||"{}"),h=p.colorMode==="light"||p.colorMode==="dark"||p.colorMode==="system",l=localStorage.getItem("hope-ui-color-mode");if(l&&l===localStorage.getItem("ol_pwa_hope_synced"))l="";var m=h?p.colorMode:(l||"system"),d=m==="dark"||(m==="system"&&matchMedia("(prefers-color-scheme:dark)").matches),v=d?"dark":"light",r=document.documentElement;r.dataset.olTheme=v;r.style.colorScheme=v;r.classList.toggle("hope-ui-dark",d);r.classList.toggle("hope-ui-light",!d);localStorage.setItem("hope-ui-color-mode",v);if(m==="system")localStorage.setItem("ol_pwa_hope_synced",v);else localStorage.removeItem("ol_pwa_hope_synced")}catch(e){}})()<' +
+            "/script>";
 
           var fragment = document.createDocumentFragment();
           if (v.antiFouc) {
@@ -943,13 +963,13 @@
           append(fragment, '">\n', "k");
           append(fragment, '<script defer src="', "k");
           append(fragment, jsUrl, "s");
-          append(fragment, '"><\/script>', "k");
+          append(fragment, '"><' + "/script>", "k");
 
           output.replaceChildren(fragment);
 
           var raw = "";
           if (v.antiFouc) {
-            raw += dict["code.prePaintComment"] + "\n" + PRE_PAINT.replace("<\\/script>", "</" + "script>") + "\n\n";
+            raw += dict["code.prePaintComment"] + "\n" + PRE_PAINT + "\n\n";
           }
           if (lines.length) {
             raw +=

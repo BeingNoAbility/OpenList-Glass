@@ -1,12 +1,13 @@
 import { getBridge } from "../core/bridge";
 import { getSiteConfig, getUserPrefs, subscribePrefs } from "../core/config";
 import { el, getPwaRoot, listen } from "../core/dom-root";
+import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isTouchDevice } from "../core/platform";
 import { getCurrentRoute, hasFolderContainer } from "../core/route";
 import { hasVisibleHopeOverlay, isInsideNoGesture } from "../core/selectors";
 import type { ModuleLifecycle } from "../types/config";
-import { canHardReload, createDisposer, hasActiveFocusTrap } from "./ui-kit";
+import { canHardReload, createDisposer, hasActiveFocusTrap, showToast } from "./ui-kit";
 
 const PULL_THRESHOLD = 72;
 const PULL_LOCK_DISTANCE = 12;
@@ -205,7 +206,8 @@ export function createGestures(): ModuleLifecycle {
           ptr.dataset.armed = "false";
           ptr.style.transform = `translateY(${Math.round(PULL_THRESHOLD * 0.45)}px)`;
         }
-        bridge.triggerRefresh(canHardReload());
+        const ok = bridge.triggerRefresh(canHardReload());
+        if (!ok) showToast(getPwaRoot(), t("refresh.playbackGuard"));
         window.clearTimeout(refreshTimer);
         refreshTimer = window.setTimeout(() => {
           refreshTimer = 0;

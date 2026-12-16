@@ -47,11 +47,13 @@ jobs:
       - name: Build dist_dir overlay package
         run: npm run build:dist-overlay
 
-      - name: Verify synced docs & deploy version metadata
-        run: git diff --exit-code -- README.md README_en.md docs/index.html docs/demo/index.html deploy/
-
-      - name: Contract & budget gate
+      - name: Contract & budget gate (checks committed docs/demo/assets against dist/)
         run: npm run check:contract
+
+      - name: Verify synced docs, demo assets, source version & deploy metadata
+        run: |
+          npm run sync:docs
+          git diff --exit-code -- README.md README_en.md docs/ deploy/ src/main.ts package-lock.json
 
       - name: Install Playwright browsers (Chromium + WebKit)
         run: npx playwright install --with-deps chromium webkit

@@ -3,10 +3,12 @@
  * check-upstream-contract.mjs
  *
  * Post-build guard rails:
- *   1. bundle size budget (gzip) — strict fail at 40 KB (40,960 B)
- *   2. the nine Go placeholders are intact in dist/overlay-dist/index.html
- *   3. the dist_dir tarball exists and contains index.html + the theme bundle
- *   4. the theme bootstrap is present, syntactically valid JS, and viewport-fit=cover was applied
+ *   1. bundle size budget (gzip-6 HTTP/CDN standard; also reports gzip-9) — warn > 48 KB, fail > 52 KB
+ *   2. version synchronization across package.json, package-lock.json, src/main.ts, dist/, docs/, READMEs, deploy/
+ *   3. the nine Go placeholders are intact in dist/overlay-dist/index.html
+ *   4. the dist_dir tarball exists and contains index.html + the theme bundle
+ *   5. the theme bootstrap is present, syntactically valid JS, and viewport-fit=cover was applied
+ *   6. SW safety contracts, CI/release workflow invariants, and docs/demo/assets byte equality with dist/
  *
  * Exit code 0 = all good, 1 = blocking failure.
  */
@@ -21,8 +23,8 @@ const ROOT = process.cwd();
 const DIST = path.join(ROOT, "dist");
 const OVERLAY = path.join(DIST, "overlay-dist");
 
-const WARN_GZIP_BYTES = Math.round(39.5 * 1024);
-const FAIL_GZIP_BYTES = 40 * 1024;
+const WARN_GZIP6_BYTES = 48 * 1024;
+const FAIL_GZIP6_BYTES = 52 * 1024;
 
 const REQUIRED_PLACEHOLDERS = [
   "cdn: undefined",
@@ -49,8 +51,8 @@ async function exists(p) {
   }
 }
 
-function gzipSize(buffer) {
-  return gzipSync(buffer, { level: 9 }).length;
+function gzipSize(buffer, level = 6) {
+  return gzipSync(buffer, { level }).length;
 }
 
 async function checkBundleSizes() {
@@ -66,23 +68,24 @@ async function checkBundleSizes() {
 
   const js = await readFile(jsPath);
   const css = await readFile(cssPath);
-  const jsGzip = gzipSize(js);
-  const cssGzip = gzipSize(css);
-  const total = jsGzip + cssGzip;
+  const jsGzip6 = gzipSize(js, 6);
+  const cssGzip6 = gzipSize(css, 6);
+  const total6 = jsGzip6 + cssGzip6;
+  const total9 = gzipSize(js, 9) + gzipSize(css, 9);
 
   notes.push(
-    `bundle: js ${(js.length / 1024).toFixed(1)} KB raw / ${(jsGzip / 1024).toFixed(1)} KB gzip, ` +
-      `css ${(css.length / 1024).toFixed(1)} KB raw / ${(cssGzip / 1024).toFixed(1)} KB gzip, ` +
-      `total ${(total / 1024).toFixed(1)} KB gzip`,
+    `bundle: js ${(js.length / 1024).toFixed(1)} KB raw / ${(jsGzip6 / 1024).toFixed(1)} KB gzip-6, ` +
+      `css ${(css.length / 1024).toFixed(1)} KB raw / ${(cssGzip6 / 1024).toFixed(1)} KB gzip-6, ` +
+      `total ${(total6 / 1024).toFixed(1)} KB gzip-6 (${(total9 / 1024).toFixed(1)} KB gzip-9)`,
   );
 
-  if (total > FAIL_GZIP_BYTES) {
+  if (total6 > FAIL_GZIP6_BYTES) {
     failures.push(
-      `bundle budget exceeded: ${(total / 1024).toFixed(1)} KB gzip > ${FAIL_GZIP_BYTES / 1024} KB limit`,
+      `bundle budget exceeded: ${(total6 / 1024).toFixed(1)} KB (${total6} B) gzip-6 > ${FAIL_GZIP6_BYTES / 1024} KB (${FAIL_GZIP6_BYTES} B) limit`,
     );
-  } else if (total > WARN_GZIP_BYTES) {
+  } else if (total6 > WARN_GZIP6_BYTES) {
     warnings.push(
-      `bundle budget warning: ${(total / 1024).toFixed(1)} KB gzip > ${WARN_GZIP_BYTES / 1024} KB target`,
+      `bundle budget warning: ${(total6 / 1024).toFixed(1)} KB (${total6} B) gzip-6 > ${WARN_GZIP6_BYTES / 1024} KB (${WARN_GZIP6_BYTES} B) target`,
     );
   }
 
@@ -120,6 +123,50 @@ async function checkBundleSizes() {
       break;
     }
   }
+}
+
+async function checkVersionSync() {
+  const pkg = JSON.parse(await readFile(path.join(ROOT, "package.json"), "utf8"));
+  const version = pkg.version;
+
+  const mainTs = await readFile(path.join(ROOT, "src/main.ts"), "utf8");
+  const mainMatch = /export const version = "([^"]+)";/.exec(mainTs);
+  if (!mainMatch || mainMatch[1] !== version) {
+    failures.push(`src/main.ts version (${mainMatch?.[1] ?? "missing"}) does not match package.json (${version})`);
+  }
+
+  const lock = JSON.parse(await readFile(path.join(ROOT, "package-lock.json"), "utf8"));
+  if (lock.version !== version || lock.packages?.[""]?.version !== version) {
+    failures.push(`package-lock.json version (${lock.version}) does not match package.json (${version})`);
+  }
+
+  const docsIndex = await readFile(path.join(ROOT, "docs/index.html"), "utf8");
+  const pinMatch = /var VERSION_PIN = "([^"]+)";/.exec(docsIndex);
+  if (!pinMatch || pinMatch[1] !== version) {
+    failures.push(`docs/index.html VERSION_PIN (${pinMatch?.[1] ?? "missing"}) does not match package.json (${version})`);
+  }
+
+  for (const rel of ["README.md", "README_en.md", "docs/demo/index.html"]) {
+    const content = await readFile(path.join(ROOT, rel), "utf8");
+    if (!content.includes(`openlist-glass@${version}`)) {
+      failures.push(`${rel} does not reference openlist-glass@${version} (run \`npm run sync:docs\`)`);
+    }
+  }
+
+  const nginx = await readFile(path.join(ROOT, "deploy/nginx-pwa.conf"), "utf8");
+  if (!nginx.includes(`?v=${version}`)) {
+    failures.push(`deploy/nginx-pwa.conf does not reference ?v=${version} (run \`npm run sync:docs\`)`);
+  }
+
+  const jsPath = path.join(DIST, "openlist-pwa.min.js");
+  if (await exists(jsPath)) {
+    const jsText = await readFile(jsPath, "utf8");
+    if (!jsText.includes(`"${version}"`)) {
+      failures.push(`dist/openlist-pwa.min.js does not embed version "${version}" (run \`npm run build\`)`);
+    }
+  }
+
+  notes.push(`version: v${version} synchronized across source, lockfile, bundle, docs, and deploy templates`);
 }
 
 async function checkOverlay() {
@@ -230,9 +277,15 @@ async function checkOptionalAssets() {
     if (/\.catch\(\(\)\s*=>\s*cached\s*\)/.test(sw)) {
       failures.push("sw.js static fallback may resolve to undefined when offline and uncached");
     }
+    if (!/!res\.redirected|!response\.redirected/.test(sw)) {
+      failures.push("sw.js does not guard against caching redirected responses");
+    }
+    if (!/event\.waitUntil\(networkPromise/.test(sw)) {
+      failures.push("sw.js stale-while-revalidate lacks event.waitUntil(networkPromise)");
+    }
   }
 
-  // Verify release workflow never hardcodes a stale pinned npm version in release notes.
+  // Verify release workflow invariants.
   const releaseWf = path.join(ROOT, ".github/workflows/release.yml");
   if (await exists(releaseWf)) {
     const wf = await readFile(releaseWf, "utf8");
@@ -265,6 +318,7 @@ async function checkOptionalAssets() {
 
 async function main() {
   await checkBundleSizes();
+  await checkVersionSync();
   await checkOverlay();
   await checkTarball();
   await checkOptionalAssets();

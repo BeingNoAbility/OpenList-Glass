@@ -10,11 +10,12 @@ import {
   toggleFavorite,
 } from "../core/bookmarks";
 import { encodeNavPath, getBridge, isSystemAtPath } from "../core/bridge";
-import { boolStr, el, focusQuiet, getPwaRoot, listen, bindClick } from "../core/dom-root";
+import { boolStr, el, emitSet, focusQuiet, getPwaRoot, listen, bindClick } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isMobileViewport, watchMedia } from "../core/platform";
 import { getCurrentFolderTargetPath, getCurrentRoute, onRouteChange } from "../core/route";
+import type { ManagedModuleLifecycle } from "./index";
 import {
   attachSheetDragDismiss,
   buildSheetShell,
@@ -58,13 +59,7 @@ let internalBookmarkWrite = false;
 let disposer = createDisposer();
 
 function notifyOpen(next: boolean): void {
-  for (const listener of openListeners) {
-    try {
-      listener(next);
-    } catch {
-      /* ignore */
-    }
-  }
+  emitSet(openListeners, next);
 }
 
 function setFavOpen(next: boolean): void {
@@ -313,4 +308,12 @@ export function unmountFavoritesSheet(): void {
   favOpen = false;
   openListeners.clear();
   setSheetOpenState("favorites", false);
+}
+
+export function createFavoritesSheet(): ManagedModuleLifecycle {
+  return {
+    id: "favoritesSheet",
+    mount: mountFavoritesSheet,
+    unmount: unmountFavoritesSheet,
+  };
 }

@@ -1,10 +1,12 @@
 import { getBridge } from "../core/bridge";
+import { isModuleEnabled } from "../core/config";
 import { getPwaRoot, el, listen, bindClick } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isMobileViewport, watchMedia } from "../core/platform";
 import { getCurrentRoute, onRouteChange } from "../core/route";
-import { SELECTORS, query } from "../core/selectors";
+import * as SELECTORS from "../core/selectors";
+import { query } from "../core/selectors";
 import type { ModuleLifecycle, RouteKind } from "../types/config";
 import { getAppearanceDrawer, onDrawerOpenChange } from "./appearance-drawer";
 import { getFavoritesSheet, onFavoritesOpenChange } from "./favorites-sheet";
@@ -70,12 +72,12 @@ export function createBottomNav(): ModuleLifecycle {
         key: "media",
         label: t("nav.media"),
         iconName: "media",
-        onClick: () => bridge.navigate(onMedia ? "/" : "/@media/video"),
+        onClick: () => bridge.navigate(onMedia ? "/" : bridge.getMediaEntryPath()),
         isActive: () => onMedia && !favOpen,
       });
     }
 
-    if (getCurrentRoute() !== "share") {
+    if (getCurrentRoute() !== "share" && getFavoritesSheet()) {
       tabs.push({
         key: "favorites",
         label: t("nav.favorites"),
@@ -85,16 +87,17 @@ export function createBottomNav(): ModuleLifecycle {
       });
     }
 
-    tabs.push(
-      {
+    if (isModuleEnabled("appearanceDrawer")) {
+      const state = getInstallState();
+      tabs.push({
         key: "appearance",
         label: t("nav.appearance"),
         iconName: "palette",
         onClick: () => getAppearanceDrawer()?.open(),
         isActive: () => getAppearanceDrawer()?.isOpen() ?? false,
-        badge: getInstallState().canInstall,
-      },
-    );
+        badge: state.canInstall || state.swUpdateReady,
+      });
+    }
 
     return tabs;
   }

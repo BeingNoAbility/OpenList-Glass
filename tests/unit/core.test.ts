@@ -65,9 +65,13 @@ const mockBody = {
 
 let queryMatches = new Set<string>();
 let customElements = new Map<string, unknown>();
+let customElementLists = new Map<string, unknown[]>();
 let fetchMock: ((url: string, init?: RequestInit) => Promise<Response>) | null = null;
 let prefersDarkMedia = false;
 
+if (typeof globalThis.HTMLElement === "undefined") {
+  Object.defineProperty(globalThis, "HTMLElement", { value: class {}, configurable: true, writable: true });
+}
 if (typeof globalThis.MouseEvent === "undefined") {
   class PolyfillMouseEvent extends Event {
     constructor(type: string, init?: EventInit) {
@@ -111,6 +115,7 @@ const mockDocument = {
     if (customElements.has(selector)) return customElements.get(selector) as Element;
     return queryMatches.has(selector) ? ({} as Element) : null;
   },
+  querySelectorAll: (selector: string) => (customElementLists.get(selector) ?? []) as Element[],
 };
 Object.defineProperty(globalThis, "window", { value: mockWindow, configurable: true, writable: true });
 Object.defineProperty(globalThis, "document", {
@@ -124,12 +129,19 @@ Object.defineProperty(globalThis, "getComputedStyle", {
   writable: true,
 });
 
-function setNavigator(props: { userAgent?: string; language?: string; maxTouchPoints?: number; platform?: string }): void {
+function setNavigator(props: {
+  userAgent?: string;
+  language?: string;
+  maxTouchPoints?: number;
+  platform?: string;
+  navPlatform?: string;
+}): void {
   Object.defineProperty(globalThis, "navigator", {
     value: {
       userAgent: props.userAgent ?? "",
       language: props.language ?? "zh-CN",
       maxTouchPoints: props.maxTouchPoints ?? 0,
+      platform: props.navPlatform ?? "",
       userAgentData: props.platform ? { platform: props.platform } : undefined,
     },
     configurable: true,
@@ -140,17 +152,18 @@ function setNavigator(props: { userAgent?: string; language?: string; maxTouchPo
 setNavigator({ userAgent: "Mozilla/5.0 (X11; Linux x86_64)", language: "zh-CN" });
 
 const { detectOsPlatform, resolvePlatform } = await import("../../src/core/platform");
-const { clearThemeInlineStyles, detectTheme, parseColor, setColorMode, applyAccentColor } = await import(
-  "../../src/core/theme-sync"
-);
+const { clearThemeInlineStyles, contrastRatio, detectTheme, parseColor, setColorMode, stopThemeSync, applyAccentColor } =
+  await import("../../src/core/theme-sync");
 const {
   encodeNavPath,
+  getApiBase,
   getBridge,
   getFolderPassword,
   invalidateBridgeCache,
   isSystemAtPath,
   normalizeAtPath,
   normalizedBasePath,
+  resolveMediaEntryFromTypes,
   stripBasePath,
 } = await import("../../src/core/bridge");
 const {
@@ -171,11 +184,16 @@ const {
   isFavorite,
   normalizeBookmarkPath,
   pushRecentDir,
+  resolveStableUserId,
   syncAuthBookmarks,
   removeFavorite,
   removeRecentDir,
   toggleFavorite,
 } = await import("../../src/core/bookmarks");
+const { belongsToCurrentAppScope, cachePrefixForBase, resolveSwScope, selectScopedCacheKeys } = await import(
+  "../../src/modules/pwa"
+);
+const { isMacLike } = await import("../../src/modules/ui-kit");
 
 beforeEach(() => {
   storageMap.clear();
@@ -184,18 +202,24 @@ beforeEach(() => {
   bodyClassList.clear();
   queryMatches = new Set<string>();
   customElements = new Map<string, unknown>();
+  customElementLists = new Map<string, unknown[]>();
+  delete mockWindow.requestAnimationFrame;
+  delete mockWindow.cancelAnimationFrame;
   fetchMock = null;
   prefersDarkMedia = false;
   mockWindow.OPENLIST_CONFIG = {};
   mockWindow.OPENLIST_PWA_CONFIG = {};
   delete mockWindow.OpenListPlugin;
-  const loc = mockWindow.location as { pathname: string; search: string; hash: string };
+  const loc = mockWindow.location as { href?: string; origin: string; pathname: string; search: string; hash: string };
+  loc.origin = "https://pan.example.com";
+  loc.href = "https://pan.example.com/";
   loc.pathname = "/";
   loc.search = "";
   loc.hash = "";
   mockDocument.cookie = "";
   mockDocumentElement.lang = "en";
   mockDocumentElement.dataset = {};
+  stopThemeSync();
   invalidateConfigCache();
   invalidateBridgeCache();
   setNavigator({ userAgent: "Mozilla/5.0 (X11; Linux x86_64)", language: "zh-CN" });
@@ -222,6 +246,47 @@ describe("platform detection", () => {
     assert.equal(resolvePlatform("apple"), "apple");
     assert.equal(resolvePlatform("auto"), "fluent");
   });
+
+  it("keeps isMacLike() consistent with detectOsPlatform() when Linux WebKit spoofs iOS UA", () => {
+    // Playwright Linux WebKit (iPhone 14): navigator.platform is "Linux x86_64" while UA is iPhone
+    setNavigator({
+      navPlatform: "Linux x86_64",
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+    });
+    assert.equal(detectOsPlatform(), "apple");
+    assert.equal(isMacLike(), true);
+
+    setNavigator({ platform: "iOS", navPlatform: "", userAgent: "" });
+    assert.equal(detectOsPlatform(), "apple");
+    assert.equal(isMacLike(), true);
+
+    setNavigator({ navPlatform: "MacIntel", userAgent: "" });
+    assert.equal(detectOsPlatform(), "apple");
+    assert.equal(isMacLike(), true);
+
+    // MacBook DevTools emulating Android / Windows leaves navigator.platform === "MacIntel" in some engines:
+    setNavigator({ navPlatform: "MacIntel", userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 9)" });
+    assert.equal(detectOsPlatform(), "material");
+    assert.equal(isMacLike(), false);
+
+    setNavigator({ navPlatform: "MacIntel", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" });
+    assert.equal(detectOsPlatform(), "fluent");
+    assert.equal(isMacLike(), false);
+
+    // Android model containing "Mach" must stay material and non-Mac
+    setNavigator({ navPlatform: "Linux armv8l", userAgent: "Mozilla/5.0 (Linux; Android 15; Mach-1)" });
+    assert.equal(detectOsPlatform(), "material");
+    assert.equal(isMacLike(), false);
+
+    setNavigator({ platform: "Linux", navPlatform: "Linux x86_64", userAgent: "Mozilla/5.0 (X11; Linux x86_64)" });
+    assert.equal(detectOsPlatform(), "fluent");
+    assert.equal(isMacLike(), false);
+
+    setNavigator({ platform: "Windows", navPlatform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" });
+    assert.equal(detectOsPlatform(), "fluent");
+    assert.equal(isMacLike(), false);
+  });
 });
 
 describe("color parsing and Hope UI theme sync", () => {
@@ -244,19 +309,30 @@ describe("color parsing and Hope UI theme sync", () => {
     assert.equal(styleMap.get("--ol-accent-raw"), "#ff0010");
     assert.equal(styleMap.get("--ol-accent-rgb"), "255 0 16");
 
-    // Verify WCAG 2.2 AA (>= 4.5:1) foreground selection across mid & dark accents:
-    mockWindow.OPENLIST_PWA_CONFIG = { accentColor: "#0a84ff" };
+    // Verify accessible white foreground with WCAG AA (>= 4.65:1) deepened --ol-accent-solid
+    // on default/medium-bright blues (#0a84ff & #1890ff), and black foreground only on genuinely light accents:
+    for (const blue of ["#0a84ff", "#1890ff", "#0055cc"]) {
+      mockWindow.OPENLIST_PWA_CONFIG = { accentColor: blue };
+      invalidateConfigCache();
+      applyAccentColor();
+      assert.equal(styleMap.get("--ol-accent-fg"), "#ffffff", `${blue} should use crisp white fg`);
+      const solidRgb = parseColor(styleMap.get("--ol-accent-solid") || "");
+      assert.ok(solidRgb, `${blue} should emit --ol-accent-solid`);
+      assert.ok(
+        contrastRatio(solidRgb, { r: 255, g: 255, b: 255 }) >= 4.65,
+        `${blue} solid fill ${styleMap.get("--ol-accent-solid")} must meet WCAG AA >= 4.65:1 against white`,
+      );
+    }
+
+    mockWindow.OPENLIST_PWA_CONFIG = { accentColor: "#facc15" };
     invalidateConfigCache();
     applyAccentColor();
     assert.equal(styleMap.get("--ol-accent-fg"), "#000000");
-
-    mockWindow.OPENLIST_PWA_CONFIG = { accentColor: "#0055cc" };
-    invalidateConfigCache();
-    applyAccentColor();
-    assert.equal(styleMap.get("--ol-accent-fg"), "#ffffff");
+    assert.equal(styleMap.get("--ol-accent-solid"), "#facc15");
 
     clearThemeInlineStyles();
     assert.equal(styleMap.has("--ol-accent"), false);
+    assert.equal(styleMap.has("--ol-accent-solid"), false);
   });
 
   it("toggles hope-ui-dark and hope-ui-light mutually exclusively and respects body priority", () => {
@@ -301,6 +377,262 @@ describe("color parsing and Hope UI theme sync", () => {
     mockLocalStorage.setItem("hope-ui-color-mode", "dark");
     invalidateConfigCache();
     assert.equal(getUserPrefs().colorMode, "dark");
+  });
+
+  it("synchronously flushes Hope UI double-rAF Transition drawer exit without leaving portal or data-ol-hope-sync behind", () => {
+    // Enable Hope UI runtime detection
+    bodyClassList.add("hope-ui-light");
+    styleMap.set("--hope-colors-neutral1", "#ffffff");
+    mockDocumentElement.dataset.olRoute = "home";
+
+    let hopeMode: "light" | "dark" = "light";
+    let portalMounted = false;
+    let rafCalledOutsideSync = 0;
+    const realRaf = (cb: FrameRequestCallback): number => {
+      rafCalledOutsideSync += 1;
+      void cb;
+      return rafCalledOutsideSync;
+    };
+    mockWindow.requestAnimationFrame = realRaf;
+
+    const drawerPairSelector = ".hope-drawer__overlay, .hope-drawer__content-container";
+    const mountDrawer = (syncExitListener: boolean): void => {
+      portalMounted = true;
+      let exitListener: ((ev: Event) => void) | null = null;
+      const container = {
+        isConnected: true,
+        className: "hope-drawer__content-container hope-drawer-slide-in-right-transition-enter-active",
+        dispatchEvent: (ev: Event) => {
+          if (ev.type === "transitionend" && exitListener) exitListener(ev);
+          return true;
+        },
+      };
+      const colorSvg = {
+        dispatchEvent: (ev: Event) => {
+          if (ev.type === "click") {
+            hopeMode = hopeMode === "light" ? "dark" : "light";
+            mockLocalStorage.setItem("hope-ui-color-mode", hopeMode);
+          }
+          return true;
+        },
+      };
+      const closeBtn = {
+        dispatchEvent: (ev: Event) => {
+          if (ev.type !== "click") return true;
+          container.className += " hope-drawer-slide-in-right-transition-exit hope-drawer-slide-in-right-transition-exit-active";
+          const finishExit = () => {
+            portalMounted = false;
+            container.isConnected = false;
+            customElements.delete(".hope-drawer__content");
+            customElementLists.delete(drawerPairSelector);
+          };
+          if (syncExitListener) {
+            exitListener = finishExit;
+          } else {
+            // Matches upstream Hope UI store-*.js `ki` double-rAF transition exit
+            const raf = mockWindow.requestAnimationFrame as (cb: FrameRequestCallback) => number;
+            raf(() => {
+              const raf2 = mockWindow.requestAnimationFrame as (cb: FrameRequestCallback) => number;
+              raf2(() => {
+                container.className += " hope-drawer-slide-in-right-transition-exit-to";
+                exitListener = finishExit;
+              });
+            });
+          }
+          return true;
+        },
+      };
+      const drawerContent = {
+        querySelectorAll: (sel: string) => (sel === "svg" ? [colorSvg] : []),
+        querySelector: (sel: string) => (sel === ".hope-close-button" ? closeBtn : null),
+      };
+      customElements.set(".hope-drawer__content", drawerContent);
+      customElementLists.set(drawerPairSelector, [container]);
+    };
+
+    // 1. Double-rAF exit variant (actual OpenList Hope UI store-*.js):
+    mockWindow.OpenListPlugin = {
+      fs: {},
+      bus: {
+        emit: (ev: string, payload: string) => {
+          if (ev === "tool" && payload === "local_settings") mountDrawer(false);
+        },
+      },
+    };
+    setColorMode("dark");
+    assert.equal(hopeMode, "dark");
+    assert.equal(portalMounted, false);
+    assert.equal(mockDocumentElement.dataset.olHopeSync, undefined);
+    assert.equal(mockWindow.requestAnimationFrame, realRaf);
+    assert.equal(rafCalledOutsideSync, 0);
+
+    // 2. Synchronous-exit variant (older solid-transition-group) with an unrelated rAF queued during click:
+    let unrelatedRan = false;
+    const queuedRealRafs: FrameRequestCallback[] = [];
+    const realRaf2 = (cb: FrameRequestCallback): number => {
+      queuedRealRafs.push(cb);
+      return queuedRealRafs.length;
+    };
+    mockWindow.requestAnimationFrame = realRaf2;
+    mockWindow.OpenListPlugin = {
+      fs: {},
+      bus: {
+        emit: (ev: string, payload: string) => {
+          if (ev === "tool" && payload === "local_settings") {
+            mountDrawer(true);
+            const dc = customElements.get(".hope-drawer__content") as { querySelector: (s: string) => { dispatchEvent: (e: Event) => boolean } };
+            const origBtn = dc.querySelector(".hope-close-button");
+            const origDispatch = origBtn.dispatchEvent;
+            origBtn.dispatchEvent = (ev: Event) => {
+              if (ev.type === "click") {
+                const id = (mockWindow.requestAnimationFrame as (cb: FrameRequestCallback) => number)(() => {
+                  unrelatedRan = true;
+                });
+                assert.ok(id > 0, "intercepted requestAnimationFrame must return positive id");
+              }
+              return origDispatch(ev);
+            };
+          }
+        },
+      },
+    };
+    setColorMode("light");
+    assert.equal(hopeMode, "light");
+    assert.equal(portalMounted, false);
+    assert.equal(mockDocumentElement.dataset.olHopeSync, undefined);
+    assert.equal(mockWindow.requestAnimationFrame, realRaf2);
+    assert.equal(queuedRealRafs.length, 1, "unrelated rAF scheduled during sync-exit close must be preserved");
+    queuedRealRafs[0](performance.now());
+    assert.equal(unrelatedRan, true);
+
+    // 3. Fallback when .hope-close-button is absent (mousedown + click on .hope-drawer__content-container)
+    //    AND throwing first rAF callback must not prevent sibling exit callback from unmounting portal:
+    let sawMouseDownOnContainer = false;
+    let sawTs = 0;
+    mockWindow.requestAnimationFrame = realRaf;
+    mockWindow.OpenListPlugin = {
+      fs: {},
+      bus: {
+        emit: (ev: string, payload: string) => {
+          if (ev === "tool" && payload === "local_settings") {
+            portalMounted = true;
+            let exitListener: ((ev: Event) => void) | null = null;
+            const container = {
+              isConnected: true,
+              className: "hope-drawer__content-container hope-drawer-slide-in-right-transition-enter-active",
+              dispatchEvent: (ev: Event) => {
+                if (ev.type === "mousedown") sawMouseDownOnContainer = true;
+                if (ev.type === "click" && sawMouseDownOnContainer) {
+                  container.className += " hope-drawer-slide-in-right-transition-exit hope-drawer-slide-in-right-transition-exit-active";
+                  const raf = mockWindow.requestAnimationFrame as (cb: FrameRequestCallback) => number;
+                  raf(() => {
+                    throw new Error("unrelated boom");
+                  });
+                  raf((ts) => {
+                    sawTs = ts;
+                    (mockWindow.requestAnimationFrame as (cb: FrameRequestCallback) => number)(() => {
+                      exitListener = () => {
+                        portalMounted = false;
+                        container.isConnected = false;
+                        customElements.delete(".hope-drawer__content");
+                        customElements.delete(".hope-drawer__content-container");
+                        customElementLists.delete(drawerPairSelector);
+                      };
+                    });
+                  });
+                }
+                if (ev.type === "transitionend" && exitListener) exitListener(ev);
+                return true;
+              },
+            };
+            const colorSvg = {
+              dispatchEvent: (ev: Event) => {
+                if (ev.type === "click") {
+                  hopeMode = hopeMode === "light" ? "dark" : "light";
+                  mockLocalStorage.setItem("hope-ui-color-mode", hopeMode);
+                }
+                return true;
+              },
+            };
+            customElements.set(".hope-drawer__content", {
+              querySelectorAll: (sel: string) => (sel === "svg" ? [colorSvg] : []),
+              querySelector: () => null,
+            });
+            customElements.set(".hope-drawer__content-container", container);
+            customElementLists.set(drawerPairSelector, [container]);
+          }
+        },
+      },
+    };
+    setColorMode("dark");
+    assert.equal(sawMouseDownOnContainer, true);
+    assert.ok(sawTs > 0, "drained rAF callback should receive positive performance.now() timestamp");
+    assert.equal(hopeMode, "dark");
+    assert.equal(portalMounted, false);
+    assert.equal(mockDocumentElement.dataset.olHopeSync, undefined);
+    assert.equal(mockWindow.requestAnimationFrame, realRaf);
+
+    // 4. Read-only window.requestAnimationFrame fallback: rapid toggles cancel stale rAFs,
+    //    and stopThemeSync() mid-exit clears data-ol-hope-sync immediately yet flushes the zombie drawer on double-rAF:
+    let nextRafId = 1;
+    const activeRafs = new Map<number, FrameRequestCallback>();
+    const cancelledIds: number[] = [];
+    const readonlyRaf = (cb: FrameRequestCallback): number => {
+      const id = nextRafId++;
+      activeRafs.set(id, cb);
+      return id;
+    };
+    const flushFrame = (): void => {
+      const batch = Array.from(activeRafs.entries());
+      activeRafs.clear();
+      for (const [, cb] of batch) cb(performance.now());
+    };
+    Object.defineProperty(mockWindow, "requestAnimationFrame", {
+      value: readonlyRaf,
+      writable: false,
+      configurable: true,
+    });
+    mockWindow.cancelAnimationFrame = (id: number) => {
+      cancelledIds.push(id);
+      activeRafs.delete(id);
+    };
+    try {
+      mockWindow.OpenListPlugin = {
+        fs: {},
+        bus: {
+          emit: (ev: string, payload: string) => {
+            if (ev === "tool" && payload === "local_settings") mountDrawer(false);
+          },
+        },
+      };
+      setColorMode("light");
+      assert.equal(portalMounted, true);
+      assert.equal(mockDocumentElement.dataset.olHopeSync, "true");
+      assert.deepEqual(cancelledIds, []);
+      // Second toggle while exiting must cancel the prior cleanup rAF rather than leaking duplicate poll loops:
+      setColorMode("dark");
+      assert.ok(cancelledIds.length === 1 && cancelledIds[0] > 0, "rapid toggle must cancel exact prior hopeSyncCleanupRaf");
+      flushFrame();
+      flushFrame();
+      assert.equal(portalMounted, false);
+      assert.equal(mockDocumentElement.dataset.olHopeSync, undefined);
+
+      // Now simulate destroy() (stopThemeSync) while a drawer is still mid-exit under read-only rAF:
+      setColorMode("light");
+      assert.equal(portalMounted, true);
+      assert.equal(mockDocumentElement.dataset.olHopeSync, "true");
+      stopThemeSync();
+      assert.equal(mockDocumentElement.dataset.olHopeSync, undefined);
+      flushFrame();
+      flushFrame();
+      assert.equal(portalMounted, false, "stopThemeSync() must flush exiting drawer instead of leaving zombie overlay");
+    } finally {
+      Object.defineProperty(mockWindow, "requestAnimationFrame", {
+        value: undefined,
+        writable: true,
+        configurable: true,
+      });
+    }
   });
 });
 
@@ -415,12 +747,15 @@ describe("config and user preferences", () => {
     assert.equal(updated.desktopSidebarOpen, false);
   });
 
-  it("reads folder passwords from ?pwd= or OpenList browser-password cookie", () => {
+  it("preserves raw OpenList browser-password cookie without percent-decoding and falls back to ?pwd= when empty", () => {
     assert.equal(getFolderPassword(), "");
-    mockDocument.cookie = "foo=1; browser-password=family%20pass; bar=2";
-    assert.equal(getFolderPassword(), "family pass");
-    (mockWindow.location as { search: string }).search = "?pwd=urlpass";
-    assert.equal(getFolderPassword(), "urlpass");
+    // Fallback to ?pwd= when browser-password cookie is absent:
+    (mockWindow.location as { search: string }).search = "?pwd=url%25pass";
+    assert.equal(getFolderPassword(), "url%pass");
+
+    // Active non-empty browser-password cookie wins over stale ?pwd= and preserves literal %XX sequences:
+    mockDocument.cookie = "foo=1; browser-password=family%20pass%2599; bar=2";
+    assert.equal(getFolderPassword(), "family%20pass%2599");
   });
 });
 
@@ -664,34 +999,148 @@ describe("bookmarks, special-character paths & multi-account isolation", () => {
     }
   });
 
-  it("scopes favorites & recent dirs per account token and purges private keys on logout or account switch", () => {
-    // 1. User A logs in and stars private folders:
-    mockLocalStorage.setItem("token", "jwt-user-alpha");
+  it("decouples favorites (persistent per stable JWT user + base_path) from recent dirs (purged on logout/switch)", () => {
+    const makeJwt = (payload: Record<string, unknown>, sig: string): string => {
+      const enc = (obj: unknown) =>
+        Buffer.from(JSON.stringify(obj)).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      return `${enc({ alg: "HS256", typ: "JWT" })}.${enc(payload)}.${sig}`;
+    };
+
+    const aliceTok1 = makeJwt({ username: "alice", exp: 1700000000 }, "sig-v1");
+    const aliceTok2 = makeJwt({ username: "alice", exp: 1700172800 }, "sig-v2-renewed");
+    const bobTok = makeJwt({ username: "bob", exp: 1700172800 }, "sig-bob");
+
+    assert.equal(resolveStableUserId(aliceTok1), "u:alice");
+    assert.equal(resolveStableUserId(aliceTok2), "u:alice");
+    assert.equal(resolveStableUserId(bobTok), "u:bob");
+
+    // 0. Guest visits a folder before login:
+    pushRecentDir("/Public/GuestTrail");
+    assert.deepEqual(getRecentDirs().map((r) => r.path), ["/Public/GuestTrail"]);
+
+    // 1. Alice logs in and stars a private folder + visits a recent folder:
+    mockLocalStorage.setItem("token", aliceTok1);
     syncAuthBookmarks();
     toggleFavorite("/Alpha/Tax-2026");
     pushRecentDir("/Alpha/Payroll");
     assert.deepEqual(getFavorites().map((f) => f.path), ["/Alpha/Tax-2026"]);
     assert.deepEqual(getRecentDirs().map((r) => r.path), ["/Alpha/Payroll"]);
-    const alphaKeys = [...storageMap.keys()].filter((k) => k.startsWith("ol_pwa_favorites_v1_"));
-    assert.equal(alphaKeys.length, 1);
 
-    // 2. User A logs out (e.g. via /@manage full-page reload where token is removed before next boot):
+    // 2. Alice's JWT renews (different exp & signature): Favorites AND Recent survive seamlessly:
+    mockLocalStorage.setItem("token", aliceTok2);
+    syncAuthBookmarks();
+    assert.deepEqual(getFavorites().map((f) => f.path), ["/Alpha/Tax-2026"]);
+    assert.deepEqual(getRecentDirs().map((r) => r.path), ["/Alpha/Payroll"]);
+
+    // 3. Alice logs out: guest sees empty Favorites & empty Recent (both Alice & guest Recent purged):
     mockLocalStorage.removeItem("token");
-    const changed = syncAuthBookmarks();
-    assert.equal(changed, true);
+    assert.equal(syncAuthBookmarks(), true);
     assert.deepEqual(getFavorites(), []);
     assert.deepEqual(getRecentDirs(), []);
-    // Previous account's storage key is physically deleted from localStorage:
-    assert.equal(storageMap.has(alphaKeys[0]), false);
 
-    // 3. User B logs in, then switches directly to User C:
-    mockLocalStorage.setItem("token", "jwt-user-bravo");
-    syncAuthBookmarks();
-    toggleFavorite("/Bravo/Secret");
-    assert.equal(getFavorites().length, 1);
-
-    mockLocalStorage.setItem("token", "jwt-user-charlie");
+    // 4. Bob logs in: completely isolated from Alice's Favorites:
+    mockLocalStorage.setItem("token", bobTok);
     syncAuthBookmarks();
     assert.deepEqual(getFavorites(), []);
+    toggleFavorite("/Bravo/Secret");
+    pushRecentDir("/Bravo/Inbox");
+    assert.deepEqual(getFavorites().map((f) => f.path), ["/Bravo/Secret"]);
+
+    // 5. Alice logs back in with a fresh JWT: Alice's Favorites are restored, Bob's Recent purged:
+    mockLocalStorage.setItem("token", aliceTok2);
+    syncAuthBookmarks();
+    assert.deepEqual(getFavorites().map((f) => f.path), ["/Alpha/Tax-2026"]);
+    assert.deepEqual(getRecentDirs(), []);
+
+    // 6. Multi-base_path isolation for the same Alice account:
+    mockWindow.OPENLIST_CONFIG = { base_path: "/nas-b" };
+    syncAuthBookmarks();
+    assert.deepEqual(getFavorites(), []);
+    toggleFavorite("/NasB/Archive");
+    assert.deepEqual(getFavorites().map((f) => f.path), ["/NasB/Archive"]);
+    mockWindow.OPENLIST_CONFIG = {};
+    syncAuthBookmarks();
+    assert.deepEqual(getFavorites().map((f) => f.path), ["/Alpha/Tax-2026"]);
+  });
+});
+
+describe("media entry resolution, split API base & scoped PWA SW safety", () => {
+  it("resolves dynamic media entry route from enabled types (respecting server order & book -> /@media/books)", () => {
+    assert.equal(resolveMediaEntryFromTypes(["video", "music"]), "/@media/video");
+    assert.equal(resolveMediaEntryFromTypes(["music"]), "/@media/music");
+    assert.equal(resolveMediaEntryFromTypes(["image"]), "/@media/image");
+    assert.equal(resolveMediaEntryFromTypes(["book"]), "/@media/books");
+    assert.equal(resolveMediaEntryFromTypes(["book", "image"]), "/@media/books");
+    assert.equal(resolveMediaEntryFromTypes(["unknown", "image"]), "/@media/image");
+    assert.equal(resolveMediaEntryFromTypes([]), "/@media/video");
+  });
+
+  it("prefers OPENLIST_CONFIG.api over base_path for split frontend/backend deployments", () => {
+    mockWindow.OPENLIST_CONFIG = { base_path: "/pan", api: "https://api.example.com/" };
+    assert.equal(getApiBase(), "https://api.example.com");
+    mockWindow.OPENLIST_CONFIG = { base_path: "/pan", api: "" };
+    assert.equal(getApiBase(), "/pan");
+  });
+
+  it("enforces fail-closed SW scope matching, aligned registration scope, and base_path-isolated cache keys", () => {
+    // Root deployment:
+    mockWindow.OPENLIST_CONFIG = {};
+    const loc = mockWindow.location as { href?: string; origin: string; pathname: string };
+    loc.href = "https://pan.example.com/";
+    assert.equal(belongsToCurrentAppScope({ scope: "https://pan.example.com/" }), true);
+    assert.equal(belongsToCurrentAppScope({ scope: "https://pan.example.com/__ol_pwa__/" }), true);
+    assert.equal(belongsToCurrentAppScope({ scope: "https://pan.example.com/blog/" }), false);
+    assert.equal(belongsToCurrentAppScope({ scope: "https://evil.example.com/" }), false);
+    assert.equal(belongsToCurrentAppScope({ scope: "" }), false);
+
+    assert.equal(resolveSwScope("/sw.js", ""), "/");
+    assert.equal(resolveSwScope("/assets/sw.js", "", "/"), "/");
+    assert.equal(resolveSwScope("/blog/sw.js", ""), null);
+    assert.equal(resolveSwScope("https://evil.example.com/sw.js", ""), null);
+
+    // Sub-path deployment `/pan`:
+    mockWindow.OPENLIST_CONFIG = { base_path: "/pan" };
+    loc.href = "https://pan.example.com/pan/";
+    assert.equal(belongsToCurrentAppScope({ scope: "https://pan.example.com/pan/" }), true);
+    assert.equal(belongsToCurrentAppScope({ scope: "https://pan.example.com/pan" }), true);
+    assert.equal(belongsToCurrentAppScope({ scope: "https://pan.example.com/pan2/" }), false);
+    assert.equal(belongsToCurrentAppScope({ scope: "https://pan.example.com/" }), false);
+    assert.equal(resolveSwScope("/pan/sw.js", "/pan"), "/pan/");
+    assert.equal(resolveSwScope("/sw.js", "/pan"), "/pan/");
+    assert.equal(resolveSwScope("/other/sw.js", "/pan"), null);
+
+    // Non-ASCII base_path cache key must match percent-encoded URL pathname used by sw.js:
+    const cjkRaw = cachePrefixForBase("/网盘");
+    const cjkEncoded = cachePrefixForBase("/%E7%BD%91%E7%9B%98");
+    assert.equal(cjkRaw, cjkEncoded);
+    assert.deepEqual(selectScopedCacheKeys([`${cjkEncoded}v6`, "ol-pwa-shell-root-v6"], "/网盘"), [`${cjkEncoded}v6`]);
+
+    // Cache Storage key isolation between root, /pan, and /drive:
+    const panPrefix = cachePrefixForBase("/pan");
+    const drivePrefix = cachePrefixForBase("/drive");
+    assert.notEqual(panPrefix, drivePrefix);
+    const allKeys = [
+      `${panPrefix}v6`,
+      `${drivePrefix}v6`,
+      "ol-pwa-shell-root-v6",
+      "ol-pwa-shell-v5",
+      "unrelated-app-cache",
+    ];
+    assert.deepEqual(selectScopedCacheKeys(allKeys, "/pan"), [`${panPrefix}v6`]);
+    assert.deepEqual(selectScopedCacheKeys(allKeys, ""), ["ol-pwa-shell-root-v6", "ol-pwa-shell-v5"]);
+  });
+
+  it("skips native toolbar probe on /@s/* share routes and returns false when reload is disallowed", () => {
+    const loc = mockWindow.location as { pathname: string };
+    loc.pathname = "/@s/demo-share";
+    let clicked = 0;
+    customElements.set('[tips="refresh"]', {
+      dispatchEvent: () => {
+        clicked += 1;
+        return true;
+      },
+    });
+    assert.equal(getBridge().triggerRefresh(false), false);
+    assert.equal(clicked, 0);
   });
 });

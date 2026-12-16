@@ -1,17 +1,15 @@
 import {
   getSiteConfig,
   getUserPrefs,
-  isModuleEnabled,
   resetUserPrefs,
   subscribePrefs,
   updateUserPrefs,
 } from "../core/config";
-import { boolStr, el, focusQuiet, getPwaRoot, bindClick } from "../core/dom-root";
+import { boolStr, el, emitSet, focusQuiet, getPwaRoot, bindClick } from "../core/dom-root";
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { isLocalOrSecure, isMobileViewport, isTouchDevice, watchMedia } from "../core/platform";
-import { getCurrentRoute, onAppDomChange, onRouteChange } from "../core/route";
-import { query, SELECTORS } from "../core/selectors";
+import { query } from "../core/selectors";
 import { setColorMode, getCurrentTheme, onThemeChange } from "../core/theme-sync";
 import type { BackdropPreset, ColorModePreference, DensityMode, ModuleLifecycle, PlatformPreset } from "../types/config";
 import {
@@ -20,13 +18,11 @@ import {
   captureFocusSelector,
   createDisposer,
   createScrim,
-  ghostIconBtn,
-  hasActiveFocusTrap,
   syncModalDom,
   setSheetOpenState,
   type Disposer,
 } from "./ui-kit";
-import { getInstallState, onInstallStateChange, promptInstall } from "./pwa";
+import { applySwUpdate, getInstallState, onInstallStateChange, promptInstall } from "./pwa";
 
 interface DrawerHandle {
   open(): void;
@@ -77,10 +73,6 @@ export function createAppearanceDrawer(): ModuleLifecycle {
   let scrim: ReturnType<typeof createScrim> | null = null;
   let panel: HTMLElement | null = null;
   let body: HTMLElement | null = null;
-  let launcher: HTMLElement | null = null;
-  let favBtn: HTMLButtonElement | null = null;
-  let moreBtn: HTMLButtonElement | null = null;
-  let moreDivider: HTMLElement | null = null;
   let releaseTrap: Disposer | null = null;
   let isOpen = false;
   let internalPrefWrite = false;
@@ -94,48 +86,12 @@ export function createAppearanceDrawer(): ModuleLifecycle {
   };
   const writePref = (patch: Parameters<typeof updateUserPrefs>[0]): void => withInternal(() => updateUserPrefs(patch));
 
-  function syncMoreState(): void {
-    const box = query(SELECTORS.leftToolbarBox);
-    const hasTools = Boolean(box);
-    const toolsOpen = Boolean(box && query(SELECTORS.leftToolbar, box));
-    if (moreBtn) {
-      moreBtn.hidden = !hasTools;
-      moreBtn.setAttribute("aria-expanded", boolStr(toolsOpen));
-    }
-    if (moreDivider) moreDivider.hidden = !hasTools;
-  }
-
-  function syncLauncher(): void {
-    if (!launcher) return;
-    const route = getCurrentRoute();
-    const hiddenRoute = route === "manage" || route === "login";
-    const mobile = isMobileViewport();
-    const visible = !hiddenRoute && !(mobile && isModuleEnabled("bottomNav"));
-    launcher.dataset.visible = boolStr(visible);
-    launcher.setAttribute("aria-hidden", boolStr(!visible));
-    launcher.inert = !visible || hasActiveFocusTrap();
-
-    if (visible && !mobile) document.documentElement.dataset.olDock = "right";
-    else delete document.documentElement.dataset.olDock;
-
-    if (favBtn) {
-      favBtn.hidden = route === "share" || document.documentElement.dataset.olSidebar === "open";
-    }
-    syncMoreState();
-  }
-
   function setOpen(next: boolean): void {
     if (!panel || !scrim || next === isOpen) return;
     isOpen = next;
     releaseTrap = syncModalDom("appearance", panel, next, () => setOpen(false), releaseTrap, scrim);
 
-    for (const listener of openListeners) {
-      try {
-        listener(next);
-      } catch {
-        /* ignore */
-      }
-    }
+    emitSet(openListeners, next);
   }
 
   function renderField(label: string, control: HTMLElement, hint?: string): HTMLElement {
@@ -155,6 +111,18 @@ export function createAppearanceDrawer(): ModuleLifecycle {
         desc ? el("div", { class: "ol-pwa-install-desc", text: desc }) : null,
         extra ?? null,
       ]);
+
+    if (state.swUpdateReady) {
+      const updateBtn = el(
+        "button",
+        { class: "ol-pwa-btn ol-pwa-btn--primary", type: "button", "data-ol-sw-update": "true" },
+        [icon("refresh"), el("span", { text: t("pwa.updateAction") })],
+      );
+      bindClick(updateBtn, () => {
+        applySwUpdate();
+      });
+      return card(t("pwa.updateReady"), t("pwa.updateDesc"), updateBtn);
+    }
 
     if (state.standalone) return card(t("pwa.standaloneTitle"), t("pwa.standaloneDesc"));
 
@@ -290,14 +258,14 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     body.appendChild(installCard());
 
     if (site.allowUserCustomization) {
-      const reset = el("button", { class: "ol-pwa-btn", type: "button" }, [
+      const reset = el("button", { class: "ol-pwa-btn", type: "button", "data-ol-reset": "true" }, [
         icon("reset"),
         el("span", { text: t("drawer.reset") }),
       ]);
       bindClick(reset, () => {
         withInternal(resetUserPrefs);
         setColorMode("system");
-        render(".ol-pwa-drawer-body .ol-pwa-btn:last-child");
+        render('[data-ol-reset="true"]');
       });
       body.appendChild(reset);
     }
@@ -329,62 +297,14 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     root.appendChild(panel);
     disposer.add(attachSheetDragDismiss(panel, body, () => setOpen(false)));
 
-    launcher = el("div", {
-      class: "ol-pwa-launcher",
-      "data-visible": "false",
-      "aria-hidden": "true",
-    });
-    favBtn = ghostIconBtn("star", t("fav.title"), () => {
-      document.dispatchEvent(new CustomEvent("ol-pwa:open-favorites"));
-    }, { "data-ol-action": "favorites" });
-    launcher.appendChild(favBtn);
-    launcher.appendChild(
-      ghostIconBtn(
-        "palette",
-        t("drawer.aria"),
-        () => {
-          render();
-          setOpen(true);
-        },
-        { "data-ol-action": "appearance", title: `${t("drawer.aria")} (Ctrl/Cmd + ,)` },
-      ),
-    );
-    moreDivider = el("span", { class: "ol-pwa-launcher-sep", "aria-hidden": "true" });
-    moreBtn = ghostIconBtn(
-      "more",
-      t("nav.more"),
-      () => {
-        const box = query(SELECTORS.leftToolbarBox);
-        if (!box) return;
-        const trigger = query<Element>(SELECTORS.toolbarToggle, box) ?? query<Element>(SELECTORS.moreTip, box);
-        trigger?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-        window.setTimeout(syncMoreState, 40);
-      },
-      { "data-ol-action": "more" },
-    );
-    launcher.append(moreDivider, moreBtn);
-    root.appendChild(launcher);
-
-    const sidebarAttrObserver = new MutationObserver(() => syncLauncher());
-    sidebarAttrObserver.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["data-ol-sidebar", "data-ol-route"],
-    });
-    disposer.add(() => sidebarAttrObserver.disconnect());
-
-    disposer.add(onAppDomChange(() => syncMoreState()));
     disposer.add(
       watchMedia("(max-width: 768px)", () => {
         if (panel) panel.dataset.form = isMobileViewport() ? "sheet" : "panel";
-        syncLauncher();
       }),
     );
-    disposer.add(watchMedia("(min-width: 1120px)", () => syncLauncher()));
-    disposer.add(onRouteChange(() => syncLauncher()));
     disposer.add(
       subscribePrefs(() => {
         if (isOpen && !internalPrefWrite) render();
-        syncLauncher();
       }),
     );
     disposer.add(
@@ -399,7 +319,6 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     );
 
     render();
-    syncLauncher();
     drawer = {
       open() {
         render();
@@ -428,19 +347,9 @@ export function createAppearanceDrawer(): ModuleLifecycle {
     setOpen(false);
     disposer.dispose();
     releaseTrap?.();
-    releaseTrap = null;
     scrim?.destroy();
-    scrim = null;
-    launcher?.remove();
-    launcher = null;
-    favBtn = null;
-    moreBtn = null;
-    moreDivider = null;
-    delete document.documentElement.dataset.olDock;
     panel?.remove();
-    panel = null;
-    body = null;
-    drawer = null;
+    releaseTrap = scrim = panel = body = drawer = null;
     isOpen = false;
     openListeners.clear();
     setSheetOpenState("appearance", false);

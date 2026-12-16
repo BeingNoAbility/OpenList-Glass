@@ -270,17 +270,30 @@ test.describe("dist_dir overlay & static docs deliverables", () => {
     await page.goto(`http://127.0.0.1:${PORT}/__docs__/index.html`);
     await expect(page.locator("#output")).toContainText("openlist-pwa.min.css");
 
-    // 1-click SW rollback preset enables b-sw and emits swUrl: "unregister"
-    await page.locator("#b-sw").check();
+    // <code> markup inside #install-sub & #install-s3d survives applyLang() across zh <-> en switches:
+    await expect(page.locator("#install-sub code")).toHaveCount(1);
+    await expect(page.locator("#install-s3d code")).toHaveCount(3);
+    await page.locator("#lang-en").click();
+    await expect(page.locator("#install-sub code")).toHaveCount(1);
+    await expect(page.locator("#install-s3d code")).toHaveCount(3);
+    await page.locator("#lang-zh").click();
+    await expect(page.locator("#install-sub code")).toHaveCount(1);
+
+    // 1-click SW rollback preset is directly visible WITHOUT checking #b-sw first, and emits swUrl: "unregister":
+    await expect(page.locator("#sw-preset-unregister")).toBeVisible();
     await page.locator("#sw-preset-unregister").click();
+    await expect(page.locator("#b-sw")).toBeChecked();
     await expect(page.locator("#output")).toContainText('swUrl: "unregister"');
 
-    // Malicious custom-base characters are stripped cleanly and cache-busted with ?v=
+    // Self-hosted mode hides irrelevant #version-field, strips malicious custom-base chars, and cache-busts with ?v=:
     await page.locator("#cdn-source").selectOption("custom");
+    await expect(page.locator("#version-field")).toBeHidden();
     await page.locator("#custom-base").fill('//evil.example/"onload="alert(1)');
     const rawSnippet = await page.locator("#output").getAttribute("data-raw");
     expect(rawSnippet).toContain('/ol-pwa-assets/openlist-pwa.min.js?v=');
     expect(rawSnippet).not.toContain("evil.example");
+    await page.locator("#cdn-source").selectOption("jsdelivr");
+    await expect(page.locator("#version-field")).toBeVisible();
 
     // Escape HTML5 '<!--<script>' double-escaped state sequences and omit empty wallpaperOpacity:
     await page.locator("#wallpaper").fill("https://cdn.example.com/<!--<script>.jpg");
@@ -304,6 +317,29 @@ test.describe("dist_dir overlay & static docs deliverables", () => {
     await page.goto(`http://127.0.0.1:${PORT}/__docs__/demo/index.html`, { waitUntil: "networkidle" });
     await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true", { timeout: 10_000 });
     await expect(page.locator("#ol-pwa-root")).toBeAttached();
+
+    // Demo README card uses div.readme > .markdown-body so theme surface styling applies:
+    const readmeTag = await page.locator("#demo-readme").evaluate((el) => ({
+      tag: el.tagName,
+      hasMarkdownChild: Boolean(el.querySelector(".markdown-body")),
+      bg: getComputedStyle(el).backgroundColor,
+    }));
+    expect(readmeTag.tag).toBe("DIV");
+    expect(readmeTag.hasMarkdownChild).toBe(true);
+    expect(readmeTag.bg).not.toBe("rgba(0, 0, 0, 0)");
+
+    // Demo Photos Lightbox exposes Download button with raster JPEG artwork (not hidden SVG data URL):
+    await page.locator('.obj-box a.list-item[href="/Photos"]').click();
+    await expect(page.locator('.obj-box a.list-item[href="/Photos/Aurora-Iceland.jpg"]')).toBeVisible();
+    await page.locator('.obj-box a.list-item[href="/Photos/Aurora-Iceland.jpg"]').click();
+    const lb = page.locator(".ol-pwa-lightbox");
+    await expect(lb).toHaveAttribute("data-open", "true");
+    const dl = lb.locator("a.ol-pwa-lb-btn[download]");
+    await expect(dl).toBeVisible();
+    await expect(dl).toHaveAttribute("href", /^data:image\/jpeg;/);
+    expect(await dl.getAttribute("target")).toBeNull();
+    await page.keyboard.press("Escape");
+    await expect(lb).toHaveAttribute("data-open", "false");
 
     // Verify hidden #demo-search-modal never blocks keyboard shortcuts or Escape dismissal:
     await page.keyboard.press("Control+,");

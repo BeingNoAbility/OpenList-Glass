@@ -4,7 +4,7 @@
 > Paste **2 lines of HTML** in OpenList Admin — no backend changes required. Automatically matches **Apple, Android, or Windows** native styling to each visitor's device, with a fast photo Lightbox, thumb-friendly mobile navigation, a resizable desktop folder tree, and home-screen / desktop app install support.
 
 <p align="center">
-  <b>~40 KB gzip</b> · OpenList ≥ 4.2.9 · No Backend Changes · 2-Line Setup · Instant Clean Uninstall · MIT
+  <b>~48 KB gzip</b> · OpenList ≥ 4.2.9 · No Backend Changes · 2-Line Setup · Instant Clean Uninstall · MIT
 </p>
 
 <p align="center">
@@ -25,11 +25,11 @@
 
 Works with **OpenList ≥ 4.2.9** (4.2.10 or newer recommended).
 
-Open OpenList Admin → **Settings → Global → Custom head**, paste these two lines, and save (keeping a pinned version like `@1.1.3` is recommended for everyday stability):
+Open OpenList Admin → **Settings → Global → Custom head**, paste these two lines, and save (keeping a pinned version like `@1.2.0` is recommended for everyday stability):
 
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.3/dist/openlist-pwa.min.css">
-<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.3/dist/openlist-pwa.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.2.0/dist/openlist-pwa.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.2.0/dist/openlist-pwa.min.js"></script>
 ```
 
 <details>
@@ -75,13 +75,13 @@ Includes **4 built-in ambient backgrounds** (*Aurora*, *Soft Mesh*, *Warm Paper*
 ### 3. Thumb-Friendly on Phones, Productive on Big Screens
 
 - **On phones**: keeps *Back*, *Search*, *Favorites & Recent*, and *Style* right under your thumb in a floating bottom bar that tucks away as you scroll and clears the bottom audio player; dialogs open as smooth bottom drawers you can swipe down to close, paired with pull-to-refresh and edge swipe-back when installed to your home screen.
-- **On desktops & tablets**: adds a **resizable left folder tree with Favorites and Recent folders** so jumping across deep directories takes one click, merges floating tools into a single tidy bottom-right dock, keeps huge folders scrolling smoothly, and adds handy keyboard shortcuts (press `Shift + ?` anytime to see the shortcut cheat sheet).
+- **On desktops & tablets**: adds a **resizable docked left folder tree (≥ 1120 px)** and a **slide-over drawer sidebar on tablets (769–1119 px, toggled via button or `Ctrl/Cmd + B`)** with Favorites and Recent folders, merges floating tools into a single tidy bottom-right dock, keeps huge folders scrolling smoothly, and adds handy keyboard shortcuts (press `Shift + ?` anytime to see the shortcut cheat sheet).
 - **Automatic English & Chinese UI**: follows OpenList or browser language out of the box, or locks to your preferred language.
 
 ### 4. Install as an App on Phone or Desktop
 
 - **Out of the box**: gives visitors clear, step-by-step guidance to install your OpenList onto their desktop or phone home screen, with seamless status-bar color matching in light and dark modes.
-- **Optional offline shell (for Nginx / Caddy users)**: extract `optional-pwa-kit.tar.gz` from Releases into a separate read-only folder (such as `/opt/openlist/pwa-assets` — **never** inside OpenList's `data` folder where `config.json` and `data.db` live), apply [deploy/nginx-pwa.conf](./deploy/nginx-pwa.conf) or [deploy/caddy-pwa.conf](./deploy/caddy-pwa.conf), and set `swUrl: "/sw.js"` for faster repeat launches and a friendly offline screen. Want to turn it off later? Click **1-Click Rollback (`unregister`)** in the [Config Generator](https://beingnoability.github.io/OpenList-Glass/#generator).
+- **Optional offline shell (for Nginx / Caddy users)**: extract `optional-pwa-kit.tar.gz` from Releases into a separate read-only folder (such as `/opt/openlist/pwa-assets` — **never** inside OpenList's `data` folder where `config.json` and `data.db` live), apply [deploy/nginx-pwa.conf](./deploy/nginx-pwa.conf) or [deploy/caddy-pwa.conf](./deploy/caddy-pwa.conf), and set `swUrl: "/sw.js"` for faster repeat launches, one-click update activation, and a friendly offline screen. Want to retire it later? Click **1-Click Rollback (`unregister`)** in the [Config Generator](https://beingnoability.github.io/OpenList-Glass/#generator) and return HTTP `410` for `/sw.js` on your proxy so old Service Workers unregister cleanly.
 
 ---
 
@@ -145,13 +145,16 @@ If you'd rather configure by hand, add this block **above** the theme `<script>`
   No — the same 2 lines detect your sub-folder automatically. Only if you enable the optional offline Service Worker (`swUrl`), set it to `"/pan/sw.js"` so it stays neatly scoped to `/pan/` without touching other apps on your domain.
 
 - **If multiple people log into different accounts on a shared computer, will their Favorites mix together?**
-  No. Favorites and Recent folders are kept separate per signed-in account and are automatically cleared from the browser whenever someone logs out. Visitors can also reset visual settings anytime via **Reset to defaults** at the bottom of the Appearance panel.
+  No. Favorites are isolated per stable account identity and sub-path — they persist cleanly across session token renewals and re-logins for the same user without ever leaking to guests or other accounts, while Recent folders are automatically cleared on logout or account switch to protect privacy. Visitors can also reset visual settings anytime via **Reset to defaults** at the bottom of the Appearance panel.
 
 - **Does everything work over home LAN `http://192.168.x.x:5244`?**
   Yes — all three styles, the photo Lightbox, desktop folder tree, and mobile bottom bar work normally over local HTTP. Only the browser's "Install App" prompt requires a trusted HTTPS domain (a standard browser requirement). For offline/LAN setups, self-hosting the two `.css` / `.js` files locally makes loading instant even without internet access.
 
 - **How can I make it lighter on older phones or low-power laptops?**
-  Set `glassStrength: "subtle"` or `glassStrength: "off"` in your config (or turn off motion effects in the Appearance panel) for maximum battery life and smoothness.
+  Visitors can switch **Ambient backdrop** to **Clean** in the Appearance panel (or enable OS Reduced Motion), and site admins can set `glassStrength: "subtle"` or `"off"` (ambient motion `backdropMotion` is already `false` by default) for maximum battery life and smoothness.
+
+- **What browsers are supported?**
+  Full visual polish targets **Chrome / Edge ≥ 111, Safari / iOS ≥ 16.4, and Firefox ≥ 113**, with progressive fallbacks for older browsers (solid surface fallbacks without `color-mix()`, `vh` fallback before `dvh`, and hidden collapsed sidebars when `inert` is unavailable).
 
 ---
 

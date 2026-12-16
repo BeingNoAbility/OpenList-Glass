@@ -1,7 +1,8 @@
-import { listen } from "./dom-root";
+import { emitSet, listen } from "./dom-root";
 import type { RouteKind } from "../types/config";
 import { getBridge, normalizeAtPath, stripBasePath } from "./bridge";
-import { query, SELECTORS } from "./selectors";
+import * as SELECTORS from "./selectors";
+import { query } from "./selectors";
 
 type RouteListener = (route: RouteKind, pathname: string) => void;
 
@@ -13,7 +14,12 @@ let currentPath = "/";
 let started = false;
 let domSyncRaf = 0;
 let largeListRaf = 0;
+let objBoxEpoch = 0;
 const domMutationListeners = new Set<() => void>();
+
+export function getObjBoxEpoch(): number {
+  return objBoxEpoch;
+}
 
 export function onAppDomChange(listener: () => void): () => void {
   domMutationListeners.add(listener);
@@ -121,13 +127,7 @@ function scheduleDomSync(): void {
       checkLargeList();
     }
     getBridge().probeMediaEnabled();
-    for (const listener of domMutationListeners) {
-      try {
-        listener();
-      } catch {
-        /* ignore */
-      }
-    }
+    emitSet(domMutationListeners);
   });
 }
 
@@ -151,15 +151,7 @@ function applyRoute(): void {
   scheduleLargeListCheck();
   getBridge().probeMediaEnabled();
 
-  if (changed) {
-    for (const listener of listeners) {
-      try {
-        listener(route, pathname);
-      } catch {
-        /* ignore */
-      }
-    }
-  }
+  if (changed) emitSet(listeners, route, pathname);
 }
 
 export function refreshRoute(): void {
@@ -196,7 +188,17 @@ export function startRouteTracking(): void {
 
   unsubscribers.push(listen(window, "popstate", applyRoute), listen(window, "hashchange", applyRoute));
 
-  const appObserver = new MutationObserver(scheduleDomSync);
+  const appObserver = new MutationObserver((records) => {
+    for (let i = 0; i < records.length; i++) {
+      const target = records[i].target;
+      const elNode = target instanceof Element ? target : target.parentElement;
+      if (elNode?.closest(SELECTORS.objBox) || elNode?.querySelector(SELECTORS.objBox)) {
+        objBoxEpoch += 1;
+        break;
+      }
+    }
+    scheduleDomSync();
+  });
   appObserver.observe(query(SELECTORS.appRoot) ?? document.body, { childList: true, subtree: true });
   unsubscribers.push(() => appObserver.disconnect());
 }
@@ -213,6 +215,7 @@ export function stopRouteTracking(): void {
   }
   listeners.clear();
   domMutationListeners.clear();
+  objBoxEpoch = 0;
   started = false;
   delete document.documentElement.dataset.olLargeList;
   delete document.documentElement.dataset.olPreview;

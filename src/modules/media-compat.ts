@@ -1,6 +1,7 @@
 import { getBridge } from "../core/bridge";
 import { getPwaRoot, listen, PWA_ROOT_ID } from "../core/dom-root";
-import { MUSIC_BAR_CANDIDATES, SELECTORS } from "../core/selectors";
+import * as SELECTORS from "../core/selectors";
+import { MUSIC_BAR_CANDIDATES } from "../core/selectors";
 import { onRouteChange } from "../core/route";
 import type { ModuleLifecycle } from "../types/config";
 import { createDisposer } from "./ui-kit";
@@ -28,8 +29,20 @@ export function createMediaCompat(): ModuleLifecycle {
   const disposer = createDisposer();
 
   let observer: MutationObserver | null = null;
+  let markedBar: HTMLElement | null = null;
   let barHeight = 0;
   let pendingRaf = 0;
+
+  function syncMarkedBar(bar: HTMLElement | null): void {
+    if (markedBar && markedBar !== bar) {
+      delete markedBar.dataset.olMusicBar;
+      markedBar = null;
+    }
+    if (bar) {
+      bar.dataset.olMusicBar = "true";
+      markedBar = bar;
+    }
+  }
 
   function shouldWatch(): boolean {
     const route = document.documentElement.dataset.olRoute;
@@ -47,15 +60,18 @@ export function createMediaCompat(): ModuleLifecycle {
 
   function measure(): void {
     if (!shouldWatch()) {
+      syncMarkedBar(null);
       applyOffset(0);
       return;
     }
     const bar = findMusicBar();
+    syncMarkedBar(bar);
     applyOffset(bar ? bar.getBoundingClientRect().height : 0);
   }
 
   function scheduleMeasure(): void {
     if (!shouldWatch()) {
+      syncMarkedBar(null);
       if (barHeight !== 0) applyOffset(0);
       return;
     }
@@ -94,6 +110,7 @@ export function createMediaCompat(): ModuleLifecycle {
       scheduleMeasure();
     } else {
       stopObserver();
+      syncMarkedBar(null);
       applyOffset(0);
     }
   }
@@ -111,6 +128,7 @@ export function createMediaCompat(): ModuleLifecycle {
     }
     disposer.dispose();
     observer = null;
+    syncMarkedBar(null);
     barHeight = 0;
     document.documentElement.style.removeProperty("--ol-music-bar-offset");
     delete document.documentElement.dataset.olMusicBar;

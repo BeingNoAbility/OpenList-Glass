@@ -1,9 +1,10 @@
 import {
   decodeApiPath,
   encodeNavPath,
+  getApiBase,
   getBridge,
   getFolderPassword,
-  normalizedBasePath,
+  getUserBasePath,
   postFsJson,
   stripBasePath,
 } from "../core/bridge";
@@ -11,11 +12,13 @@ import { boolStr, el, focusQuiet, getPwaRoot, listen, lsGet, bindClick } from ".
 import { t } from "../core/i18n";
 import { icon } from "../core/icons";
 import { getCurrentPath, getCurrentRoute, onRouteChange } from "../core/route";
-import { query, queryAll, SELECTORS } from "../core/selectors";
+import * as SELECTORS from "../core/selectors";
+import { isFolderAnchor, query, queryAll } from "../core/selectors";
 import type { ModuleLifecycle } from "../types/config";
+import type { OpenListObj } from "../types/openlist";
 import { activateFocusTrap, createDisposer, ghostIconBtn, popOverlay, pushOverlay, type Disposer } from "./ui-kit";
 
-const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|avif|bmp|svg)$/i;
+const IMAGE_EXT_RE = /\.(jpe?g|jfif|png|webp|gif|avif|bmp|ico|heic|svg)$/i;
 const SAFE_MEDIA_URL_RE = /^(https?:\/\/|\/(?!\/)|\.\/|blob:|data:image\/)/i;
 const DISMISS_DISTANCE = 96;
 const SWIPE_DISTANCE = 60;
@@ -28,7 +31,11 @@ interface GalleryItem {
   rawUrl: string;
   resolved?: boolean;
   size?: number;
+  tileIndex?: number;
+  listDir?: string;
 }
+
+type ApiResolveResult = { kind: "ok"; url: string; size?: number } | { kind: "dir" } | null;
 
 function stripQueryHash(url: string): string {
   return url.split("#")[0].split("?")[0];
@@ -57,18 +64,20 @@ function encodePathSegments(decodedPath: string): string {
     .join("/");
 }
 
-function buildDirectUrl(decodedLogicalPath: string, sign?: string): string {
-  const base = normalizedBasePath();
+function buildDirectUrl(decodedLogicalPath: string, sign?: string, userBasePath = ""): string {
+  const apiBase = getApiBase();
   const clean = decodedLogicalPath || "/";
-  const path = clean.startsWith("/") ? clean : `/${clean}`;
-  const encoded = encodePathSegments(path);
+  const logical = clean.startsWith("/") ? clean : `/${clean}`;
+  const fullPath = userBasePath ? `${userBasePath}${logical === "/" ? "" : logical}` : logical;
+  const encoded = encodePathSegments(fullPath);
   const queryStr = sign ? `?sign=${encodeURIComponent(sign)}` : "";
-  return `${base}/d${encoded}${queryStr}`;
+  return `${apiBase}/d${encoded}${queryStr}`;
 }
 
 function isCrossOriginUrl(rawUrl: string): boolean {
   try {
-    return new URL(rawUrl, window.location.href).origin !== window.location.origin;
+    const parsed = new URL(rawUrl, window.location.href);
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.origin !== window.location.origin;
   } catch {
     return false;
   }
@@ -167,8 +176,12 @@ export function createLightbox(): ModuleLifecycle {
   let historyPushed = false;
   let closingFromPopstate = false;
   let pendingIgnorePop = 0;
+  let pendingAfterPop: (() => void) | null = null;
+  let pendingAfterPopTimer = 0;
   let tapTimer = 0;
-  let openedAtPath = '';
+  let suppressClickUntil = 0;
+  let openedAtPath = "";
+  let cachedDirList: { dir: string; content: OpenListObj[] } | null = null;
 
   // Transform state (zoom, pan & rotation)
   let scale = 1;
@@ -305,24 +318,64 @@ export function createLightbox(): ModuleLifecycle {
     preloadImgs = [];
   }
 
-  async function resolveRawUrlViaApi(rawLogicalPath: string): Promise<{ url: string; size?: number } | null> {
+  function clearPendingAfterPop(): void {
+    window.clearTimeout(pendingAfterPopTimer);
+    pendingAfterPopTimer = 0;
+    pendingAfterPop = null;
+  }
+
+  function runPendingAfterPop(): void {
+    const fn = pendingAfterPop;
+    clearPendingAfterPop();
+    fn?.();
+  }
+
+  async function ensureTileIdentity(item: GalleryItem): Promise<GalleryItem | null> {
+    if (item.href) return item;
+    if (item.tileIndex === undefined) return null;
+    const dir = item.listDir || decodeApiPath(bridge.currentPath());
+    let content: OpenListObj[] | null = null;
+    if (cachedDirList && cachedDirList.dir === dir) {
+      content = cachedDirList.content;
+    } else {
+      const listed = await bridge.list(dir, true);
+      if (listed && Array.isArray(listed.content)) {
+        cachedDirList = { dir, content: listed.content };
+        content = listed.content;
+      }
+    }
+    const obj = content?.[item.tileIndex];
+    if (!obj || !obj.name || obj.is_dir) return null;
+    const base = dir === "/" ? "" : dir.replace(/\/+$/, "");
+    return {
+      ...item,
+      name: obj.name,
+      href: `${base}/${obj.name}`,
+      size: typeof obj.size === "number" ? obj.size : item.size,
+    };
+  }
+
+  async function resolveRawUrlViaApi(rawLogicalPath: string): Promise<ApiResolveResult> {
     const logicalPath = rawLogicalPath || "/";
     const pwd = getFolderPassword();
-    const extract = (res: unknown): { url: string; size?: number } | null => {
+    const extract = async (res: unknown): Promise<ApiResolveResult> => {
       if (!res || typeof res !== "object") return null;
       const obj = res as {
+        is_dir?: boolean;
         raw_url?: string;
         sign?: string;
         size?: number;
-        data?: { raw_url?: string; sign?: string; size?: number };
+        data?: { is_dir?: boolean; raw_url?: string; sign?: string; size?: number };
       };
       const data = obj.data && typeof obj.data === "object" ? obj.data : obj;
+      if (data.is_dir === true) return { kind: "dir" };
       const size = typeof data.size === "number" ? data.size : undefined;
       if (typeof data.raw_url === "string" && isSafeMediaUrl(data.raw_url)) {
-        return { url: data.raw_url.trim(), size };
+        return { kind: "ok", url: data.raw_url.trim(), size };
       }
       if (typeof data.sign === "string" && data.sign.trim()) {
-        return { url: buildDirectUrl(logicalPath, data.sign.trim()), size };
+        const userBase = await getUserBasePath();
+        return { kind: "ok", url: buildDirectUrl(logicalPath, data.sign.trim(), userBase), size };
       }
       return null;
     };
@@ -330,7 +383,7 @@ export function createLightbox(): ModuleLifecycle {
     const plugin = bridge.getPlugin();
     if (plugin?.fs?.get) {
       try {
-        const hit = extract(await plugin.fs.get(logicalPath, pwd));
+        const hit = await extract(await plugin.fs.get(logicalPath, pwd));
         if (hit) return hit;
       } catch {
         /* fall through to direct API fetch */
@@ -357,12 +410,20 @@ export function createLightbox(): ModuleLifecycle {
       const entry = items[i];
       if (entry.resolved) loadImg(entry.rawUrl);
       else {
-        void resolveRawUrlViaApi(entry.href).then((hit) => {
-          if (!open || seq !== loadSeq || !items[i]) return;
-          const url = hit?.url || entry.rawUrl;
-          items[i] = { ...entry, rawUrl: url, resolved: true, size: hit?.size ?? entry.size };
+        void (async () => {
+          const identified = await ensureTileIdentity(entry);
+          if (!open || seq !== loadSeq || !items[i] || !identified) return;
+          const hit = await resolveRawUrlViaApi(identified.href);
+          if (!open || seq !== loadSeq || !items[i] || hit?.kind === "dir") return;
+          let url = (hit?.kind === "ok" ? hit.url : "") || identified.rawUrl;
+          if (!url) {
+            const userBase = await getUserBasePath();
+            if (!open || seq !== loadSeq || !items[i]) return;
+            url = buildDirectUrl(identified.href, undefined, userBase);
+          }
+          items[i] = { ...identified, rawUrl: url, resolved: true, size: (hit?.kind === "ok" ? hit.size : undefined) ?? identified.size };
           loadImg(url);
-        });
+        })();
       }
     }
   }
@@ -374,8 +435,13 @@ export function createLightbox(): ModuleLifecycle {
     const sizeText = formatBytes(item.size);
     counterEl.textContent = sizeText ? `${index + 1} / ${items.length} · ${sizeText}` : `${index + 1} / ${items.length}`;
     if (downloadLink) {
-      const isSvg = /\.svg(?:$|[?#])|^data:image\/svg\+xml/im.test(`${item.name}\n${item.rawUrl}`);
-      const safeHref = !isSvg && isSafeMediaUrl(item.rawUrl) ? item.rawUrl : "";
+      const isSvg = [item.name, item.href, item.rawUrl].some((part) => {
+        const clean = (part || "").trim();
+        return /\.svgz?(?:$|[?#])/i.test(clean) || /^data:image\/svg\+xml/i.test(clean);
+      });
+      // Only expose the Download link after API/direct resolution completes so
+      // users never click a provisional unsigned fallback URL while `/api/fs/get` is in flight.
+      const safeHref = item.resolved && !isSvg && isSafeMediaUrl(item.rawUrl) ? item.rawUrl.trim() : "";
       downloadLink.hidden = !safeHref;
       if (!safeHref) {
         downloadLink.removeAttribute("href");
@@ -391,8 +457,8 @@ export function createLightbox(): ModuleLifecycle {
 
   function renderCurrent(): void {
     if (!imgEl || !spinner || !errorBox || !titleEl || !counterEl) return;
-    const item = items[index];
-    if (!item) return;
+    const initialItem = items[index];
+    if (!initialItem) return;
 
     resetTransform(false);
     syncMeta();
@@ -410,7 +476,7 @@ export function createLightbox(): ModuleLifecycle {
     spinner.hidden = false;
     imgEl.hidden = false;
     imgEl.style.opacity = "0";
-    imgEl.alt = item.name;
+    imgEl.alt = initialItem.name;
 
     const seq = ++loadSeq;
     let triedFsGet = false;
@@ -420,13 +486,14 @@ export function createLightbox(): ModuleLifecycle {
       imgEl.hidden = true;
       errorBox.hidden = false;
     };
-    const applyHit = (url: string, size?: number): void => {
+    const applyHit = (currentItem: GalleryItem, url: string, size?: number): void => {
       if (!imgEl || !isSafeMediaUrl(url)) {
         showFail();
         return;
       }
-      items[index] = { ...item, rawUrl: url, resolved: true, size: size ?? item.size };
+      items[index] = { ...currentItem, rawUrl: url, resolved: true, size: size ?? currentItem.size };
       syncMeta();
+      imgEl.alt = currentItem.name;
       imgEl.src = url;
     };
 
@@ -440,11 +507,16 @@ export function createLightbox(): ModuleLifecycle {
     };
     imgEl.onerror = () => {
       if (seq !== loadSeq || !imgEl) return;
-      if (!triedFsGet) {
+      const cur = items[index];
+      if (!triedFsGet && cur?.href) {
         triedFsGet = true;
-        void resolveRawUrlViaApi(item.href).then((hit) => {
+        void resolveRawUrlViaApi(cur.href).then((hit) => {
           if (seq !== loadSeq || !imgEl) return;
-          if (hit?.url && hit.url !== imgEl.src) applyHit(hit.url, hit.size);
+          if (hit?.kind === "dir") {
+            closeAndNavigate(cur.href);
+            return;
+          }
+          if (hit?.kind === "ok" && hit.url !== imgEl.src) applyHit(cur, hit.url, hit.size);
           else showFail();
         });
         return;
@@ -452,13 +524,37 @@ export function createLightbox(): ModuleLifecycle {
       showFail();
     };
 
-    if (!item.resolved) {
+    if (!initialItem.resolved) {
       triedFsGet = true;
-      void resolveRawUrlViaApi(item.href).then((hit) => {
-        if (seq === loadSeq) applyHit(hit?.url || item.rawUrl, hit?.size);
-      });
+      void (async () => {
+        const identified = await ensureTileIdentity(initialItem);
+        if (seq !== loadSeq) return;
+        if (!identified) {
+          showFail();
+          return;
+        }
+        items[index] = identified;
+        syncMeta();
+        const hit = await resolveRawUrlViaApi(identified.href);
+        if (seq !== loadSeq) return;
+        if (hit?.kind === "dir") {
+          closeAndNavigate(identified.href);
+          return;
+        }
+        if (hit?.kind === "ok") {
+          applyHit(identified, hit.url, hit.size);
+          return;
+        }
+        if (identified.rawUrl) {
+          applyHit(identified, identified.rawUrl, identified.size);
+          return;
+        }
+        const userBase = await getUserBasePath();
+        if (seq !== loadSeq) return;
+        applyHit(identified, buildDirectUrl(identified.href, undefined, userBase), identified.size);
+      })();
     } else {
-      applyHit(item.rawUrl, item.size);
+      applyHit(initialItem, initialItem.rawUrl, initialItem.size);
     }
   }
 
@@ -469,17 +565,24 @@ export function createLightbox(): ModuleLifecycle {
     renderCurrent();
   }
 
+  function closeAndNavigate(href: string): void {
+    const target = encodeNavPath(href);
+    const willPop =
+      historyPushed &&
+      !closingFromPopstate &&
+      Boolean((window.history.state as { olPwaLb?: boolean } | null)?.olPwaLb);
+    if (willPop) {
+      clearPendingAfterPop();
+      pendingAfterPop = () => bridge.navigate(target);
+      pendingAfterPopTimer = window.setTimeout(runPendingAfterPop, 300);
+    }
+    close();
+    if (!willPop) bridge.navigate(target);
+  }
+
   function openNativePage(): void {
     const item = items[index];
-    if (!item) return;
-    const target = encodeNavPath(item.href);
-    const hadHistory = historyPushed;
-    close();
-    if (hadHistory) {
-      window.setTimeout(() => bridge.navigate(target), 24);
-    } else {
-      bridge.navigate(target);
-    }
+    if (item?.href) closeAndNavigate(item.href);
   }
 
   function syncLbDom(next: boolean): void {
@@ -495,6 +598,8 @@ export function createLightbox(): ModuleLifecycle {
 
   function openGallery(gallery: GalleryItem[], startIndex: number): void {
     if (!rootNode || gallery.length === 0) return;
+    clearPendingAfterPop();
+    cachedDirList = null;
     items = gallery;
     index = Math.max(0, Math.min(startIndex, gallery.length - 1));
     if (!open) previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -516,6 +621,7 @@ export function createLightbox(): ModuleLifecycle {
   function close(): void {
     if (!open || !rootNode) return;
     open = false;
+    cachedDirList = null;
     popOverlay("lightbox");
     loadSeq += 1;
     window.clearTimeout(tapTimer);
@@ -563,14 +669,45 @@ export function createLightbox(): ModuleLifecycle {
     const imageTiles = queryAll<HTMLElement>(SELECTORS.imageItem, box);
     if (imageTiles.length === 0) return [];
     const currentDir = decodeApiPath(bridge.currentPath());
+    const dirPrefix = currentDir === "/" ? "" : currentDir.replace(/\/+$/, "");
     const out: Array<{ tile: HTMLElement; item: GalleryItem }> = [];
     for (const tile of imageTiles) {
       const im = query<HTMLImageElement>("img", tile);
       const src = im?.getAttribute("src") || im?.currentSrc || "";
-      if (!src || !isSafeMediaUrl(src)) continue;
-      const explicitName = tile.getAttribute("data-ol-name") || im?.getAttribute("alt");
-      const { href, name, resolved } = resolveImageTileInfo(src, currentDir, explicitName);
-      out.push({ tile, item: { name, href, rawUrl: src, resolved } });
+      const explicitName = (tile.getAttribute("data-ol-name") || im?.getAttribute("alt") || "").trim();
+      const rawIdx = tile.getAttribute("data-index");
+      const parsedIdx = rawIdx !== null ? Number.parseInt(rawIdx, 10) : Number.NaN;
+      const tileIndex = Number.isInteger(parsedIdx) && parsedIdx >= 0 ? parsedIdx : undefined;
+
+      if (src && isSafeMediaUrl(src)) {
+        const { href, name, resolved } = resolveImageTileInfo(src, currentDir, explicitName);
+        out.push({ tile, item: { name, href, rawUrl: src, resolved, tileIndex, listDir: currentDir } });
+      } else if (explicitName) {
+        out.push({
+          tile,
+          item: {
+            name: explicitName,
+            href: `${dirPrefix}/${explicitName}`,
+            rawUrl: "",
+            resolved: false,
+            tileIndex,
+            listDir: currentDir,
+          },
+        });
+      } else if (tileIndex !== undefined) {
+        // Upstream ImageWithError unmounts <img> on load failure, leaving `.image-item[data-index]`.
+        out.push({
+          tile,
+          item: {
+            name: `#${tileIndex + 1}`,
+            href: "",
+            rawUrl: "",
+            resolved: false,
+            tileIndex,
+            listDir: currentDir,
+          },
+        });
+      }
     }
     return out;
   }
@@ -587,6 +724,7 @@ export function createLightbox(): ModuleLifecycle {
     const anchors = queryAll<HTMLAnchorElement>(`${SELECTORS.folderListAnchor}, ${SELECTORS.gridItem}`, box);
     const result: GalleryItem[] = [];
     for (const a of anchors) {
+      if (isFolderAnchor(a)) continue;
       const hrefAttr = a.getAttribute("href") || "";
       if (!hrefAttr || !isImagePath(hrefAttr)) continue;
       const logicalPath = resolveAnchorPath(hrefAttr);
@@ -597,7 +735,7 @@ export function createLightbox(): ModuleLifecycle {
       result.push({
         name,
         href: logicalPath,
-        rawUrl: safeExplicit || buildDirectUrl(logicalPath),
+        rawUrl: safeExplicit,
         resolved: Boolean(safeExplicit),
       });
     }
@@ -634,6 +772,7 @@ export function createLightbox(): ModuleLifecycle {
     );
     if (!anchor) return;
     if (isInteractiveChild(event.target, anchor)) return;
+    if (isFolderAnchor(anchor)) return;
 
     const hrefAttr = anchor.getAttribute("href") || "";
     if (!hrefAttr || !isImagePath(hrefAttr)) return;
@@ -704,6 +843,7 @@ export function createLightbox(): ModuleLifecycle {
       Math.hypot(t0.clientX - lastTapX, t0.clientY - lastTapY) < DOUBLE_TAP_DIST
     ) {
       lastTapAt = 0;
+      suppressClickUntil = now + 550;
       window.clearTimeout(tapTimer);
       setZoom(scale > 1.05 ? 1 : 2.2, true, t0.clientX, t0.clientY);
       touchMode = "none";
@@ -775,6 +915,10 @@ export function createLightbox(): ModuleLifecycle {
     dragX = 0;
     dragY = 0;
     touchMode = "none";
+    if (mode !== "none") {
+      suppressClickUntil = Date.now() + 450;
+      window.clearTimeout(tapTimer);
+    }
     if (mode === "dismiss") {
       if (dy >= DISMISS_DISTANCE) close();
       else applyTransform(true);
@@ -888,10 +1032,10 @@ export function createLightbox(): ModuleLifecycle {
       alt: "",
     });
     bindClick(imgEl, () => {
-      if (mouseMoved || !rootNode) return;
+      if (mouseMoved || Date.now() < suppressClickUntil || !rootNode) return;
       window.clearTimeout(tapTimer);
       tapTimer = window.setTimeout(() => {
-        if (!open || !rootNode) return;
+        if (!open || !rootNode || Date.now() < suppressClickUntil) return;
         const nextHidden = rootNode.dataset.chromeHidden !== "true";
         if (nextHidden) rootNode.dataset.chromeHidden = "true";
         else delete rootNode.dataset.chromeHidden;
@@ -916,7 +1060,7 @@ export function createLightbox(): ModuleLifecycle {
 
     stage.append(spinner, imgEl, errorBox);
     bindClick(stage, (e) => {
-      if (!mouseMoved && e.target === stage) close();
+      if (!mouseMoved && Date.now() >= suppressClickUntil && e.target === stage) close();
     });
     const stageBindings: Array<[string, EventListener, boolean?]> = [
       ["wheel", onWheel as EventListener, false],
@@ -947,6 +1091,7 @@ export function createLightbox(): ModuleLifecycle {
     const onPopState = (): void => {
       if (pendingIgnorePop > 0) {
         pendingIgnorePop -= 1;
+        if (pendingAfterPop) runPendingAfterPop();
         return;
       }
       if (!open) return;
@@ -979,23 +1124,13 @@ export function createLightbox(): ModuleLifecycle {
   }
 
   function unmount(): void {
+    clearPendingAfterPop();
     close();
     historyPushed = false;
     pendingIgnorePop = 0;
     disposer.dispose();
     rootNode?.remove();
-    rootNode = null;
-    topBarEl = null;
-    stage = null;
-    imgEl = null;
-    spinner = null;
-    errorBox = null;
-    titleEl = null;
-    counterEl = null;
-    prevBtn = null;
-    nextBtn = null;
-    zoomBtn = null;
-    downloadLink = null;
+    rootNode = topBarEl = stage = imgEl = spinner = errorBox = titleEl = counterEl = prevBtn = nextBtn = zoomBtn = downloadLink = null;
   }
 
   return { id: "lightbox", mount, unmount };

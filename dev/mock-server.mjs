@@ -317,6 +317,15 @@ const PAGES = {
 
 let warnedMissingJs = false;
 let warnedMissingCss = false;
+const mockSwRevs = new Map();
+
+function swRevKey(req) {
+  try {
+    return new URL(req.url || "/", "http://127.0.0.1").searchParams.get("id") || "default";
+  } catch {
+    return "default";
+  }
+}
 
 function serveBundle(req, res, kind) {
   const isJs = kind === "js";
@@ -408,6 +417,28 @@ function handleThemeAsset(req, res, pathname) {
         notFound(req, res, "sw.js missing");
       }
       return true;
+    case "/__ol_pwa__/test-update-sw.js":
+      if (existsSync(OPTIONAL_SW)) {
+        const key = swRevKey(req);
+        const rev = mockSwRevs.get(key) ?? 1;
+        send(
+          req,
+          res,
+          200,
+          { "Content-Type": JS_TYPE, "Cache-Control": "no-store", "Service-Worker-Allowed": "/" },
+          `${readFileSync(OPTIONAL_SW, "utf8")}\n// mock-sw-rev=${key}:${rev}\n`,
+        );
+      } else {
+        notFound(req, res, "sw.js missing");
+      }
+      return true;
+    case "/__ol_pwa__/bump-sw-rev": {
+      const key = swRevKey(req);
+      const nextRev = (mockSwRevs.get(key) ?? 1) + 1;
+      mockSwRevs.set(key, nextRev);
+      sendJson(req, res, 200, { rev: nextRev });
+      return true;
+    }
     case "/__ol_pwa__/offline.html":
     case "/offline.html":
       if (existsSync(OPTIONAL_OFFLINE)) {

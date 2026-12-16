@@ -30,5 +30,5 @@ html[data-ol-glass="off"] :is(.ol-pwa-scrim, .ol-pwa-dialog, .ol-pwa-lightbox, .
 }
 
 html[data-ol-platform="material"][data-ol-glass="off"] .left-toolbar-box .toolbar-toggle {
-  background: var(--ol-accent) !important;
+  background: var(--ol-accent-solid) !important;
 }

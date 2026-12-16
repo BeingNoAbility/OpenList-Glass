@@ -24,30 +24,40 @@ import {
   startRouteTracking,
   stopRouteTracking,
 } from "./core/route";
-import { query, queryAll, SELECTORS } from "./core/selectors";
+import * as SELECTORS from "./core/selectors";
+import { query } from "./core/selectors";
 import {
   applyAccentColor,
   clearThemeInlineStyles,
+  reconcileHopeThemeSignal,
   setColorMode,
   setSystemBootGuard,
   startThemeSync,
   stopThemeSync,
   syncMetaThemeColor,
 } from "./core/theme-sync";
-import { mountModule, registerModule, unmountAllModules, unmountModule } from "./modules/index";
+import {
+  mountModule,
+  registerModule,
+  unmountAllModules,
+  unmountModule,
+  type ManagedModuleLifecycle,
+} from "./modules/index";
 import { createPwaModule, unregisterScopedServiceWorkers } from "./modules/pwa";
 import { createAppearanceDrawer } from "./modules/appearance-drawer";
 import { createBottomNav } from "./modules/bottom-nav";
+import { createContextMenuFix } from "./modules/context-menu-fix";
+import { createDesktopDock } from "./modules/desktop-dock";
 import { createDesktopSidebar } from "./modules/desktop-sidebar";
+import { createFavoritesSheet } from "./modules/favorites-sheet";
 import { createGestures } from "./modules/gestures";
 import { createLightbox } from "./modules/lightbox";
 import { createMediaCompat } from "./modules/media-compat";
 import { createShortcuts } from "./modules/shortcuts";
-import { mountFavoritesSheet, unmountFavoritesSheet } from "./modules/favorites-sheet";
 import { clearAllSheetStates, ensureToastRegion, showToast } from "./modules/ui-kit";
 import type { ModuleName } from "./types/config";
 
-export const version = "1.1.3";
+export const version = "1.2.0";
 
 const MODULE_ORDER: ModuleName[] = [
   "pwa",
@@ -60,7 +70,7 @@ const MODULE_ORDER: ModuleName[] = [
   "shortcuts",
 ];
 
-const FACTORIES: Record<ModuleName, () => ReturnType<typeof createPwaModule>> = {
+const FACTORIES: Record<ModuleName, () => ManagedModuleLifecycle> = {
   pwa: createPwaModule,
   mediaCompat: createMediaCompat,
   appearanceDrawer: createAppearanceDrawer,
@@ -70,6 +80,15 @@ const FACTORIES: Record<ModuleName, () => ReturnType<typeof createPwaModule>> = 
   lightbox: createLightbox,
   shortcuts: createShortcuts,
 };
+
+function setThemeStylesheetsDisabled(disabled: boolean): void {
+  const links = document.querySelectorAll<HTMLLinkElement>(
+    'link[rel="stylesheet"][data-ol-pwa-style], link[rel="stylesheet"][href*="openlist-pwa"]',
+  );
+  for (let i = 0; i < links.length; i++) {
+    links[i].disabled = disabled;
+  }
+}
 
 let started = false;
 let pendingRecentDir: string | null = null;
@@ -184,7 +203,13 @@ function flushPendingRecentOnPageHide(): void {
   if (syncRecentAuth() || !pendingRecentDir) return;
   const candidate = pendingRecentDir;
   pendingRecentDir = null;
-  if (!isInvalidOrLockedBox() && !/\.[a-z0-9]{1,6}$/i.test(candidate.split("/").pop() || "")) {
+  if (
+    getCurrentRoute() === "home" &&
+    hasFolderContainer() &&
+    isBoxFreshForDir(candidate) &&
+    !isInvalidOrLockedBox() &&
+    !/\.[a-z0-9]{1,6}$/i.test(candidate.split("/").pop() || "")
+  ) {
     pushRecentDir(candidate);
   }
 }
@@ -194,6 +219,7 @@ function start(): void {
   started = true;
   window.__OPENLIST_PWA_LOADED__ = true;
 
+  setThemeStylesheetsDisabled(false);
   syncAuthBookmarks();
 
   const root = document.documentElement;
@@ -242,93 +268,6 @@ function start(): void {
   const onStorageOrFocus = (): void => {
     syncRecentAuth();
   };
-  let autoSub: Element | null = null;
-  let tapTrigger: Element | null = null;
-  let touchSub: Element | null = null;
-  let autoAt = 0;
-  let tapAt = 0;
-  const parentItem = (el: Element): Element | null => el.parentElement?.closest(SELECTORS.ctxItem) ?? null;
-  const dropSub = (el?: Element | null): void => {
-    if (el && query(SELECTORS.ctxDirectSub, el)) el.dispatchEvent(new MouseEvent("mouseleave"));
-  };
-  const closeTouchSub = (keep?: EventTarget | null): void => {
-    let cur = touchSub;
-    touchSub = null;
-    while (cur) {
-      if (keep instanceof Node && cur.contains(keep)) {
-        touchSub = cur;
-        break;
-      }
-      dropSub(cur);
-      cur = parentItem(cur);
-    }
-  };
-  const clearMouseTouch = (e: Event): void => {
-    const pt = (e as PointerEvent).pointerType;
-    if (pt && pt !== "touch" && (tapTrigger || touchSub)) {
-      autoSub = tapTrigger = null;
-      closeTouchSub(e.target);
-      touchSub = null;
-    }
-  };
-  for (const [ev, fn] of [
-    ["pointermove", clearMouseTouch],
-    ["pointerdown", clearMouseTouch],
-    ["contextmenu", () => {
-      autoSub = tapTrigger = touchSub = null;
-      for (const s of queryAll(SELECTORS.ctxSubmenu)) dropSub(s.parentElement);
-    }],
-    ["touchstart", (e: Event) => {
-      autoSub = null;
-      tapAt = Date.now();
-      const t = e.target;
-      const row = t instanceof Element ? t.closest(SELECTORS.ctxItem) : null;
-      closeTouchSub(t);
-      if (row && touchSub === row) touchSub = parentItem(row);
-      tapTrigger = row && !row.matches(SELECTORS.ctxDisabled) && !query(SELECTORS.ctxDirectSub, row) && query(SELECTORS.ctxDirectArrow, row) ? row : null;
-    }],
-    ["touchcancel", () => { tapTrigger = null; }],
-    ["mouseenter", (e: Event) => {
-      const el = e.target;
-      if (el instanceof Element && el.matches(SELECTORS.ctxItem)) {
-        if (el.matches(SELECTORS.ctxDisabled)) e.stopImmediatePropagation();
-        else if (!query(SELECTORS.ctxDirectSub, el) && query(SELECTORS.ctxDirectArrow, el)) {
-          autoSub = el;
-          autoAt = Date.now();
-          if (el === tapTrigger && autoAt - tapAt < 500) touchSub = el;
-        }
-      }
-    }],
-    ["click", (e: Event) => {
-      const t = e.target;
-      if (!(t instanceof Element)) return;
-      const dis = t.closest(SELECTORS.ctxDisabled);
-      const openSub = autoSub && query(SELECTORS.ctxDirectSub, autoSub);
-      const row = t.closest(SELECTORS.ctxItem);
-      if (dis || (openSub && autoSub!.contains(t) && Date.now() - autoAt < 380 && (tapTrigger === autoSub || !openSub.contains(t)))) {
-        if (!dis) autoSub = tapTrigger = null;
-        e.preventDefault();
-        e.stopPropagation();
-      } else if (row && parentItem(row) && query(SELECTORS.ctxDirectArrow, row)) {
-        if (query(SELECTORS.ctxDirectSub, row)) dropSub(row);
-        else {
-          row.dispatchEvent(new MouseEvent("mouseenter"));
-          autoSub = null;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    }],
-    ["mouseleave", (e: Event) => {
-      const el = e.target;
-      const rel = (e as MouseEvent).relatedTarget;
-      if (touchSub && el instanceof Element && el.matches(SELECTORS.ctxItem) && el.contains(touchSub) && Date.now() - tapAt < 500 && !el.parentElement?.contains(rel as Node)) {
-        e.stopImmediatePropagation();
-      }
-    }],
-  ] as const) {
-    mediaUnsubscribes.push(listen(document, ev, fn, true));
-  }
   mediaUnsubscribes.push(
     listen(window, "storage", onStorageOrFocus),
     listen(window, "focus", onStorageOrFocus),
@@ -338,8 +277,14 @@ function start(): void {
   startRouteTracking();
   syncRecentOnRoute();
   mediaUnsubscribes.push(
-    onRouteChange(syncRecentOnRoute),
-    onAppDomChange(syncRecentOnDom),
+    onRouteChange(() => {
+      reconcileHopeThemeSignal();
+      syncRecentOnRoute();
+    }),
+    onAppDomChange(() => {
+      reconcileHopeThemeSignal();
+      syncRecentOnDom();
+    }),
     subscribePrefs(() => {
       applyLook();
       mountEnabledModules();
@@ -348,6 +293,9 @@ function start(): void {
     watchMedia("(display-mode: standalone)", applyLook),
   );
 
+  registerModule("contextMenuFix", createContextMenuFix);
+  registerModule("favoritesSheet", createFavoritesSheet);
+  registerModule("desktopDock", createDesktopDock);
   for (const name of MODULE_ORDER) {
     registerModule(name, FACTORIES[name]);
   }
@@ -358,14 +306,22 @@ function start(): void {
 }
 
 function mountEnabledModules(): void {
-  if (isModuleEnabled("bottomNav") || isModuleEnabled("appearanceDrawer") || isModuleEnabled("desktopSidebar")) {
-    mountFavoritesSheet();
+  mountModule("contextMenuFix");
+  const needNavShell =
+    isModuleEnabled("bottomNav") || isModuleEnabled("appearanceDrawer") || isModuleEnabled("desktopSidebar");
+  if (needNavShell) {
+    mountModule("favoritesSheet");
   } else {
-    unmountFavoritesSheet();
+    unmountModule("favoritesSheet");
   }
   for (const name of MODULE_ORDER) {
     if (isModuleEnabled(name)) mountModule(name);
     else unmountModule(name);
+  }
+  if (needNavShell) {
+    mountModule("desktopDock");
+  } else {
+    unmountModule("desktopDock");
   }
 }
 
@@ -399,11 +355,11 @@ export function destroy(): void {
   mediaUnsubscribes = [];
 
   unmountAllModules();
-  unmountFavoritesSheet();
   clearAllSheetStates();
   stopRouteTracking();
   stopThemeSync();
   clearThemeInlineStyles();
+  setThemeStylesheetsDisabled(true);
   setNotifyFallback(null);
   invalidateBridgeCache();
   invalidateConfigCache();

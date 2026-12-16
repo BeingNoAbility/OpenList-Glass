@@ -10,11 +10,6 @@ interface UserAgentDataLike {
   mobile?: boolean;
 }
 
-function uaData(): UserAgentDataLike | undefined {
-  const nav = navigator as Navigator & { userAgentData?: UserAgentDataLike };
-  return nav.userAgentData;
-}
-
 /**
  * Detect the host OS family.
  *
@@ -23,40 +18,30 @@ function uaData(): UserAgentDataLike | undefined {
  */
 export function detectOsPlatform(): ResolvedPlatform {
   const ua = navigator.userAgent || "";
-  const platformHint = (uaData()?.platform || "").toLowerCase();
-  const touchPoints = navigator.maxTouchPoints ?? 0;
-  const isMacLike = /macintosh|mac os x|macos/i.test(ua) || platformHint.includes("mac");
-
-  if (/iphone|ipod|ipad/i.test(ua) || platformHint === "ios") return "apple";
-  if (isMacLike && touchPoints > 1) return "apple";
-  if (isMacLike) return "apple";
-  if (/android/i.test(ua) || platformHint === "android") return "material";
-  if (/cros/i.test(ua) || platformHint === "chrome os" || platformHint === "chromeos") return "material";
+  const hint = (navigator as Navigator & { userAgentData?: UserAgentDataLike }).userAgentData?.platform || "";
+  if (/iphone|ipod|ipad|macintosh|mac os x|macos/i.test(ua) || /mac|\bios\b/i.test(hint)) return "apple";
+  if (/android|cros/i.test(ua) || /android|chrome ?os/i.test(hint)) return "material";
+  if (!/win|linux/i.test(ua + hint) && /mac|iphone|ipad|ipod/i.test(navigator.platform || "")) return "apple";
   return "fluent";
 }
 
+const matches = (query: string): boolean =>
+  typeof window.matchMedia === "function" && window.matchMedia(query).matches;
+
 export function isStandalonePwa(): boolean {
-  if (typeof window.matchMedia === "function" && window.matchMedia(STANDALONE_MEDIA).matches) return true;
-  const nav = navigator as Navigator & { standalone?: boolean };
-  if (nav.standalone === true) return true;
-  return false;
+  return matches(STANDALONE_MEDIA) || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
 export function isMobileViewport(): boolean {
-  return typeof window.matchMedia === "function" && window.matchMedia(MOBILE_MEDIA).matches;
+  return matches(MOBILE_MEDIA);
 }
 
 export function isTouchDevice(): boolean {
-  if (typeof window.matchMedia === "function" && window.matchMedia(TOUCH_MEDIA).matches) return true;
-  return (navigator.maxTouchPoints ?? 0) > 0 && !isDesktopPointer();
-}
-
-function isDesktopPointer(): boolean {
-  return typeof window.matchMedia === "function" && window.matchMedia("(pointer: fine)").matches;
+  return matches(TOUCH_MEDIA) || ((navigator.maxTouchPoints ?? 0) > 0 && !matches("(pointer: fine)"));
 }
 
 export function prefersDarkScheme(): boolean {
-  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  return matches("(prefers-color-scheme: dark)");
 }
 
 /** Resolve the effective platform from the user preference + OS detection. */

@@ -676,37 +676,60 @@ test.describe("v1.1.1 routes, stacking, media compat, Lightbox, gestures & real 
     expect(recentPaths).not.toContain("/Documents/Notes.md");
   });
 
-  test("full-page logout (removing localStorage token across reloads) purges previous account favorites and recent folders", async ({
+  test("decoupled JWT auth: Favorites survive token renewal & re-login (isolated per user) while logout purges Recent folders", async ({
     page,
   }) => {
+    const makeJwt = (username: string, exp: number, sig: string): string => {
+      const enc = (o: unknown) =>
+        Buffer.from(JSON.stringify(o)).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      return `${enc({ alg: "HS256", typ: "JWT" })}.${enc({ username, exp })}.${sig}`;
+    };
+    const aliceV1 = makeJwt("alice", 1700000000, "sig1");
+    const aliceV2 = makeJwt("alice", 1700999999, "sig2-renewed");
+    const bobTok = makeJwt("bob", 1700999999, "sig-bob");
+
     await page.goto("/Photos");
     await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
 
-    await page.evaluate(() => {
-      localStorage.setItem("token", "jwt-account-one");
-    });
+    await page.evaluate((tok) => localStorage.setItem("token", tok), aliceV1);
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
 
-    // Star /Photos under account one
+    // Star /Photos under Alice v1:
     await page.evaluate(() => document.dispatchEvent(new CustomEvent("ol-pwa:open-favorites")));
     await page.locator('[data-ol-fav-toggle="true"]').click();
     await expect(page.locator('.ol-pwa-fav-item[data-fav-path="/Photos"]')).toBeVisible();
 
-    // Simulate logout from /@manage where token is cleared and page reloads cold:
-    await page.evaluate(() => {
-      localStorage.removeItem("token");
-    });
+    // Renew Alice's JWT (new exp & sig): Alice's Favorites survive seamlessly!
+    await page.evaluate((tok) => localStorage.setItem("token", tok), aliceV2);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent("ol-pwa:open-favorites")));
+    await expect(page.locator('.ol-pwa-fav-item[data-fav-path="/Photos"]')).toBeVisible();
+
+    // Simulate logout: guest sees 0 Favorites & 0 Recent folders (Recent purged on logout!):
+    await page.evaluate(() => localStorage.removeItem("token"));
     await page.goto("/");
     await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent("ol-pwa:open-favorites")));
+    await expect(page.locator(".ol-pwa-fav-item")).toHaveCount(0);
+    await page.locator('[data-fav-tab="recent"]').click();
+    await expect(page.locator(".ol-pwa-fav-item")).toHaveCount(0);
 
+    // Bob logs in: completely isolated from Alice's Favorites:
+    await page.evaluate((tok) => localStorage.setItem("token", tok), bobTok);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
     await page.evaluate(() => document.dispatchEvent(new CustomEvent("ol-pwa:open-favorites")));
     await expect(page.locator(".ol-pwa-fav-item")).toHaveCount(0);
 
-    const leakedFavKeys = await page.evaluate(() =>
-      Object.keys(localStorage).filter((k) => k.startsWith("ol_pwa_favorites_v1_")),
-    );
-    expect(leakedFavKeys).toEqual([]);
+    // Alice logs back in with renewed JWT: Alice's Favorites (/Photos) are restored!
+    await page.evaluate((tok) => localStorage.setItem("token", tok), aliceV2);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent("ol-pwa:open-favorites")));
+    await expect(page.locator('.ol-pwa-fav-item[data-fav-path="/Photos"]')).toBeVisible();
   });
 
   test("Material 3 chrome uses solid tonal surface-2 without backdrop blur, and glassStrength: 'off' disables all chrome blur", async ({
@@ -1297,6 +1320,67 @@ test.describe("v1.1.1 routes, stacking, media compat, Lightbox, gestures & real 
     await expect(page.locator("html")).toHaveAttribute("data-ol-route", "home", { timeout: 10_000 });
     await expect(page.locator("html")).toHaveAttribute("data-ol-path", "/Documents");
     await expect(page.locator(".hope-modal__content")).toBeVisible({ timeout: 10_000 });
+  });
+
+  test("pagehide never writes a still-loading or locked directory into Recent folders", async ({ page }) => {
+    await page.route("**/api/fs/list", async (route) => {
+      const body = route.request().postDataJSON() as { path?: string };
+      if (body?.path === "/PendingDir") {
+        // Hold open so .hope-spinner remains visible while pagehide fires:
+        await new Promise((r) => setTimeout(r, 4000));
+        await route.abort();
+        return;
+      }
+      await route.continue();
+    });
+    await page.goto("/PendingDir");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    const recents = await page.evaluate(() => localStorage.getItem("ol_pwa_recent_dirs_v1") || "[]");
+    expect(recents).not.toContain("/PendingDir");
+  });
+
+  test("opt-in SW update triggers actionable toast + SKIP_WAITING activation & controllerchange reload", async ({
+    page,
+  }) => {
+    test.skip(test.info().project.name.includes("webkit"), "Playwright WebKit does not support Service Workers on http://127.0.0.1");
+    const revId = `${test.info().project.name}-${Date.now()}`;
+    await page.addInitScript((id) => {
+      window.OPENLIST_PWA_CONFIG = { swUrl: `/__ol_pwa__/test-update-sw.js?id=${encodeURIComponent(id)}` };
+    }, revId);
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-sw", "registered", { timeout: 10_000 });
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), { timeout: 10_000 });
+
+    // Bump server-side SW revision and trigger update -> waiting SW must surface actionable toast & data-ol-sw-update="ready":
+    await page.request.post(`http://127.0.0.1:4173/__ol_pwa__/bump-sw-rev?id=${encodeURIComponent(revId)}`);
+    await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.getRegistration();
+      await reg?.update();
+    });
+    await expect(page.locator("html")).toHaveAttribute("data-ol-sw-update", "ready", { timeout: 10_000 });
+    const actionBtn = page.locator('[data-ol-toast-action="true"]');
+    await expect(actionBtn).toBeVisible();
+
+    // Clicking Refresh now sends SKIP_WAITING -> activates v2 -> controllerchange reloads page cleanly:
+    const reloadPromise = page.waitForEvent("load", { timeout: 10_000 });
+    await actionBtn.click();
+    await reloadPromise;
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    // Waiting worker is now active (no longer waiting):
+    const hasWaiting = await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.getRegistration();
+      return Boolean(reg?.waiting);
+    });
+    expect(hasWaiting).toBe(false);
+
+    // Clean up SW registration so later tests stay clean:
+    await page.evaluate(async () => {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    });
   });
 });
 

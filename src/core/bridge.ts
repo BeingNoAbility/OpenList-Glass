@@ -1,22 +1,27 @@
-import { lsGet } from "./dom-root";
+import { emitSet, fireClick, lsDel, lsGet, lsSet } from "./dom-root";
 import type {
   OpenListFsListResult,
   OpenListObj,
   OpenListPluginApi,
   OpenListToolName,
 } from "../types/openlist";
-import { query, SELECTORS } from "./selectors";
+import * as SELECTORS from "./selectors";
+import { query } from "./selectors";
 
-const PLUGIN_WAIT_TIMEOUT = 3000;
-const PLUGIN_WAIT_INTERVAL = 50;
 const PLUGIN_SUBSCRIBE_MAX_WAIT = 30000;
 
 /** Strict segment-bounded OpenList system route matcher (never matches user folders like `/@Inbox` or `/@testing`). */
 const SYSTEM_SEG_RE = /^@(manage|media|login|init|test|s)$/i;
 
+const MEDIA_TYPE_ROUTES: Readonly<Record<string, string>> = {
+  video: "/@media/video",
+  music: "/@media/music",
+  image: "/@media/image",
+  book: "/@media/books",
+};
+
 interface Bridge {
   getPlugin(): OpenListPluginApi | undefined;
-  ready(): Promise<OpenListPluginApi | undefined>;
   navigate(path: string): void;
   navigateParent(): void;
   openSearch(): void;
@@ -30,18 +35,22 @@ interface Bridge {
   isMediaEnabled(): boolean;
   probeMediaEnabled(): boolean;
   onMediaEnabled(cb: () => void): () => void;
-  isManagePage(): boolean;
+  getMediaEntryPath(): string;
   currentPath(): string;
   parentPath(): string | null;
 }
 
 /* ------------------------------ base path --------------------------------- */
 
-export function normalizedBasePath(): string {
-  const raw = (window.OPENLIST_CONFIG?.base_path || "").trim().replace(/\/+/g, "/");
-  if (!raw || raw === "/") return "";
-  const prefixed = raw.startsWith("/") ? raw : `/${raw}`;
+function normPrefix(raw: string | undefined): string {
+  const clean = (raw || "").trim().replace(/\/+/g, "/");
+  if (!clean || clean === "/") return "";
+  const prefixed = clean.startsWith("/") ? clean : `/${clean}`;
   return prefixed.endsWith("/") ? prefixed.slice(0, -1) : prefixed;
+}
+
+export function normalizedBasePath(): string {
+  return normPrefix(window.OPENLIST_CONFIG?.base_path);
 }
 
 export function getApiBase(): string {
@@ -118,32 +127,10 @@ function withBase(path: string): string {
 
 /* --------------------------- plugin discovery ----------------------------- */
 
-let pluginPromise: Promise<OpenListPluginApi | undefined> | null = null;
-
 function getPlugin(): OpenListPluginApi | undefined {
   const plugin = window.OpenListPlugin;
   if (plugin && plugin.bus && plugin.fs) return plugin;
   return undefined;
-}
-
-function ready(): Promise<OpenListPluginApi | undefined> {
-  const existing = getPlugin();
-  if (existing) return Promise.resolve(existing);
-  if (pluginPromise) return pluginPromise;
-
-  pluginPromise = new Promise((resolve) => {
-    const startedAt = Date.now();
-    const timer = window.setInterval(() => {
-      const plugin = getPlugin();
-      if (plugin || Date.now() - startedAt >= PLUGIN_WAIT_TIMEOUT) {
-        window.clearInterval(timer);
-        pluginPromise = null;
-        resolve(plugin);
-      }
-    }, PLUGIN_WAIT_INTERVAL);
-  });
-
-  return pluginPromise;
 }
 
 /* ------------------------------- navigation ------------------------------- */
@@ -208,26 +195,30 @@ function navigateParent(): void {
 
 /* --------------------------------- tools ---------------------------------- */
 
-function dispatchClick(node: Element): void {
-  node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-}
-
 function clickCollapsedToolbarTip(tipSelector: string): boolean {
   let tip = query<Element>(tipSelector);
   if (tip && !tip.closest?.("[style*='opacity: 0']")) {
-    dispatchClick(tip);
+    fireClick(tip);
     return true;
   }
   const toggle = query<Element>(`${SELECTORS.leftToolbarBox} ${SELECTORS.toolbarToggle}`);
-  if (toggle) {
-    dispatchClick(toggle);
+  if (!toggle) return false;
+
+  const prevMoreOpen = lsGet("more-open");
+  const root = document.documentElement;
+  root.dataset.olToolbarProbe = "true";
+  try {
+    fireClick(toggle);
     tip = query<Element>(tipSelector);
     const closeMore = query<Element>(`${SELECTORS.leftToolbar} ${SELECTORS.moreTip}`);
-    if (tip) dispatchClick(tip);
-    if (closeMore) dispatchClick(closeMore);
-    if (tip) return true;
+    if (tip) fireClick(tip);
+    if (closeMore) fireClick(closeMore);
+    return Boolean(tip);
+  } finally {
+    if (prevMoreOpen === null) lsDel("more-open");
+    else lsSet("more-open", prevMoreOpen);
+    delete root.dataset.olToolbarProbe;
   }
-  return false;
 }
 
 function openTool(tool: OpenListToolName): void {
@@ -258,16 +249,9 @@ function openLocalSettings(): void {
 }
 
 function triggerRefresh(allowHardReload = true): boolean {
-  if (clickCollapsedToolbarTip(SELECTORS.refreshTip)) return true;
-  const plugin = getPlugin();
-  if (!allowHardReload && plugin) {
-    try {
-      plugin.bus.emit("tool", "refresh");
-    } catch {
-      /* ignore */
-    }
-    return false;
-  }
+  // Upstream OpenList never renders `[tips="refresh"]` on `/@s/*` share routes.
+  const onShare = /^\/@s(?:\/|$)/i.test(currentPath());
+  if (!onShare && clickCollapsedToolbarTip(SELECTORS.refreshTip)) return true;
   if (allowHardReload) {
     window.location.reload();
     return true;
@@ -277,21 +261,21 @@ function triggerRefresh(allowHardReload = true): boolean {
 
 /* ------------------------------- filesystem ------------------------------- */
 
+/**
+ * Read active folder password matching OpenList's own `cookieStorage` (`browser-password`).
+ * Upstream stores and reads `browser-password` raw without percent-encoding, and updates it
+ * whenever `?pwd=` is visited or the user submits `<Password>`, so the active non-empty
+ * cookie wins over any stale `?pwd=` left in `window.location.search`.
+ */
 export function getFolderPassword(): string {
   try {
-    const queryPwd = new URLSearchParams(window.location.search).get("pwd");
-    if (queryPwd) return queryPwd;
+    const match = (document.cookie || "").match(/(?:^|;\s*)browser-password=([^;]+)/);
+    if (match?.[1]) return match[1];
   } catch {
     /* ignore */
   }
   try {
-    const match = (document.cookie || "").match(/(?:^|;\s*)browser-password=([^;]+)/);
-    if (!match?.[1]) return "";
-    try {
-      return decodeURIComponent(match[1]);
-    } catch {
-      return match[1];
-    }
+    return new URLSearchParams(window.location.search).get("pwd") || "";
   } catch {
     return "";
   }
@@ -322,26 +306,6 @@ export function setNotifyFallback(fn: ((message: string) => void) | null): void 
 async function listDirs(path: string, alreadyDecoded = false): Promise<OpenListObj[] | null> {
   const decoded = alreadyDecoded ? path || "/" : decodeApiPath(path);
   const pwd = getFolderPassword();
-
-  const syncPlugin = getPlugin();
-  if (syncPlugin?.fs?.dirs) {
-    try {
-      const res = (await syncPlugin.fs.dirs(decoded, pwd)) as unknown as
-        | OpenListObj[]
-        | { code?: number; data?: OpenListObj[] | null }
-        | null;
-      if (Array.isArray(res)) return res.map((item) => ({ ...item, is_dir: true }));
-      if (res && typeof res === "object") {
-        if ((res.code === undefined || res.code === 200) && Array.isArray(res.data)) {
-          return res.data.map((item) => ({ ...item, is_dir: true }));
-        }
-        if (res.code === 200 && res.data === null) return [];
-        if (res.code !== undefined && res.code !== 404) return null;
-      }
-    } catch {
-      return null;
-    }
-  }
 
   const dirsRes = await postFsJson<OpenListObj[]>("/api/fs/dirs", { path: decoded, password: pwd, force_root: false });
   if (dirsRes.status === "ok") return dirsRes.data ? dirsRes.data.map((item) => ({ ...item, is_dir: true })) : [];
@@ -400,6 +364,44 @@ async function list(path: string, alreadyDecoded = false): Promise<OpenListFsLis
   return res.status === "ok" ? res.data : null;
 }
 
+let cachedMeToken: string | null = null;
+let cachedMeBasePath: string | null = null;
+let inflightMe: Promise<string> | null = null;
+
+async function getJson<T>(endpoint: string, headers?: Record<string, string>): Promise<T | null> {
+  try {
+    const resp = await window.fetch(`${getApiBase()}${endpoint}`, headers ? { headers } : undefined);
+    if (!resp.ok || !(resp.headers.get("content-type") || "").toLowerCase().includes("json")) return null;
+    const json = (await resp.json()) as { code?: number; data?: T | null };
+    return json.code === undefined || json.code === 200 ? (json.data ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Lazily resolve the signed-in user's `me.base_path` (normalized without trailing slash; `""` for root `/`). */
+export async function getUserBasePath(): Promise<string> {
+  const token = (lsGet("token") || "").trim();
+  if (cachedMeToken === token && cachedMeBasePath !== null) return cachedMeBasePath;
+  if (cachedMeToken !== token) {
+    cachedMeToken = token;
+    cachedMeBasePath = null;
+    inflightMe = null;
+  }
+  if (inflightMe) return inflightMe;
+  const reqToken = token;
+  inflightMe = getJson<{ base_path?: string }>("/api/me", reqToken ? { Authorization: reqToken } : undefined)
+    .then((data) => {
+      const bp = normPrefix(data?.base_path);
+      if (cachedMeToken === reqToken) cachedMeBasePath = bp;
+      return bp;
+    })
+    .finally(() => {
+      inflightMe = null;
+    });
+  return inflightMe;
+}
+
 function notify(kind: "info" | "success" | "error", message: string): void {
   const plugin = getPlugin();
   if (plugin?.notify?.[kind]) {
@@ -451,31 +453,63 @@ function onPathnameChange(cb: (pathname: string) => void): () => void {
 /* ---------------------------- route inspection ---------------------------- */
 
 let mediaEnabledDetected = false;
+let mediaStatusFetched = false;
+let mediaStatusFails = 0;
+let mediaEntryPath = "/@media/video";
+let bridgeEpoch = 0;
 const mediaListeners = new Set<() => void>();
+
+export function resolveMediaEntryFromTypes(types: readonly string[] | null | undefined): string {
+  if (Array.isArray(types)) {
+    for (const raw of types) {
+      const route = MEDIA_TYPE_ROUTES[String(raw).trim().toLowerCase()];
+      if (route) return route;
+    }
+  }
+  return "/@media/video";
+}
+
+function notifyMediaListeners(): void {
+  emitSet(mediaListeners);
+}
+
+function fetchMediaStatusOnce(): void {
+  if (mediaStatusFetched || mediaStatusFails >= 2 || typeof window.fetch !== "function") return;
+  mediaStatusFetched = true;
+  const epoch = bridgeEpoch;
+  void getJson<{ enabled?: boolean; types?: string[] }>("/api/public/media_status").then((data) => {
+    if (epoch !== bridgeEpoch) return;
+    if (!data) {
+      mediaStatusFails += 1;
+      mediaStatusFetched = false;
+      return;
+    }
+    if (Array.isArray(data.types) && data.types.length > 0) {
+      mediaEntryPath = resolveMediaEntryFromTypes(data.types);
+    }
+    if (data.enabled && !mediaEnabledDetected) {
+      mediaEnabledDetected = true;
+      notifyMediaListeners();
+    }
+  });
+}
 
 function detectMediaDom(): boolean {
   return (
-    [
-      SELECTORS.mediaSidebarToggle,
-      SELECTORS.mediaSidebarExpand,
-      SELECTORS.mediaSidebar,
-      SELECTORS.mediaSidebarFallback,
-      SELECTORS.nativeSidebar,
-    ].some((sel) => !!query(sel)) || /^\/@media(?:\/|$)/i.test(currentPath())
+    [SELECTORS.mediaSidebarToggle, SELECTORS.mediaSidebarExpand, SELECTORS.nativeSidebar].some((sel) => !!query(sel)) ||
+    /^\/@media(?:\/|$)/i.test(currentPath())
   );
 }
 
 function probeMediaEnabled(): boolean {
-  if (mediaEnabledDetected) return true;
+  if (mediaEnabledDetected) {
+    if (!mediaStatusFetched) fetchMediaStatusOnce();
+    return true;
+  }
   if (detectMediaDom()) {
     mediaEnabledDetected = true;
-    for (const listener of mediaListeners) {
-      try {
-        listener();
-      } catch {
-        /* ignore */
-      }
-    }
+    fetchMediaStatusOnce();
+    notifyMediaListeners();
     return true;
   }
   return false;
@@ -485,20 +519,18 @@ function isMediaEnabled(): boolean {
   return probeMediaEnabled();
 }
 
+function getMediaEntryPath(): string {
+  if (!mediaStatusFetched && mediaEnabledDetected) fetchMediaStatusOnce();
+  return mediaEntryPath;
+}
+
 function onMediaEnabled(cb: () => void): () => void {
   mediaListeners.add(cb);
   return () => mediaListeners.delete(cb);
 }
 
-function isManagePage(): boolean {
-  return /^\/@manage(?:\/|$)/i.test(currentPath());
-}
-
-/* --------------------------------- export --------------------------------- */
-
 const bridge: Bridge = {
   getPlugin,
-  ready,
   navigate,
   navigateParent,
   openSearch,
@@ -512,30 +544,9 @@ const bridge: Bridge = {
   isMediaEnabled,
   probeMediaEnabled,
   onMediaEnabled,
-  isManagePage,
+  getMediaEntryPath,
   currentPath,
   parentPath,
-};
-
-export {
-  getPlugin as __b_getPlugin,
-  ready as __b_ready,
-  navigate as __b_navigate,
-  navigateParent as __b_navigateParent,
-  openSearch as __b_openSearch,
-  openLocalSettings as __b_openLocalSettings,
-  openTool as __b_openTool,
-  triggerRefresh as __b_triggerRefresh,
-  listDirs as __b_listDirs,
-  list as __b_list,
-  notify as __b_notify,
-  onPathnameChange as __b_onPathnameChange,
-  isMediaEnabled as __b_isMediaEnabled,
-  probeMediaEnabled as __b_probeMediaEnabled,
-  onMediaEnabled as __b_onMediaEnabled,
-  isManagePage as __b_isManagePage,
-  currentPath as __b_currentPath,
-  parentPath as __b_parentPath,
 };
 
 export function getBridge(): Bridge {
@@ -543,7 +554,13 @@ export function getBridge(): Bridge {
 }
 
 export function invalidateBridgeCache(): void {
+  bridgeEpoch += 1;
   mediaEnabledDetected = false;
-  pluginPromise = null;
+  mediaStatusFetched = false;
+  mediaStatusFails = 0;
+  mediaEntryPath = "/@media/video";
+  cachedMeToken = null;
+  cachedMeBasePath = null;
+  inflightMe = null;
   mediaListeners.clear();
 }

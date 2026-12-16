@@ -1,18 +1,29 @@
 import { getBridge } from "../core/bridge";
-import { getUserPrefs, updateUserPrefs } from "../core/config";
+import { isModuleEnabled } from "../core/config";
 import { el, getPwaRoot, listen, bindClick } from "../core/dom-root";
 import { t, type I18nKey } from "../core/i18n";
-import { getCurrentRoute } from "../core/route";
-import type { ModuleLifecycle } from "../types/config";
-import { hasVisibleHopeOverlay, SELECTORS } from "../core/selectors";
+import { getCurrentRoute, hasFolderContainer } from "../core/route";
+import type { ModuleLifecycle, ModuleName } from "../types/config";
+import * as SELECTORS from "../core/selectors";
+import { hasVisibleHopeOverlay } from "../core/selectors";
 import { getAppearanceDrawer } from "./appearance-drawer";
-import { canHardReload, createDisposer, ghostIconBtn, isMacLike, requestSearchOpen, syncModalDom, type Disposer } from "./ui-kit";
+import { toggleSidebarFromShortcut } from "./desktop-sidebar";
+import {
+  canHardReload,
+  createDisposer,
+  ghostIconBtn,
+  isMacLike,
+  requestSearchOpen,
+  showToast,
+  syncModalDom,
+  type Disposer,
+} from "./ui-kit";
 
-const SHORTCUTS: Array<{ keys: string[]; labelKey: I18nKey }> = [
+const SHORTCUTS: Array<{ keys: string[]; labelKey: I18nKey; requires?: ModuleName }> = [
   { keys: ["Cmd/Ctrl", "K"], labelKey: "shortcuts.search" },
   { keys: ["Alt", "←"], labelKey: "shortcuts.parent" },
-  { keys: ["Cmd/Ctrl", "B"], labelKey: "shortcuts.sidebar" },
-  { keys: ["Cmd/Ctrl", ","], labelKey: "shortcuts.appearance" },
+  { keys: ["Cmd/Ctrl", "B"], labelKey: "shortcuts.sidebar", requires: "desktopSidebar" },
+  { keys: ["Cmd/Ctrl", ","], labelKey: "shortcuts.appearance", requires: "appearanceDrawer" },
   { keys: ["Shift", "?"], labelKey: "shortcuts.help" },
   { keys: ["R"], labelKey: "shortcuts.refresh" },
   { keys: ["Esc"], labelKey: "shortcuts.close" },
@@ -60,6 +71,7 @@ export function createShortcuts(): ModuleLifecycle {
 
     const mac = isMacLike();
     for (const shortcut of SHORTCUTS) {
+      if (shortcut.requires && !isModuleEnabled(shortcut.requires)) continue;
       const row = el("div", { class: "ol-pwa-shortcut-row" });
       row.appendChild(el("span", { text: t(shortcut.labelKey) }));
       const keys = el("span", { class: "ol-pwa-kbd-group" });
@@ -97,6 +109,7 @@ export function createShortcuts(): ModuleLifecycle {
     if (route === "manage" || route === "login") return;
 
     if (mod && key === ",") {
+      if (!isModuleEnabled("appearanceDrawer")) return;
       event.preventDefault();
       getAppearanceDrawer()?.toggle();
       return;
@@ -115,18 +128,18 @@ export function createShortcuts(): ModuleLifecycle {
       if (lk === "k") {
         block();
         requestSearchOpen();
-      } else if (lk === "b") {
-        event.preventDefault();
-        updateUserPrefs({ desktopSidebarOpen: !getUserPrefs().desktopSidebarOpen });
+      } else if (lk === "b" && isModuleEnabled("desktopSidebar")) {
+        if (toggleSidebarFromShortcut()) event.preventDefault();
       }
       return;
     }
     if (key === "ArrowLeft" && event.altKey) {
       event.preventDefault();
       bridge.navigateParent();
-    } else if (isPlainR && route === "home") {
+    } else if (isPlainR && (route === "home" || route === "share") && hasFolderContainer()) {
       event.preventDefault();
-      bridge.triggerRefresh(canHardReload());
+      const ok = bridge.triggerRefresh(canHardReload());
+      if (!ok) showToast(getPwaRoot(), t("refresh.playbackGuard"));
     }
   }
 

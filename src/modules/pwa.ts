@@ -1,12 +1,13 @@
 import { getSiteConfig } from "../core/config";
-import { boolStr, el, listen } from "../core/dom-root";
+import { boolStr, el, emitSet, fnv1aHex, getPwaRoot, listen } from "../core/dom-root";
 import { isLocalOrSecure, isStandalonePwa } from "../core/platform";
 import { getBridge, normalizedBasePath } from "../core/bridge";
 import { t } from "../core/i18n";
-import { metaByName, query, SELECTORS } from "../core/selectors";
+import * as SELECTORS from "../core/selectors";
+import { metaByName, query } from "../core/selectors";
 import { syncMetaThemeColor } from "../core/theme-sync";
 import type { ModuleLifecycle } from "../types/config";
-import { createDisposer } from "./ui-kit";
+import { createDisposer, showToast } from "./ui-kit";
 
 export interface InstallState {
   canInstall: boolean;
@@ -14,6 +15,7 @@ export interface InstallState {
   ios: boolean;
   iosOtherBrowser: boolean;
   installed: boolean;
+  swUpdateReady: boolean;
 }
 
 type InstallListener = (state: InstallState) => void;
@@ -30,12 +32,16 @@ const savedMetaContents: Array<[HTMLMetaElement, string]> = [];
 let mountEpoch = 0;
 let mounted = false;
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
+let waitingWorker: ServiceWorker | null = null;
+let reloadingForUpdate = false;
+
 const EMPTY_INSTALL: InstallState = {
   canInstall: false,
   standalone: false,
   ios: false,
   iosOtherBrowser: false,
   installed: false,
+  swUpdateReady: false,
 };
 let installState: InstallState = { ...EMPTY_INSTALL };
 
@@ -50,6 +56,7 @@ function computeState(): InstallState {
     ios,
     iosOtherBrowser: iosDev && !ios,
     installed: standalone || installState.installed,
+    swUpdateReady: waitingWorker !== null,
   };
 }
 
@@ -58,13 +65,7 @@ function publishState(): void {
   if (mounted) {
     document.documentElement.dataset.olCanInstall = boolStr(installState.canInstall);
   }
-  for (const listener of installListeners) {
-    try {
-      listener(installState);
-    } catch {
-      /* ignore */
-    }
-  }
+  emitSet(installListeners, installState);
 }
 
 export function getInstallState(): InstallState {
@@ -88,6 +89,32 @@ export async function promptInstall(): Promise<"accepted" | "dismissed" | "unava
   } catch {
     publishState();
     return "unavailable";
+  }
+}
+
+/**
+ * Activate a waiting Service Worker update by sending `SKIP_WAITING` and reloading
+ * once `controllerchange` fires.
+ */
+export function applySwUpdate(): boolean {
+  if (!waitingWorker) return false;
+  if (waitingWorker.state === "redundant") {
+    waitingWorker = null;
+    delete document.documentElement.dataset.olSwUpdate;
+    publishState();
+    return false;
+  }
+  if (waitingWorker.state === "activating" || waitingWorker.state === "activated") {
+    window.location.reload();
+    return true;
+  }
+  reloadingForUpdate = true;
+  try {
+    waitingWorker.postMessage({ type: "SKIP_WAITING" });
+    return true;
+  } catch {
+    reloadingForUpdate = false;
+    return false;
   }
 }
 
@@ -183,26 +210,105 @@ export async function auditManifest(epoch = mountEpoch): Promise<boolean> {
 /*                        safe service worker registration                    */
 /* -------------------------------------------------------------------------- */
 
-function belongsToCurrentAppScope(reg: ServiceWorkerRegistration): boolean {
+function canonicalScopeBase(base: string): string {
+  if (!base) return "";
   try {
+    return new URL(`${base}/`, "http://x").pathname.replace(/\/+$/, "");
+  } catch {
+    return base;
+  }
+}
+
+/** Compute the cache key prefix owned by this OpenList deployment's `base_path` (matching sw.js URL pathname). */
+export function cachePrefixForBase(base = normalizedBasePath()): string {
+  const canon = canonicalScopeBase(base);
+  return canon ? `ol-pwa-shell-s-${fnv1aHex(canon)}-` : "ol-pwa-shell-root-";
+}
+
+/** Determine which Cache Storage keys belong to this deployment (preserving sibling subpath apps). */
+export function selectScopedCacheKeys(keys: readonly string[], base = normalizedBasePath()): string[] {
+  const prefix = cachePrefixForBase(base);
+  return keys.filter((k) => {
+    if (k.startsWith(prefix)) return true;
+    // Root deployment also cleans up legacy unscoped `ol-pwa-shell-v1..v5` caches.
+    if (!base && /^ol-pwa-shell-v\d+$/.test(k)) return true;
+    return false;
+  });
+}
+
+/**
+ * Fail-closed scope check: returns true ONLY when a SW registration's scope belongs
+ * to the current OpenList `base_path`, never touching sibling apps on the same origin.
+ */
+export function belongsToCurrentAppScope(reg: Pick<ServiceWorkerRegistration, "scope">): boolean {
+  try {
+    if (!reg || typeof reg.scope !== "string" || !reg.scope.trim()) return false;
+    const origin = window.location.origin;
+    if (!origin || origin === "null") return false;
     const base = normalizedBasePath();
-    const origin = window.location.origin || "http://localhost";
     const expectedScope = new URL(`${base || ""}/`, origin).pathname;
-    const scopePath = new URL(reg.scope, origin).pathname;
+    const parsedScope = new URL(reg.scope, origin);
+    if (parsedScope.origin !== origin) return false;
+    const scopePath = parsedScope.pathname;
     if (base) {
-      return scopePath === expectedScope || scopePath.startsWith(expectedScope);
+      const bareScope = expectedScope.slice(0, -1);
+      return scopePath === expectedScope || scopePath === bareScope || scopePath.startsWith(expectedScope);
     }
     // Root deployment (`base === ""`): unregister root-scoped or `__ol_pwa__` SWs without killing sibling subpath apps (e.g. `/blog/`).
     return scopePath === "/" || scopePath.startsWith("/__ol_pwa__/");
   } catch {
-    return true;
+    return false;
+  }
+}
+
+/**
+ * Resolve a safe, same-origin registration scope aligned with `base_path` so registration
+ * and `unregisterScopedServiceWorkers()` never drift apart. Returns `null` if invalid/cross-origin.
+ */
+export function resolveSwScope(
+  swUrl: string,
+  base = normalizedBasePath(),
+  swAllowedHeader?: string | null,
+): string | null {
+  try {
+    const origin = window.location.origin;
+    if (!origin || origin === "null") return null;
+    const resolved = new URL(swUrl, window.location.href);
+    if (resolved.origin !== origin) return null;
+    const expectedScope = new URL(`${base || ""}/`, origin).pathname;
+    const scriptDir = resolved.pathname.slice(0, resolved.pathname.lastIndexOf("/") + 1) || "/";
+
+    let allowedScope = "";
+    if (swAllowedHeader && swAllowedHeader.trim()) {
+      const parsedAllowed = new URL(swAllowedHeader.trim(), origin);
+      if (parsedAllowed.origin === origin) {
+        allowedScope = parsedAllowed.pathname.endsWith("/") ? parsedAllowed.pathname : `${parsedAllowed.pathname}/`;
+      }
+    }
+
+    if (base) {
+      if (scriptDir === expectedScope || scriptDir.startsWith(expectedScope)) {
+        return allowedScope === expectedScope ? expectedScope : scriptDir;
+      }
+      if (expectedScope.startsWith(scriptDir)) return expectedScope;
+      if (allowedScope && (allowedScope === expectedScope || expectedScope.startsWith(allowedScope))) {
+        return expectedScope;
+      }
+      return null;
+    }
+
+    if (allowedScope === "/") return "/";
+    if (scriptDir === "/" || scriptDir.startsWith("/__ol_pwa__/")) return scriptDir;
+    return null;
+  } catch {
+    return null;
   }
 }
 
 /**
  * Scoped Service Worker rollback (`swUrl: "unregister"`).
  * Exported so `main.ts` can execute rollback even when `modules.pwa` is disabled,
- * and cleans up `ol-pwa-shell-*` Cache Storage entries left by our SW.
+ * and cleans up only this deployment's `ol-pwa-shell-*` Cache Storage entries.
  */
 export async function unregisterScopedServiceWorkers(): Promise<void> {
   const markUnregistered = (): void => {
@@ -224,22 +330,35 @@ export async function unregisterScopedServiceWorkers(): Promise<void> {
     await Promise.all(regs.map((reg) => reg.unregister()));
     if ("caches" in window) {
       const keys = await window.caches.keys();
-      await Promise.all(keys.filter((k) => k.startsWith("ol-pwa-shell-")).map((k) => window.caches.delete(k)));
+      await Promise.all(selectScopedCacheKeys(keys).map((k) => window.caches.delete(k)));
     }
+    waitingWorker = null;
+    delete document.documentElement.dataset.olSwUpdate;
+    if (mounted) publishState();
     markUnregistered();
   } catch {
     /* ignore */
   }
 }
 
-async function probeAndRegisterServiceWorker(swUrl: string, epoch: number, onCleanup: (fn: () => void) => void): Promise<void> {
+async function probeAndRegisterServiceWorker(
+  swUrl: string,
+  epoch: number,
+  onCleanup: (fn: () => void) => void,
+): Promise<void> {
   if (!window.isSecureContext || !("serviceWorker" in navigator)) {
     if (mounted && epoch === mountEpoch) document.documentElement.dataset.olSw = "unavailable";
     return;
   }
 
   try {
-    const res = await fetch(swUrl, { method: "HEAD", cache: "no-store" });
+    const resolved = new URL(swUrl, window.location.href);
+    if (resolved.origin !== window.location.origin) {
+      if (mounted && epoch === mountEpoch) document.documentElement.dataset.olSw = "unavailable";
+      return;
+    }
+
+    const res = await fetch(resolved.href, { method: "HEAD", cache: "no-store" });
     if (!mounted || epoch !== mountEpoch) return;
     const contentType = (res.headers.get("content-type") || "").toLowerCase();
     if (!res.ok || !contentType.includes("javascript")) {
@@ -247,11 +366,46 @@ async function probeAndRegisterServiceWorker(swUrl: string, epoch: number, onCle
       return;
     }
 
-    const resolved = new URL(swUrl, window.location.href);
-    const scopeDir = resolved.pathname.slice(0, resolved.pathname.lastIndexOf("/") + 1) || "/";
-    const registration = await navigator.serviceWorker.register(swUrl, { scope: scopeDir });
+    const scopeDir = resolveSwScope(resolved.href, normalizedBasePath(), res.headers.get("service-worker-allowed"));
+    if (!scopeDir) {
+      document.documentElement.dataset.olSw = "unavailable";
+      return;
+    }
+
+    onCleanup(
+      listen(navigator.serviceWorker, "controllerchange", () => {
+        if (reloadingForUpdate) {
+          reloadingForUpdate = false;
+          window.location.reload();
+        } else if (waitingWorker) {
+          waitingWorker = null;
+          delete document.documentElement.dataset.olSwUpdate;
+          publishState();
+        }
+      }),
+    );
+
+    const registration = await navigator.serviceWorker.register(resolved.href, { scope: scopeDir });
     if (!mounted || epoch !== mountEpoch) return;
     document.documentElement.dataset.olSw = "registered";
+
+    const notifyWaiting = (worker: ServiceWorker): void => {
+      if (!mounted || epoch !== mountEpoch) return;
+      waitingWorker = worker;
+      document.documentElement.dataset.olSwUpdate = "ready";
+      publishState();
+      showToast(getPwaRoot(), t("pwa.updateReady"), 12000, {
+        label: t("pwa.updateAction"),
+        onClick: () => {
+          applySwUpdate();
+        },
+      });
+    };
+
+    // Detect an already-waiting SW left over from a previous visit / reload.
+    if (registration.waiting && navigator.serviceWorker.controller) {
+      notifyWaiting(registration.waiting);
+    }
 
     const onUpdateFound = (): void => {
       if (!mounted || epoch !== mountEpoch) return;
@@ -259,8 +413,7 @@ async function probeAndRegisterServiceWorker(swUrl: string, epoch: number, onCle
       if (!installing) return;
       const onStateChange = (): void => {
         if (mounted && epoch === mountEpoch && installing.state === "installed" && navigator.serviceWorker.controller) {
-          document.documentElement.dataset.olSwUpdate = "ready";
-          getBridge().notify("info", t("pwa.updateReady"));
+          notifyWaiting(registration.waiting ?? installing);
         }
       };
       onCleanup(listen(installing, "statechange", onStateChange));
@@ -337,6 +490,8 @@ export function createPwaModule(): ModuleLifecycle {
       if (pair) pair[0].content = pair[1];
     }
     deferredPrompt = null;
+    waitingWorker = null;
+    reloadingForUpdate = false;
     installState = { ...EMPTY_INSTALL };
     installListeners.clear();
   }

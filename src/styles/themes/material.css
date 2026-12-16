@@ -22,18 +22,28 @@ html[data-ol-platform="material"] {
   --ol-ease-spring: cubic-bezier(0.2, 0, 0, 1);
   --ol-duration: 220ms;
 
-  --ol-m3-canvas: color-mix(in srgb, var(--ol-accent) 9%, var(--ol-bg));
-  --ol-m3-surface-1: color-mix(in srgb, var(--ol-accent) 3%, var(--ol-surface));
-  --ol-m3-surface-2: color-mix(in srgb, var(--ol-accent) 9%, var(--ol-surface));
-  --ol-m3-surface-3: color-mix(in srgb, var(--ol-accent) 14%, var(--ol-surface));
-  --ol-m3-on-surface-variant: color-mix(in srgb, var(--ol-text) 68%, transparent);
+  --ol-m3-canvas: var(--ol-bg);
+  --ol-m3-surface-1: var(--ol-surface);
+  --ol-m3-surface-2: var(--ol-surface-elevated);
+  --ol-m3-surface-3: var(--ol-accent-soft);
+  --ol-m3-on-surface-variant: var(--ol-text-muted);
   --ol-card-solid: var(--ol-m3-surface-1);
   --ol-chrome-bg: var(--ol-m3-surface-2);
-  --ol-chrome-bg-translucent: color-mix(in srgb, var(--ol-m3-surface-2) 92%, transparent);
 
   --ol-shadow-card: 0 1px 2px rgba(16, 19, 26, 0.06), 0 3px 10px -4px rgba(16, 19, 26, 0.1);
   --ol-shadow-float: 0 6px 16px rgba(16, 19, 26, 0.18), 0 12px 28px -8px rgba(16, 19, 26, 0.22);
   --ol-shadow-sheet: 0 -8px 32px -8px rgba(16, 19, 26, 0.28);
+}
+
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  html[data-ol-platform="material"] {
+    --ol-m3-canvas: color-mix(in srgb, var(--ol-accent) 9%, var(--ol-bg));
+    --ol-m3-surface-1: color-mix(in srgb, var(--ol-accent) 3%, var(--ol-surface));
+    --ol-m3-surface-2: color-mix(in srgb, var(--ol-accent) 9%, var(--ol-surface));
+    --ol-m3-surface-3: color-mix(in srgb, var(--ol-accent) 14%, var(--ol-surface));
+    --ol-m3-on-surface-variant: color-mix(in srgb, var(--ol-text) 68%, transparent);
+    --ol-chrome-bg-translucent: color-mix(in srgb, var(--ol-m3-surface-2) 92%, transparent);
+  }
 }
 
 html[data-ol-platform="material"]:not([data-ol-wallpaper="true"]) {
@@ -41,7 +51,9 @@ html[data-ol-platform="material"]:not([data-ol-wallpaper="true"]) {
 }
 
 html[data-ol-platform="material"] .header {
+  background: var(--ol-m3-surface-2);
   background: color-mix(in srgb, var(--ol-m3-surface-2) 92%, transparent);
+  border-bottom: 1px solid var(--ol-border);
   border-bottom: 1px solid color-mix(in srgb, var(--ol-accent) 14%, var(--ol-border));
 }
 
@@ -66,6 +78,7 @@ html[data-ol-platform="material"] .ol-pwa-sidebar-toggle {
 
 html[data-ol-platform="material"] :is(.obj-box, :where(.body > div:not(.obj-box):has(.markdown-body))) {
   background-color: var(--ol-m3-surface-1) !important;
+  border: 1px solid var(--ol-border);
   border: 1px solid color-mix(in srgb, var(--ol-accent) 12%, var(--ol-border));
   border-radius: var(--ol-radius-lg);
   box-shadow: var(--ol-shadow-card);
@@ -94,6 +107,7 @@ html[data-ol-platform="material"] :is(.ol-pwa-tabbar-item, .ol-pwa-btn, .nav-lin
 }
 
 html[data-ol-platform="material"] .ol-pwa-tabbar {
+  border-top: 1px solid var(--ol-border);
   border-top: 1px solid color-mix(in srgb, var(--ol-accent) 14%, var(--ol-border));
 }
 
@@ -129,10 +143,10 @@ html[data-ol-platform="material"] .ol-pwa-segmented button {
 }
 
 html[data-ol-platform="material"] .ol-pwa-segmented button:is([aria-pressed="true"], [aria-selected="true"]) {
-  background: var(--ol-accent);
+  background: var(--ol-accent-solid);
   color: var(--ol-accent-fg);
   font-weight: 600;
-  box-shadow: inset 0 0 0 1.5px var(--ol-accent-text);
+  box-shadow: 0 1px 2px rgba(16, 19, 26, 0.16);
 }
 
 html[data-ol-platform="material"] .left-toolbar-box .toolbar-toggle {
@@ -140,7 +154,7 @@ html[data-ol-platform="material"] .left-toolbar-box .toolbar-toggle {
   height: 52px;
   padding: 13px;
   border-radius: 16px;
-  background: var(--ol-accent) !important;
+  background: var(--ol-accent-solid) !important;
   color: var(--ol-accent-fg) !important;
   border-color: transparent !important;
   box-shadow: var(--ol-shadow-float);
@@ -169,10 +183,12 @@ html[data-ol-platform="material"] .ol-pwa-sheet-handle {
 }
 
 html[data-ol-platform="material"] .ol-pwa-sidebar {
+  border-right: 1px solid var(--ol-border);
   border-right: 1px solid color-mix(in srgb, var(--ol-accent) 12%, var(--ol-border));
 }
 
 html[data-ol-platform="material"] .ol-pwa-sidebar-head {
+  border-bottom-color: var(--ol-border);
   border-bottom-color: color-mix(in srgb, var(--ol-accent) 14%, var(--ol-border));
 }
 

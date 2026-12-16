@@ -19,8 +19,17 @@ on:
         default: false
   workflow_dispatch:
     inputs:
+      release_tag:
+        description: "Optional existing tag to publish (e.g. v4.2.10-pwa.13). Empty = reuse HEAD tag or auto-create next tag."
+        required: false
+        type: string
+        default: ""
       publish_npm:
         description: "Also publish to npm (via npm Trusted Publishing OIDC)"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Dry run only (build & verify artifacts without creating tags, Release, Pages, or npm publish)"
         type: boolean
         default: false
 
@@ -51,6 +60,7 @@ jobs:
         id: check
         env:
           INPUT_TAG: ${{ inputs.release_tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           FULL_REF: ${{ github.ref }}
@@ -61,7 +71,11 @@ jobs:
           TAG=""
           AUTO_TAG="false"
 
-          if [ -n "${INPUT_TAG:-}" ]; then
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${DRY_RUN:-false}" = "true" ]; then
+            SHOULD_RELEASE="true"
+            TAG=""
+            AUTO_TAG="false"
+          elif [ -n "${INPUT_TAG:-}" ]; then
             SHOULD_RELEASE="true"
             TAG="${INPUT_TAG}"
           elif [[ "${FULL_REF}" == refs/tags/* ]]; then
@@ -69,7 +83,16 @@ jobs:
             TAG="${REF_NAME}"
           elif [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
             SHOULD_RELEASE="true"
-            TAG=""
+            HEAD_TAG=$(git tag --points-at HEAD "v*-pwa.*" --sort=-version:refname | head -n 1 || true)
+            if [ -n "${HEAD_TAG}" ]; then
+              TAG="${HEAD_TAG}"
+              AUTO_TAG="false"
+              echo "Reusing existing release tag ${TAG} at HEAD for manual dispatch."
+            else
+              TAG=""
+              AUTO_TAG="true"
+              echo "No release tag at HEAD — manual dispatch will mint next tag."
+            fi
           elif [ "${FULL_REF}" = "refs/heads/main" ]; then
             ALREADY_TAGGED=""
             for t in $(git tag -l "v*-pwa.*" --sort=-version:refname); do

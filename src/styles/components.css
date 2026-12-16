@@ -20,6 +20,7 @@
   height: 28px;
   padding: 4px;
   border-radius: 9px;
+  background: var(--ol-accent-soft);
   background: color-mix(in srgb, var(--ol-accent) 9%, transparent);
   box-sizing: border-box;
   flex: 0 0 auto;
@@ -269,6 +270,7 @@ html[data-ol-route="login"] .hope-center > .hope-stack {
     margin: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
+    max-height: 86vh !important;
     max-height: 86dvh !important;
     display: flex !important;
     flex-direction: column !important;
@@ -292,6 +294,7 @@ html[data-ol-route="login"] .hope-center > .hope-stack {
   }
 
   html:not([data-ol-route="manage"]) .hope-drawer__content {
+    max-height: 86vh;
     max-height: 86dvh;
     border-radius: var(--ol-radius-sheet) var(--ol-radius-sheet) 0 0;
   }
@@ -369,6 +372,7 @@ html[data-ol-route="login"] :is(.hope-stack > .hope-box, .hope-vstack) {
 }
 
 html[data-ol-route="media"] .header {
+  border-bottom-color: var(--ol-border-strong);
   border-bottom-color: color-mix(in srgb, var(--ol-accent) 18%, var(--ol-border));
 }
 

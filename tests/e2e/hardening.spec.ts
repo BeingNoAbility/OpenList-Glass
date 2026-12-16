@@ -1,6 +1,18 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const isMobile = (): boolean => test.info().project.name.includes("mobile");
+
+async function openAppearance(page: Page): Promise<void> {
+  const tab = page.locator('.ol-pwa-tabbar-item[data-ol-pwa-tab="appearance"]');
+  if (await tab.isVisible()) {
+    await tab.click();
+  } else {
+    const dock = page.locator('.ol-pwa-launcher [data-ol-action="appearance"]');
+    if (await dock.isVisible()) await dock.click();
+    else await page.keyboard.press("Control+,");
+  }
+  await expect(page.locator(".ol-pwa-drawer")).toHaveAttribute("data-open", "true");
+}
 
 test.describe("chief architect hardening regressions", () => {
   test("allowUserCustomization: false hides customization controls but keeps install card", async ({ page }) => {
@@ -41,8 +53,10 @@ test.describe("chief architect hardening regressions", () => {
     await expect(dialog).toHaveAttribute("data-open", "true");
 
     const kbdTexts = await dialog.locator(".ol-pwa-kbd").allTextContents();
-    // On Linux Chromium test runner, modifier key must be Ctrl, not Cmd.
-    expect(kbdTexts).toContain("Ctrl");
+    // On non-Mac Linux Chromium runner, modifier key must be Ctrl (never inverted to Cmd);
+    // on iOS/WebKit (iPhone 14 emulation), modifier key matches Apple symbol ⌘.
+    const expectMod = test.info().project.name.includes("webkit") ? "⌘" : "Ctrl";
+    expect(kbdTexts).toContain(expectMod);
     expect(kbdTexts).not.toContain("Cmd");
   });
 
@@ -542,8 +556,10 @@ test.describe("chief architect hardening regressions", () => {
   test("recent folders support single-item removal and one-click clear on desktop and mobile", async ({ page }) => {
     await page.goto("/Documents");
     await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
     await page.goto("/Movies");
     await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
 
     if (isMobile()) {
       await page.locator('.ol-pwa-tabbar-item[data-ol-pwa-tab="favorites"]').click();
@@ -855,8 +871,8 @@ test.describe("chief architect hardening regressions", () => {
       // Simulate iOS WebKit hover-first tap (touchstart -> mouseenter opens submenu without synthetic click on Tap 1),
       // then immediately (<100ms) tap a submenu option: Tap 2 must NOT be swallowed!
       await openWithItem.evaluate((el) => {
-        el.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true }));
-        el.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true }));
+        el.dispatchEvent(new Event("touchstart", { bubbles: true, cancelable: true }));
+        el.dispatchEvent(new Event("touchend", { bubbles: true, cancelable: true }));
         el.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false, cancelable: false }));
       });
       await expect(submenu).toBeVisible();
@@ -1151,7 +1167,8 @@ test.describe("chief architect hardening regressions", () => {
     const secondSub = secondTrigger.locator(":scope > .solid-contextmenu__submenu");
 
     if (isMobile()) {
-      const cdp = await page.context().newCDPSession(page);
+      const useCdp = test.info().project.name.includes("chromium");
+      const cdp = useCdp ? await page.context().newCDPSession(page) : null;
       await firstTrigger.tap();
       await expect(firstSub).toBeVisible();
       await firstTrigger.evaluate((el) => {
@@ -1166,7 +1183,15 @@ test.describe("chief architect hardening regressions", () => {
       await expect(page.locator(".solid-contextmenu__submenu")).toHaveCount(1);
 
       // Hybrid real-mouse takeover outside menu must close touch-opened secondSub immediately
-      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2, pointerType: "mouse" });
+      if (cdp) {
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2, pointerType: "mouse" });
+      } else {
+        await page.evaluate(() => {
+          document.body.dispatchEvent(
+            new PointerEvent("pointermove", { bubbles: true, cancelable: true, pointerType: "mouse", clientX: 2, clientY: 2 }),
+          );
+        });
+      }
       await expect(secondSub).toHaveCount(0);
     } else {
       // Hybrid touch+mouse laptop: touch opens firstTrigger + virtual-cursor mouseleave is absorbed, then real mouse moves to (2, 2)
@@ -1292,5 +1317,435 @@ test.describe("chief architect hardening regressions", () => {
       await expect(l2Sub).toHaveCount(0);
       await expect(firstSub).toBeVisible();
     }
+  });
+
+  test("live light/dark switching syncs Hope UI runtime colorMode() signal so native toggle works on first click (media on & off)", async ({
+    page,
+  }) => {
+    // 1. Default mock (media library enabled -> MediaSidebar color-mode toggle fast path):
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-theme", "light");
+
+    await openAppearance(page);
+    await page.locator('.ol-pwa-drawer .ol-pwa-segmented button[data-value="dark"]').click();
+    await expect(page.locator("html")).toHaveAttribute("data-ol-theme", "dark");
+    await expect(page.locator("body")).toHaveClass(/hope-ui-dark/);
+    await page.keyboard.press("Escape");
+
+    // Clicking Hope UI's native toggle ONCE must immediately flip dark -> light (no double-click desync!):
+    // On mobile, MediaSidebar starts collapsed, so expand it first to reach its native color-mode toggle.
+    if (isMobile()) {
+      await page.locator('button[aria-label="media sidebar"]').click();
+      await expect(page.locator('button[aria-label="toggle color mode"]')).toBeVisible();
+    }
+    await page.evaluate(() => {
+      const nativeBtn = document.querySelector('button[aria-label="toggle color mode"]');
+      nativeBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    await expect(page.locator("html")).toHaveAttribute("data-ol-theme", "light");
+    await expect(page.locator("body")).toHaveClass(/hope-ui-light/);
+
+    // 2. Media library disabled -> fallback invisible LocalSettings drawer sync:
+    await page.route("**/api/public/media_status", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ code: 200, message: "success", data: { enabled: false, types: [] } }),
+      }),
+    );
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator('button[aria-label="toggle color mode"]')).toHaveCount(0);
+
+    await openAppearance(page);
+    await page.locator('.ol-pwa-drawer .ol-pwa-segmented button[data-value="dark"]').click();
+    await expect(page.locator("html")).toHaveAttribute("data-ol-theme", "dark");
+    await expect(page.locator("body")).toHaveClass(/hope-ui-dark/);
+    // Transient LocalSettings drawer must clean up with no visible Hope drawer left behind:
+    await expect(page.locator(".hope-drawer__content")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // Open native LocalSettings and click SwitchColorMode ONCE -> flips dark -> light on first click:
+    await page.evaluate(() => {
+      const toggle = document.querySelector(".left-toolbar-box .toolbar-toggle");
+      toggle?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      const tip = document.querySelector('[tips="local_settings"]');
+      tip?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    const hopeDrawer = page.locator(".hope-drawer__content");
+    await expect(hopeDrawer).toBeVisible();
+    await hopeDrawer.evaluate((d) => {
+      const svgs = d.querySelectorAll("svg");
+      svgs[svgs.length - 1]?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    await expect(page.locator("html")).toHaveAttribute("data-ol-theme", "light");
+    await expect(page.locator("body")).toHaveClass(/hope-ui-light/);
+
+    // 3. Deferred reconciliation: OS dark flip while on /@login (media off, colorMode=system) -> SPA navigate to / -> first native toggle click flips dark -> light:
+    await page.evaluate(() => {
+      localStorage.removeItem("ol_pwa_prefs_v1");
+      localStorage.removeItem("hope-ui-color-mode");
+      localStorage.removeItem("ol_pwa_hope_synced");
+    });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/@login");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-theme", "light");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(page.locator("html")).toHaveAttribute("data-ol-theme", "dark");
+    await page.evaluate(() => window.OpenListPlugin?.bus?.emit("to", "/"));
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
+    await expect(page.locator(".hope-drawer__content")).toHaveCount(0);
+    await page.evaluate(() => window.OpenListPlugin?.bus?.emit("tool", "local_settings"));
+    await expect(hopeDrawer).toBeVisible();
+    await hopeDrawer.evaluate((d) => {
+      const svgs = d.querySelectorAll("svg");
+      svgs[svgs.length - 1]?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    await expect(page.locator("html")).toHaveAttribute("data-ol-theme", "light");
+    await expect(page.locator("body")).toHaveClass(/hope-ui-light/);
+  });
+
+  test("read-only guest refresh shows playback guard toast without toolbar flicker and reloads when idle", async ({
+    page,
+  }) => {
+    await page.route("**/api/me", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          code: 200,
+          message: "success",
+          data: { id: 2, username: "guest", base_path: "/", role: [1], disabled: false, permission: 0 },
+        }),
+      }),
+    );
+    await page.route("**/api/fs/list", async (route) => {
+      const res = await route.fetch();
+      const json = (await res.json()) as { code: number; message: string; data: Record<string, unknown> };
+      if (json.data) {
+        json.data.write = false;
+        json.data.write_content_bypass = false;
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(json) });
+    });
+
+    await page.goto("/Documents");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
+
+    // Simulate active audio playback -> refresh must skip hard reload, leave toolbar closed, and inform user via toast:
+    await page.evaluate(() => {
+      const a = document.createElement("audio");
+      Object.defineProperty(a, "paused", { value: false });
+      Object.defineProperty(a, "ended", { value: false });
+      a.id = "test-playing-audio";
+      document.body.appendChild(a);
+    });
+    const beforeOrigin = await page.evaluate(() => performance.timeOrigin);
+    await page.keyboard.press("r");
+    await expect(page.locator(".ol-pwa-toast")).toHaveAttribute("data-open", "true");
+    await expect(page.locator(".left-toolbar")).toHaveCount(0);
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(beforeOrigin);
+
+    // Stop playback -> pressing R as read-only guest actually reloads the directory instead of silent no-op:
+    await page.evaluate(() => document.getElementById("test-playing-audio")?.remove());
+    const navWait = page.waitForEvent("load");
+    await page.keyboard.press("r");
+    await navWait;
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+  });
+
+  test("Lightbox excludes folders named with image extensions, preserves chrome on mobile double-tap zoom, navigates natively without popstate bounce, and handles ImageWithError + deferred download", async ({
+    page,
+  }) => {
+    // 1. Folder named `Album.jpg` inside /Photos must navigate as a folder (never intercepted by Lightbox):
+    await page.route("**/api/fs/list", async (route) => {
+      const body = route.request().postDataJSON() as { path?: string };
+      const res = await route.fetch();
+      const json = (await res.json()) as { code: number; message: string; data?: { content?: unknown[] } };
+      if (body?.path === "/Photos" && json.data && Array.isArray(json.data.content)) {
+        json.data.content = [
+          { name: "Album.jpg", size: 0, is_dir: true, modified: "2026-12-01T00:00:00Z", sign: "", thumb: "", type: 1 },
+          ...json.data.content,
+        ];
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(json) });
+    });
+
+    await page.goto("/Photos");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    const albumFolder = page.locator('.obj-box a.list-item[href*="Album.jpg"]');
+    await expect(albumFolder).toBeVisible();
+    await albumFolder.click();
+    await expect(page.locator(".ol-pwa-lightbox")).toHaveAttribute("data-open", "false");
+    await expect(page).toHaveURL(/\/Photos\/Album\.jpg$/);
+
+    // 2. Deferred download link (stays hidden while /api/fs/get is in flight) + non-root user base_path + openNativePage():
+    await page.unroute("**/api/fs/list");
+    let releaseFsGet: (() => void) | null = null;
+    await page.route("**/api/me", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ code: 200, message: "success", data: { id: 1, username: "alice", base_path: "/alice", role: [2] } }),
+      }),
+    );
+    await page.route("**/api/fs/get", async (route) => {
+      const body = route.request().postDataJSON() as { path?: string };
+      if (body?.path?.endsWith("Sunset.jpg")) {
+        await new Promise<void>((r) => {
+          releaseFsGet = r;
+        });
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ code: 200, message: "success", data: { name: "Sunset.jpg", is_dir: false, size: 12345, sign: "tok123" } }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.goto("/Photos");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator('.obj-box a.list-item[href*="Sunset.jpg"]')).toBeVisible();
+    await page.locator('.obj-box a.list-item[href*="Sunset.jpg"]').click();
+
+    const lb = page.locator(".ol-pwa-lightbox");
+    await expect(lb).toHaveAttribute("data-open", "true");
+    const dl = lb.locator("a.ol-pwa-lb-btn");
+    // While /api/fs/get is still pending, download link MUST be hidden:
+    await expect(dl).toBeHidden();
+    await expect.poll(() => releaseFsGet !== null).toBe(true);
+    releaseFsGet!();
+    // After /api/fs/get resolves with sign-only + user base_path `/alice`, download uses `/d/alice/Photos/Sunset.jpg?sign=tok123`:
+    await expect(dl).toBeVisible();
+    await expect(dl).toHaveAttribute("href", /\/d\/alice\/Photos\/Sunset\.jpg\?sign=tok123$/);
+
+    // 3. Mobile touch double-tap zoom (using real touchscreen taps for WebKit + Chromium compatibility) must NOT hide Lightbox chrome after 320ms:
+    if (isMobile()) {
+      const imgBox = await lb.locator(".ol-pwa-lb-img").boundingBox();
+      expect(imgBox).not.toBeNull();
+      const tx = Math.round(imgBox!.x + imgBox!.width / 2);
+      const ty = Math.round(imgBox!.y + imgBox!.height / 2);
+      await page.touchscreen.tap(tx, ty);
+      await page.waitForTimeout(80);
+      await page.touchscreen.tap(tx, ty);
+      await page.waitForTimeout(500);
+      await expect(lb.locator(".ol-pwa-lb-stage")).toHaveAttribute("data-zoomed", "true");
+      expect(await lb.getAttribute("data-chrome-hidden")).toBeNull();
+    }
+
+    // 3b. Non-root user base_path `/alice` still applies when /api/fs/get returns neither raw_url nor sign:
+    await page.keyboard.press("Escape");
+    await expect(lb).toHaveAttribute("data-open", "false");
+    await page.unroute("**/api/fs/get");
+    const unsignedDirectReqs: string[] = [];
+    const onReq = (req: import("@playwright/test").Request) => {
+      if (req.url().includes("/d/")) unsignedDirectReqs.push(req.url());
+    };
+    page.on("request", onReq);
+    await page.route("**/api/fs/get", async (route) => {
+      const body = route.request().postDataJSON() as { path?: string };
+      if (body?.path?.endsWith("Sunset.jpg")) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ code: 200, message: "success", data: { name: "Sunset.jpg", is_dir: false, size: 12345 } }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await page.locator('.obj-box a.list-item[href*="Sunset.jpg"]').click();
+    await expect(lb).toHaveAttribute("data-open", "true");
+    await expect.poll(() => unsignedDirectReqs.some((u) => u.includes("/d/alice/Photos/Sunset.jpg"))).toBe(true);
+    page.off("request", onReq);
+
+    // 4. Open file details button (openNativePage) navigates cleanly after history.back() without bouncing back:
+    await page.unroute("**/api/fs/get");
+    await lb.locator(".ol-pwa-lb-actions button").nth(2).click();
+    await expect(lb).toHaveAttribute("data-open", "false");
+    await expect(page).toHaveURL(/\/Photos\/Sunset\.jpg$/);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/\/Photos\/Sunset\.jpg$/);
+    await expect(page.locator("html")).toHaveAttribute("data-ol-route", "file");
+
+    // 5. ImageWithError unmounted <img> fallback in Image View (tile has only data-index + fallback <svg>):
+    // In mock /Photos, index 0 is folder `Wallpapers`, index 1 is `Mountains.png`.
+    await page.goto("/Photos");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
+    await page.evaluate(() => {
+      const box = document.querySelector(".obj-box")!;
+      box.replaceChildren();
+      const tile = document.createElement("div");
+      tile.className = "image-item viselect-item";
+      tile.setAttribute("data-index", "1");
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      tile.appendChild(svg);
+      box.appendChild(tile);
+    });
+    await page.locator(".obj-box .image-item").first().click();
+    await expect(lb).toHaveAttribute("data-open", "true");
+    await expect(lb.locator(".ol-pwa-lb-title")).toHaveText("Mountains.png");
+    await expect(lb.locator(".ol-pwa-lb-img")).toHaveAttribute("src", /\/p\/Photos\/Mountains\.png/);
+    await page.keyboard.press("Escape");
+  });
+
+  test("dynamic media entry respects non-video media_status types, desktop MusicPlayer aligns left:0, sticky .nav stays below chrome, and sort/view switch avoids /api/fs/dirs refetch", async ({
+    page,
+  }) => {
+    await page.route("**/api/public/media_status", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ code: 200, message: "success", data: { enabled: true, types: ["book"] } }),
+      }),
+    );
+    let dirsCount = 0;
+    await page.route("**/api/fs/dirs", async (route) => {
+      dirsCount += 1;
+      await route.continue();
+    });
+
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await expect(page.locator(".obj-box .list-item").first()).toBeVisible();
+
+    // Sticky .nav z-index <= 35 and ::after hidden:
+    const navStyles = await page.evaluate(() => {
+      const nav = document.querySelector(".nav")!;
+      return { zIndex: getComputedStyle(nav).zIndex, afterDisplay: getComputedStyle(nav, "::after").display };
+    });
+    expect(navStyles.zIndex).toBe("35");
+    expect(navStyles.afterDisplay).toBe("none");
+
+    if (!isMobile()) {
+      // Desktop MusicPlayer inline left:216px must be normalized to left:0 when native sidebar is hidden:
+      await page.evaluate(() => {
+        const bar = document.createElement("div");
+        bar.id = "mock-music-player";
+        bar.setAttribute("style", "position:fixed;bottom:0;right:0;z-index:150;left:216px;height:64px;");
+        document.body.appendChild(bar);
+      });
+      await expect(page.locator("#mock-music-player")).toHaveAttribute("data-ol-music-bar", "true");
+      const leftPx = await page.locator("#mock-music-player").evaluate((el) => getComputedStyle(el).left);
+      expect(leftPx).toBe("0px");
+
+      // Sorting & switching List <-> Grid view must NOT trigger extra /api/fs/dirs fetches:
+      await expect(page.locator('.ol-pwa-sidebar-tree .ol-pwa-sidebar-item[data-path="/Documents"]')).toBeVisible();
+      const beforeSwitchDirs = dirsCount;
+      // Sort by Name column descending:
+      await page.locator(".list > .title p, .list > .title span").first().click();
+      await page.waitForTimeout(150);
+      expect(dirsCount).toBe(beforeSwitchDirs);
+      // Switch List -> Grid via native Hope UI layout menu:
+      const layoutSwitcher = page.locator('[aria-label="switch layout"]').first();
+      await layoutSwitcher.click();
+      await page.locator('.hope-menu__content [role="menuitem"]', { hasText: /grid/i }).first().click();
+      await expect(page.locator(".obj-box .grid-item").first()).toBeVisible();
+      await page.waitForTimeout(200);
+      expect(dirsCount).toBe(beforeSwitchDirs);
+
+      // Clicking Media entry in sidebar navigates to /@media/books (NOT hardcoded /@media/video):
+      await page.locator(".ol-pwa-sidebar-item", { hasText: /Media|媒体库/ }).first().click();
+      await expect(page).toHaveURL(/\/@media\/books$/);
+    } else {
+      await page.locator('.ol-pwa-tabbar-item[data-ol-pwa-tab="media"]').click();
+      await expect(page).toHaveURL(/\/@media\/books$/);
+    }
+  });
+
+  test("tablet 900px viewport mounts overlay drawer sidebar toggled by Ctrl+B & Escape, appearanceDrawer:false decouples bottom-nav & desktop dock, Reset keeps focus, and destroy() disables theme stylesheet", async ({
+    browser,
+    page,
+  }) => {
+    // 1. Tablet 900x800 overlay drawer sidebar:
+    if (!isMobile()) {
+      const tabCtx = await browser.newContext({ viewport: { width: 900, height: 800 }, ignoreHTTPSErrors: true });
+      const tabPage = await tabCtx.newPage();
+      await tabPage.goto("http://127.0.0.1:4173/");
+      await expect(tabPage.locator("html")).toHaveAttribute("data-ol-ready", "true");
+      const sb = tabPage.locator(".ol-pwa-sidebar");
+      await expect(sb).toHaveAttribute("data-mode", "drawer");
+      await expect(sb).toHaveAttribute("data-open", "false");
+      await expect(tabPage.locator(".ol-pwa-sidebar-toggle")).toHaveAttribute("data-visible", "true");
+
+      // On tablet 900px browsing routes, native 216px MediaSidebar must stay hidden & MusicPlayer aligns left:0:
+      const tabletMedia = await tabPage.evaluate(() => {
+        const aside = document.querySelector("#root > div > aside");
+        const mediaBtn = document.querySelector('.header-left button[aria-label="media sidebar"]');
+        const bar = document.createElement("div");
+        bar.id = "tablet-music-bar";
+        bar.setAttribute("style", "position:fixed;bottom:0;right:0;z-index:150;left:216px;height:64px;");
+        document.body.appendChild(bar);
+        return {
+          asideDisplay: aside ? getComputedStyle(aside).display : "none",
+          mediaBtnDisplay: mediaBtn ? getComputedStyle(mediaBtn).display : "none",
+        };
+      });
+      expect(tabletMedia.asideDisplay).toBe("none");
+      expect(tabletMedia.mediaBtnDisplay).toBe("none");
+      await expect(tabPage.locator("#tablet-music-bar")).toHaveAttribute("data-ol-music-bar", "true");
+      expect(await tabPage.locator("#tablet-music-bar").evaluate((el) => getComputedStyle(el).left)).toBe("0px");
+
+      await tabPage.keyboard.press("Control+b");
+      await expect(sb).toHaveAttribute("data-open", "true");
+      await expect(sb).toHaveAttribute("role", "dialog");
+      await tabPage.keyboard.press("Escape");
+      await expect(sb).toHaveAttribute("data-open", "false");
+      await tabCtx.close();
+    }
+
+    // 2. modules.appearanceDrawer: false removes dead Style tab on mobile & preserves Favorites/More dock on desktop:
+    await page.addInitScript(() => {
+      window.OPENLIST_PWA_CONFIG = { modules: { appearanceDrawer: false } };
+    });
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    if (isMobile()) {
+      await expect(page.locator('.ol-pwa-tabbar-item[data-ol-pwa-tab="appearance"]')).toHaveCount(0);
+      await expect(page.locator('.ol-pwa-tabbar-item[data-ol-pwa-tab="favorites"]')).toBeVisible();
+    } else {
+      await expect(page.locator(".ol-pwa-launcher")).toHaveAttribute("data-visible", "true");
+      await expect(page.locator('.ol-pwa-launcher [data-ol-action="appearance"]')).toBeHidden();
+      await expect(page.locator('.ol-pwa-launcher [data-ol-action="more"]')).toBeVisible();
+    }
+
+    // 3. Appearance Drawer Reset retains focus on Reset button, Material 3 default blue uses accessible white fg, and destroy() disables theme <link>:
+    const ctx = await browser.newContext({
+      viewport: isMobile() ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+      hasTouch: isMobile(),
+      isMobile: isMobile(),
+      ignoreHTTPSErrors: true,
+    });
+    const p2 = await ctx.newPage();
+    await p2.addInitScript(() => {
+      window.OPENLIST_PWA_CONFIG = { platform: "material" };
+    });
+    await p2.goto("http://127.0.0.1:4173/");
+    await expect(p2.locator("html")).toHaveAttribute("data-ol-ready", "true");
+    await openAppearance(p2);
+
+    // Default #1890ff blue on Material 3 active segmented control uses crisp white text (#ffffff):
+    const activeSeg = p2.locator('.ol-pwa-drawer .ol-pwa-segmented button[data-value="material"]');
+    await expect(activeSeg).toHaveCSS("color", "rgb(255, 255, 255)");
+
+    const resetBtn = p2.locator('.ol-pwa-drawer button[data-ol-reset="true"]');
+    await resetBtn.focus();
+    await resetBtn.click();
+    await expect(resetBtn).toBeFocused();
+
+    // destroy() must disable theme <link> stylesheet so stock OpenList styling returns cleanly:
+    await p2.evaluate(() => window.OpenListPWA?.destroy());
+    const disabledState = await p2.evaluate(() => {
+      const link = document.querySelector<HTMLLinkElement>('link[rel="stylesheet"][href*="openlist-pwa"]');
+      return Boolean(link?.disabled);
+    });
+    expect(disabledState).toBe(true);
+    await ctx.close();
   });
 });

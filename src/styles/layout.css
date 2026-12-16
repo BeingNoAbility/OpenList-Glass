@@ -86,6 +86,7 @@ html[data-ol-standalone="true"] body {
 }
 
 .nav {
+  z-index: 35 !important;
   background: transparent !important;
   box-shadow: none !important;
   display: flex;
@@ -104,6 +105,10 @@ html[data-ol-standalone="true"] body {
   padding: 5px 4px;
   mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
+}
+
+.nav::after {
+  display: none !important;
 }
 
 .nav::-webkit-scrollbar {
@@ -160,13 +165,12 @@ html[data-ol-standalone="true"] body {
     padding-left: 0;
     transition: padding-left var(--ol-duration) var(--ol-ease-spring);
   }
+}
 
-  html[data-ol-sidebar="closed"]:is([data-ol-route="home"], [data-ol-route="file"]) .header > .header-left,
-  html[data-ol-sidebar="closed"][data-ol-header-pad="true"]:is([data-ol-route="home"], [data-ol-route="file"]) .header-left {
-    padding-inline-start: var(--ol-header-pad, 48px) !important;
-    transition: padding-inline-start var(--ol-duration) var(--ol-ease-spring);
-  }
-
+@media (min-width: 768.02px) {
+  /* Both tablet drawer (769-1119px) and desktop docked (>=1120px) sidebars replace
+     OpenList's native 216px MediaSidebar on browsing routes, so hide it cleanly and
+     reset MusicPlayer's inline left:216px across the full >=768.02px range. */
   html[data-ol-sidebar]:is([data-ol-route="home"], [data-ol-route="file"])
     :is(
       #root > div > aside,
@@ -176,9 +180,17 @@ html[data-ol-standalone="true"] body {
     ) {
     display: none !important;
   }
-}
 
-@media (min-width: 769px) {
+  html[data-ol-sidebar]:is([data-ol-route="home"], [data-ol-route="file"]) [data-ol-music-bar="true"] {
+    left: 0 !important;
+  }
+
+  html[data-ol-sidebar="closed"]:is([data-ol-route="home"], [data-ol-route="file"]) .header > .header-left,
+  html[data-ol-sidebar="closed"][data-ol-header-pad="true"]:is([data-ol-route="home"], [data-ol-route="file"]) .header-left {
+    padding-inline-start: var(--ol-header-pad, 48px) !important;
+    transition: padding-inline-start var(--ol-duration) var(--ol-ease-spring);
+  }
+
   html[data-ol-music-bar="visible"] .center-toolbar {
     bottom: calc(16px + var(--ol-music-bar-offset)) !important;
   }
@@ -190,6 +202,7 @@ html[data-ol-standalone="true"] body {
 
 @media (max-width: 768px) {
   .body {
+    min-height: calc(100vh - var(--ol-header-h) - var(--ol-tabbar-h) - var(--ol-safe-bottom) - 118px) !important;
     min-height: calc(100dvh - var(--ol-header-h) - var(--ol-tabbar-h) - var(--ol-safe-bottom) - 118px) !important;
     padding-bottom: var(--ol-space-4);
   }
@@ -242,6 +255,7 @@ html[data-ol-wallpaper="true"]
 
 :is(html[data-ol-wallpaper="true"], html[data-ol-platform][data-ol-wallpaper="true"])
   :is(.obj-box, :where(.body > div:not(.obj-box):has(.markdown-body))) {
+  background-color: var(--ol-chrome-bg-translucent) !important;
   background-color: color-mix(in srgb, var(--ol-surface) 86%, transparent) !important;
 }
 

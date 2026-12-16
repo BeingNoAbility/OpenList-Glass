@@ -41,6 +41,7 @@ html[data-ol-platform="fluent"] :is(.ol-pwa-tabbar, .ol-pwa-sidebar) {
 }
 
 html[data-ol-platform="fluent"] .header {
+  background: var(--ol-chrome-bg-translucent);
   background: color-mix(in srgb, var(--ol-chrome-bg) 84%, transparent);
   border-bottom: 1px solid var(--ol-border);
 }
@@ -62,6 +63,7 @@ html[data-ol-platform="fluent"] .ol-pwa-sidebar-toggle {
 }
 
 html[data-ol-platform="fluent"] :is(.obj-box, :where(.body > div:not(.obj-box):has(.markdown-body))) {
+  background-color: var(--ol-surface) !important;
   background-color: color-mix(in srgb, var(--ol-surface) 92%, transparent) !important;
   border-radius: var(--ol-radius-lg);
   border: 1px solid var(--ol-border);
@@ -69,6 +71,7 @@ html[data-ol-platform="fluent"] :is(.obj-box, :where(.body > div:not(.obj-box):h
 }
 
 html[data-ol-platform="fluent"] .list > .title {
+  background: var(--ol-surface-hover);
   background: color-mix(in srgb, var(--ol-surface-hover) 80%, transparent);
   border-radius: var(--ol-radius-sm);
   padding-inline: 10px;
@@ -87,6 +90,7 @@ html[data-ol-platform="fluent"] .list-item:hover {
 
 html[data-ol-platform="fluent"] .list-item.selected {
   background: var(--ol-accent-soft);
+  border-color: var(--ol-accent-text);
   border-color: color-mix(in srgb, var(--ol-accent) 32%, transparent);
   box-shadow: inset 3px 0 0 0 var(--ol-accent);
 }
@@ -102,6 +106,7 @@ html[data-ol-platform="fluent"] .grid-item:hover {
 }
 
 html[data-ol-platform="fluent"] .ol-pwa-tabbar {
+  background: var(--ol-chrome-bg-translucent);
   background: color-mix(in srgb, var(--ol-chrome-bg) 90%, transparent);
   border-top: 1px solid var(--ol-border);
 }
@@ -149,6 +154,7 @@ html[data-ol-platform="fluent"] :is(.toolbar-toggle, .left-toolbar) {
 }
 
 html[data-ol-platform="fluent"] .ol-pwa-sheet {
+  background: var(--ol-chrome-bg-translucent);
   background: color-mix(in srgb, var(--ol-chrome-bg) 88%, transparent);
 }
 
@@ -162,6 +168,7 @@ html[data-ol-platform="fluent"] .ol-pwa-launcher .ol-pwa-btn--icon {
 }
 
 html[data-ol-platform="fluent"] .ol-pwa-sidebar {
+  background: var(--ol-chrome-bg-translucent);
   background: color-mix(in srgb, var(--ol-chrome-bg) 82%, transparent);
   border-right: 1px solid var(--ol-border);
 }

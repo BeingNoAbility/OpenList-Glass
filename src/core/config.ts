@@ -1,4 +1,4 @@
-import { lsGet, lsSet } from "./dom-root";
+import { emitSet, lsGet, lsSet } from "./dom-root";
 import {
   DEFAULT_CONFIG,
   DEFAULT_PREFS,
@@ -20,6 +20,7 @@ import {
 
 /** Records the value auto-written to `hope-ui-color-mode` while in `"system"` mode. */
 export const HOPE_AUTO_SYNC_KEY = "ol_pwa_hope_synced";
+export const HOPE_COLOR_MODE_KEY = "hope-ui-color-mode";
 
 type PrefsListener = (prefs: UserPreferences) => void;
 
@@ -44,7 +45,7 @@ function isColorMode(value: unknown): value is ColorModePreference {
 }
 
 function clampNum(value: unknown, min: number, max: number, fallback: number, round = false): number {
-  const n = typeof value === "number" ? value : Number(value);
+  const n = value == null || value === "" ? NaN : Number(value);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, round ? Math.round(n) : n)) : fallback;
 }
 
@@ -117,8 +118,13 @@ function sanitizePrefs(source: Partial<UserPreferences>, base: UserPreferences):
     backdrop: oneOf(source.backdrop, BACKDROPS, base.backdrop),
     gesturesEnabled: asBoolean(source.gesturesEnabled, base.gesturesEnabled),
     desktopSidebarOpen: asBoolean(source.desktopSidebarOpen, base.desktopSidebarOpen),
-    desktopSidebarWidth:
-      source.desktopSidebarWidth === undefined ? base.desktopSidebarWidth : clampNum(source.desktopSidebarWidth, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH, DEFAULT_PREFS.desktopSidebarWidth, true),
+    desktopSidebarWidth: clampNum(
+      source.desktopSidebarWidth,
+      SIDEBAR_MIN_WIDTH,
+      SIDEBAR_MAX_WIDTH,
+      base.desktopSidebarWidth,
+      true,
+    ),
   };
 }
 
@@ -140,7 +146,7 @@ function defaultPrefsForSite(): UserPreferences {
  * ignoring values that were auto-written by our own `"system"` color-mode sync.
  */
 export function readLegacyHopeColorMode(): "light" | "dark" | null {
-  const raw = lsGet("hope-ui-color-mode");
+  const raw = lsGet(HOPE_COLOR_MODE_KEY);
   return (raw === "light" || raw === "dark") && lsGet(HOPE_AUTO_SYNC_KEY) !== raw ? raw : null;
 }
 
@@ -160,13 +166,7 @@ export function getUserPrefs(): UserPreferences {
 function commitPrefs(next: UserPreferences): UserPreferences {
   cachedPrefs = next;
   lsSet(PREFS_STORAGE_KEY, JSON.stringify(next));
-  for (const fn of listeners) {
-    try {
-      fn(next);
-    } catch {
-      /* ignore */
-    }
-  }
+  emitSet(listeners, next);
   return next;
 }
 

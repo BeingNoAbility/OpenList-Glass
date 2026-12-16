@@ -4,7 +4,7 @@
 > 只需在后台粘贴 **2 行代码**，无需改动服务器后端：自动根据访客设备切换 **苹果 / 安卓 / Windows** 风格界面，内置流畅相册看图灯箱、手机单手底部导航、电脑左侧目录树与桌面/手机应用安装支持。
 
 <p align="center">
-  <b>~40 KB gzip</b> · 适用 OpenList ≥ 4.2.9 · 免改后端 · 2 行代码即装即用 · 删掉即可恢复原样 · MIT
+  <b>~48 KB gzip</b> · 适用 OpenList ≥ 4.2.9 · 免改后端 · 2 行代码即装即用 · 删掉即可恢复原样 · MIT
 </p>
 
 <p align="center">
@@ -25,11 +25,11 @@
 
 适用版本：**OpenList ≥ 4.2.9**（推荐 4.2.10 及以上）。
 
-打开 OpenList 管理后台 → **设置 → 全局 → 自定义头部**，粘贴以下两行并保存（建议保留具体版本号如 `@1.1.3`，日常使用更稳定）：
+打开 OpenList 管理后台 → **设置 → 全局 → 自定义头部**，粘贴以下两行并保存（建议保留具体版本号如 `@1.2.0`，日常使用更稳定）：
 
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.3/dist/openlist-pwa.min.css">
-<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.1.3/dist/openlist-pwa.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openlist-glass@1.2.0/dist/openlist-pwa.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/openlist-glass@1.2.0/dist/openlist-pwa.min.js"></script>
 ```
 
 <details>
@@ -74,13 +74,13 @@
 ### 3. 手机单手好操作，电脑大屏高效率
 
 - **手机端**：常用功能（返回上级、搜索、收藏与最近访问、外观设置）集中在拇指一触即达的底部悬浮栏，往下滑文件时自动收起不挡视线，听歌时自动避让底部播放条；原本偏小的弹窗自动变成顺手的底部抽屉，支持直接下拉关闭与下拉刷新。把网盘添加到手机主屏幕后，还能使用左边缘侧滑返回。
-- **电脑与平板端**：宽屏左侧提供**可自由拉宽/收起的目录树、收藏夹与最近访问目录**，跨层级找文件夹不必一层层后退；右下角将「收藏、外观、原生更多工具」整合成清爽的一体化悬浮栏；几百上千个文件的大目录滚动依然轻快，还贴心配备了常用键盘快捷键（在页面按 `Shift + ?` 即可查看快捷键清单）。
+- **电脑与平板端**：宽屏（≥ 1120 px）左侧常驻**可自由拉宽/收起的目录树、收藏夹与最近访问**，平板等中等视口（769–1119 px）支持呼出式抽屉侧栏与 `Ctrl/Cmd + B` 快捷切换；右下角将「收藏、外观、原生更多工具」整合成清爽的一体化悬浮栏；几百上千个文件的大目录滚动依然轻快，还贴心配备了常用键盘快捷键（在页面按 `Shift + ?` 即可查看快捷键清单）。
 - **中英双语自动切换**：自动跟随 OpenList 或浏览器语言显示简体中文或英文，站长也可固定为指定语言。
 
 ### 4. 可安装到手机主屏幕与电脑桌面
 
 - **开箱即用**：无需改反代，手机和电脑浏览器就能获得贴心的「安装应用 / 添加到主屏幕」图文引导，顶部状态栏颜色随亮暗模式自动融合。
-- **进阶离线秒开（可选）**：如果你使用 Nginx 或 Caddy 反代，可以把 Release 中的 `optional-pwa-kit.tar.gz` 解压到独立的静态目录（如 `/opt/openlist/pwa-assets`，**注意不要放进存放 `config.json` 和数据库的 `data` 目录**），套用 [deploy/nginx-pwa.conf](./deploy/nginx-pwa.conf) 或 [deploy/caddy-pwa.conf](./deploy/caddy-pwa.conf) 后开启 `swUrl: "/sw.js"`，即可获得断网友好提示页与更快的二次打开速度；日后想关掉时，在 [配置生成器](https://beingnoability.github.io/OpenList-Glass/#generator) 点一下「一键回滚 `unregister`」即可干干净净清理完毕。
+- **进阶离线秒开（可选）**：如果你使用 Nginx 或 Caddy 反代，可以把 Release 中的 `optional-pwa-kit.tar.gz` 解压到独立的静态目录（如 `/opt/openlist/pwa-assets`，**注意不要放进存放 `config.json` 和数据库的 `data` 目录**），套用 [deploy/nginx-pwa.conf](./deploy/nginx-pwa.conf) 或 [deploy/caddy-pwa.conf](./deploy/caddy-pwa.conf) 后开启 `swUrl: "/sw.js"`，即可获得断网友好提示页与更快的二次打开速度；检测到新版本时提示条支持一键激活刷新。日后想彻底关掉时，在 [配置生成器](https://beingnoability.github.io/OpenList-Glass/#generator) 直接点击「一键回滚 `unregister`」并在反代把 `/sw.js` 改为返回 `410` 即可干干净净下线，不会残留旧版缓存。
 
 ---
 
@@ -144,13 +144,16 @@
   完全不用，直接粘贴同样的 2 行代码就能自动识别二级目录。只有当你额外配置了反代离线缓存（`swUrl`）时，才需要把路径写成 `"/pan/sw.js"`，它也只会管 `/pan/` 目录，不会影响你同域名下的其他网站。
 
 - **家里人或同事共用一台电脑切换不同账号，收藏夹和最近访问会串在一起吗？**
-  不会。不同登录账号的收藏夹和最近访问记录是彼此分开保存的，而且退出登录时会自动清空本地浏览记录，保护隐私。想把调乱的外观改回初始状态，点外观面板最下面的「恢复默认外观」即可。
+  不会。收藏夹按稳定账号身份与子路径彼此隔离保存——同一账号会话过期重新登录后仍会保留自己的收藏，不会误删，同时对访客与其他账号完全不可见；最近访问目录则会在退出登录或切换账号时自动清空，保护共用设备隐私。想把调乱的外观改回初始状态，点外观面板最下面的「恢复默认外观」即可。
 
 - **在家里局域网用 `http://192.168.x.x:5244` 访问能正常用吗？**
   三套皮肤、看图灯箱、电脑目录树、手机底部导航栏都能完整正常使用。只是浏览器本身规定只有配好正式 HTTPS 证书的网址才能弹出「安装到桌面/主屏幕」按钮。纯内网环境下建议把 `openlist-pwa.min.css` 和 `openlist-pwa.min.js` 下载到本地使用，断外网也能秒开。
 
 - **旧手机或低配轻薄本觉得毛玻璃效果有点吃力怎么办？**
-  访客可以在外观面板里关掉动态效果，或者站长在上面的配置里加上 `glassStrength: "subtle"`（轻柔）或 `glassStrength: "off"`（关闭毛玻璃），流畅度立竿见影。
+  访客可在外观面板将「背景氛围」切为 **纯色**（或开启系统的「减弱动态效果」）；站长也可在配置中设置 `glassStrength: "subtle"`（轻柔）或 `glassStrength: "off"`（关闭毛玻璃，且 `backdropMotion` 默认已关闭），流畅度立竿见影。
+
+- **支持哪些浏览器版本？**
+  完整视觉体验建议 **Chrome / Edge ≥ 111、Safari / iOS ≥ 16.4、Firefox ≥ 113**；同时已为不支持 `color-mix()`、`dvh` 或 `inert` 的旧版浏览器提供纯色表面、`vh` 高度与折叠侧栏可见性降级回退。
 
 ---
 

@@ -8,13 +8,14 @@
  *
  * Hard rules:
  *   - Never cache API, download, auth, share or streaming endpoints.
- *   - Never touch requests carrying a Range header.
- *   - Never cache non-GET, cross-origin, or SPA fallback `text/html` responses on static paths.
+ *   - Never touch requests carrying a Range or Authorization header.
+ *   - Never cache non-GET, cross-origin, redirected, or SPA fallback `text/html` responses on static paths.
+ *   - Scope cache names per deployment `scopeBasePath()` so multi-subpath instances never collide.
  *   - Keep navigations strictly network-first with clean offline.html fallback.
  *   - Cap static asset cache entries so Cache Storage stays bounded.
  */
 
-const CACHE_VERSION = "ol-pwa-shell-v5";
+const CACHE_SCHEMA_VER = "v6";
 const MAX_STATIC_ENTRIES = 120;
 let unregistered = false;
 
@@ -42,6 +43,15 @@ const NEVER_CACHE_STATIC_PREFIXES = [
   "/static/pdf",
 ];
 
+function fnv1aHex(input) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
 function scopeBasePath() {
   try {
     const scopePath = new URL(self.registration.scope).pathname;
@@ -49,6 +59,23 @@ function scopeBasePath() {
   } catch {
     return "";
   }
+}
+
+function scopeCachePrefix() {
+  const base = scopeBasePath();
+  return base ? `ol-pwa-shell-s-${fnv1aHex(base)}-` : "ol-pwa-shell-root-";
+}
+
+function currentCacheName() {
+  return `${scopeCachePrefix()}${CACHE_SCHEMA_VER}`;
+}
+
+function belongsToThisScopeCache(key) {
+  const prefix = scopeCachePrefix();
+  if (key.startsWith(prefix)) return true;
+  // Root deployment also cleans up legacy unscoped `ol-pwa-shell-v1..v5` caches.
+  if (!scopeBasePath() && /^ol-pwa-shell-v\d+$/.test(key)) return true;
+  return false;
 }
 
 function offlineUrl() {
@@ -77,10 +104,10 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       try {
-        const cache = await caches.open(CACHE_VERSION);
+        const cache = await caches.open(currentCacheName());
         const req = new Request(offlineUrl(), { cache: "reload" });
         const res = await fetch(req);
-        if (res && res.status === 200) {
+        if (res && res.status === 200 && !res.redirected) {
           const body = await res.clone().text();
           // Guard against Go noRoute returning SPA index.html when /offline.html proxy rule is missing.
           if (body.includes("data-ol-offline")) {
@@ -97,13 +124,13 @@ self.addEventListener("install", (event) => {
 self.addEventListener("message", (event) => {
   const type = event.data && event.data.type;
   if (type === "SKIP_WAITING") {
-    void self.skipWaiting();
+    event.waitUntil(self.skipWaiting());
   } else if (type === "OL_PWA_UNREGISTER") {
     unregistered = true;
     event.waitUntil(
       caches
         .keys()
-        .then((keys) => Promise.all(keys.filter((k) => k.startsWith("ol-pwa-shell-")).map((k) => caches.delete(k))))
+        .then((keys) => Promise.all(keys.filter(belongsToThisScopeCache).map((k) => caches.delete(k))))
         .catch(() => undefined),
     );
   }
@@ -112,8 +139,13 @@ self.addEventListener("message", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
+      const activeName = currentCacheName();
       const keys = await caches.keys();
-      await Promise.all(keys.filter((key) => key.startsWith("ol-pwa-shell-") && key !== CACHE_VERSION).map((key) => caches.delete(key)));
+      await Promise.all(
+        keys
+          .filter((key) => belongsToThisScopeCache(key) && key !== activeName)
+          .map((key) => caches.delete(key)),
+      );
       await self.clients.claim();
     })(),
   );
@@ -165,7 +197,8 @@ self.addEventListener("fetch", (event) => {
         try {
           return await fetch(request);
         } catch (err) {
-          const offline = await caches.match(offlineUrl());
+          const cache = await caches.open(currentCacheName());
+          const offline = await cache.match(offlineUrl());
           if (offline) return offline;
           throw err;
         }
@@ -174,34 +207,35 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static assets: stale-while-revalidate with bounded cache size.
-  // Reject Go's `noRoute` 200 text/html SPA fallback so missing chunk hashes never poison Cache Storage.
+  // Static assets: stale-while-revalidate with bounded cache size & waitUntil keepalive.
+  // Reject Go's `noRoute` 200 text/html SPA fallback & redirected responses so cache never poisons.
   if (isStaticAsset(url)) {
+    const cacheKey = currentCacheName();
+    const networkPromise = fetch(request).then(async (response) => {
+      const ct = (response && response.headers ? response.headers.get("content-type") || "" : "").toLowerCase();
+      const cc = response && response.headers ? response.headers.get("cache-control") || "" : "";
+      if (
+        !unregistered &&
+        response &&
+        response.status === 200 &&
+        !response.redirected &&
+        response.type === "basic" &&
+        !ct.includes("text/html") &&
+        !/\b(?:no-store|private)\b/i.test(cc)
+      ) {
+        const cache = await caches.open(cacheKey);
+        await cache.put(request, response.clone()).catch(() => undefined);
+        await trimCache(cache, MAX_STATIC_ENTRIES).catch(() => undefined);
+      }
+      return response;
+    });
+    event.waitUntil(networkPromise.catch(() => undefined));
     event.respondWith(
       (async () => {
-        const cache = await caches.open(CACHE_VERSION);
+        const cache = await caches.open(cacheKey);
         const cached = await cache.match(request);
-        const network = fetch(request)
-          .then((response) => {
-            const ct = (response && response.headers ? response.headers.get("content-type") || "" : "").toLowerCase();
-            const cc = response && response.headers ? response.headers.get("cache-control") || "" : "";
-            if (
-              !unregistered &&
-              response &&
-              response.status === 200 &&
-              response.type === "basic" &&
-              !ct.includes("text/html") &&
-              !/\b(?:no-store|private)\b/i.test(cc)
-            ) {
-              cache
-                .put(request, response.clone())
-                .then(() => trimCache(cache, MAX_STATIC_ENTRIES))
-                .catch(() => undefined);
-            }
-            return response;
-          })
-          .catch(() => cached || Response.error());
-        return cached || network;
+        if (cached) return cached;
+        return networkPromise.catch(() => Response.error());
       })(),
     );
   }

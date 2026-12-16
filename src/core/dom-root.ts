@@ -81,29 +81,17 @@ export function removePwaRoot(): void {
   document.getElementById(PWA_ROOT_ID)?.remove();
 }
 
-export function lsGet(key: string): string | null {
+function tryLs<T>(fn: (s: Storage) => T, fb: T): T {
   try {
-    return window.localStorage.getItem(key);
+    return fn(window.localStorage);
   } catch {
-    return null;
+    return fb;
   }
 }
 
-export function lsSet(key: string, value: string): void {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    /* ignore */
-  }
-}
-
-export function lsDel(key: string): void {
-  try {
-    window.localStorage.removeItem(key);
-  } catch {
-    /* ignore */
-  }
-}
+export const lsGet = (key: string): string | null => tryLs((s) => s.getItem(key), null);
+export const lsSet = (key: string, value: string): void => tryLs((s) => void s.setItem(key, value), undefined);
+export const lsDel = (key: string): void => tryLs((s) => void s.removeItem(key), undefined);
 
 export function listen(
   target: EventTarget,
@@ -124,6 +112,10 @@ export function onDomReady(fn: () => void): () => void {
   return () => {};
 }
 
+export function isVisibleEl(node: Element): boolean {
+  return node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
+}
+
 /** Document-level focus trap so re-rendered child controls can never drop Tab focus behind a modal scrim. */
 export function trapFocus(container: HTMLElement): () => void {
   const SELECTOR = ':is(a[href], button, input, select, textarea, [tabindex]):not([disabled]):not([tabindex="-1"])';
@@ -131,10 +123,7 @@ export function trapFocus(container: HTMLElement): () => void {
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== "Tab" || !container.isConnected) return;
     const focusables = Array.from(container.querySelectorAll<HTMLElement>(SELECTOR)).filter(
-      (node) =>
-        !node.closest("[inert]") &&
-        node.getClientRects().length > 0 &&
-        getComputedStyle(node).visibility !== "hidden",
+      (node) => !node.closest("[inert]") && isVisibleEl(node),
     );
     if (focusables.length === 0) {
       event.preventDefault();
@@ -164,6 +153,29 @@ export function bindClick(target: EventTarget, fn: (ev: MouseEvent) => void): ()
   return listen(target, "click", fn as EventListener);
 }
 
+export function fireClick(node: Element, type = "click"): void {
+  node.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+}
+
+export function emitSet<A extends unknown[]>(set: Iterable<(...args: A) => void>, ...args: A): void {
+  for (const fn of set) {
+    try {
+      fn(...args);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 export function boolStr(v: unknown): "true" | "false" {
   return v ? "true" : "false";
+}
+
+export function fnv1aHex(input: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
 }

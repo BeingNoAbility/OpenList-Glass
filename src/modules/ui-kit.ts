@@ -4,10 +4,12 @@
  */
 
 import { getBridge } from "../core/bridge";
-import { boolStr, el, focusQuiet, getPwaRoot, listen, trapFocus, bindClick } from "../core/dom-root";
+import { boolStr, el, emitSet, focusQuiet, getPwaRoot, isVisibleEl, listen, trapFocus, bindClick } from "../core/dom-root";
 import { icon } from "../core/icons";
+import { detectOsPlatform } from "../core/platform";
 import { getCurrentRoute, hasFolderContainer, onAppDomChange } from "../core/route";
-import { hasVisibleHopeOverlay, query, SELECTORS } from "../core/selectors";
+import * as SELECTORS from "../core/selectors";
+import { hasVisibleHopeOverlay, query } from "../core/selectors";
 
 export type Disposer = () => void;
 
@@ -18,14 +20,7 @@ export function createDisposer(): { add(...items: Disposer[]): void; dispose(): 
       fns.push(...items);
     },
     dispose() {
-      while (fns.length) {
-        const fn = fns.pop();
-        try {
-          fn?.();
-        } catch {
-          /* ignore */
-        }
-      }
+      emitSet(fns.splice(0).reverse());
     },
   };
 }
@@ -124,23 +119,62 @@ export function ensureToastRegion(container: HTMLElement): HTMLElement {
   return toastNode;
 }
 
-export function showToast(container: HTMLElement, message: string, duration = 1800): void {
+export interface ToastAction {
+  label: string;
+  onClick(): void;
+}
+
+function clearToast(): void {
+  window.clearTimeout(toastTimer);
+  toastTimer = 0;
+  if (toastNode) {
+    toastNode.dataset.open = "false";
+    delete toastNode.dataset.actionable;
+    toastNode.replaceChildren();
+  }
+}
+
+export function showToast(
+  container: HTMLElement,
+  message: string,
+  duration = 1800,
+  action?: ToastAction,
+): void {
   const node = ensureToastRegion(container);
-  node.textContent = message;
+  node.replaceChildren(el("span", { class: "ol-pwa-toast-text", text: message }));
+  if (action) {
+    const btn = el("button", {
+      class: "ol-pwa-toast-action",
+      "data-ol-toast-action": "true",
+      text: action.label,
+    });
+    bindClick(btn, () => {
+      action.onClick();
+      clearToast();
+    });
+    node.appendChild(btn);
+    node.dataset.actionable = "true";
+  } else {
+    delete node.dataset.actionable;
+  }
   node.dataset.open = "true";
   window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    if (toastNode) {
-      toastNode.dataset.open = "false";
-      toastNode.textContent = "";
-    }
-  }, duration);
+  toastTimer = window.setTimeout(clearToast, duration);
 }
 
 export function captureFocusSelector(container: HTMLElement): string {
   const a = document.activeElement;
   if (!(a instanceof HTMLElement) || !container.contains(a)) return "";
-  for (const k of ["id", "data-value", "data-fav-tab", "data-fav-path", "data-ol-fav-toggle", "data-ol-recent-clear", "role"]) {
+  for (const k of [
+    "id",
+    "data-value",
+    "data-fav-tab",
+    "data-fav-path",
+    "data-ol-fav-toggle",
+    "data-ol-recent-clear",
+    "data-ol-reset",
+    "role",
+  ]) {
     const v = a.getAttribute(k);
     if (v) return `[${k}="${CSS.escape(v)}"]`;
   }
@@ -217,13 +251,7 @@ export function activateFocusTrap(panel: HTMLElement): Disposer {
     release();
     activeTraps.delete(panel);
     syncBackgroundInert();
-    if (
-      previous &&
-      previous.isConnected &&
-      !previous.closest("[inert]") &&
-      previous.getClientRects().length > 0 &&
-      getComputedStyle(previous).visibility !== "hidden"
-    ) {
+    if (previous && previous.isConnected && !previous.closest("[inert]") && isVisibleEl(previous)) {
       focusQuiet(previous);
     } else if (activeTraps.size === 0) {
       focusQuiet(query<HTMLElement>('[data-visible="true"] button:not([hidden]), button[data-visible="true"], .ol-pwa-sidebar[data-open="true"] button'));
@@ -234,8 +262,7 @@ export function activateFocusTrap(panel: HTMLElement): Disposer {
 /* --------------------------------- helpers -------------------------------- */
 
 export function isMacLike(): boolean {
-  const platform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform;
-  return /mac|iphone|ipad|ipod/i.test(platform || navigator.platform || navigator.userAgent);
+  return detectOsPlatform() === "apple";
 }
 
 export function raf(fn: () => void): number {
@@ -280,15 +307,7 @@ function syncEscapeListener(): void {
 export function pushOverlay(id: string, close: () => void, opts?: { exclusive?: boolean }): void {
   const exclusive = opts?.exclusive ?? true;
   if (exclusive) {
-    for (const entry of overlayStack.slice()) {
-      if (entry.id !== id && entry.exclusive) {
-        try {
-          entry.close();
-        } catch {
-          /* ignore */
-        }
-      }
-    }
+    emitSet(overlayStack.filter((entry) => entry.id !== id && entry.exclusive).map((entry) => entry.close));
   }
   const existingIdx = overlayStack.findIndex((entry) => entry.id === id);
   if (existingIdx >= 0) overlayStack.splice(existingIdx, 1);
@@ -364,6 +383,13 @@ export function attachSheetDragDismiss(
   let startY = 0;
   let dy = 0;
 
+  const reset = (): void => {
+    active = false;
+    dy = 0;
+    sheet.style.transition = "";
+    sheet.style.transform = "";
+  };
+
   const onStart = (event: TouchEvent): void => {
     if (sheet.dataset.form !== "sheet" || sheet.dataset.open !== "true") return;
     if (event.touches.length !== 1) return;
@@ -378,9 +404,7 @@ export function attachSheetDragDismiss(
   const onMove = (event: TouchEvent): void => {
     if (!active || event.touches.length !== 1) return;
     if (inBody && bodyEl && bodyEl.scrollTop > 0) {
-      active = false;
-      dy = 0;
-      sheet.style.transform = "";
+      reset();
       return;
     }
     const dx = event.touches[0].clientX - startX;
@@ -406,11 +430,9 @@ export function attachSheetDragDismiss(
 
   const onEnd = (): void => {
     if (!active) return;
-    active = false;
-    sheet.style.transition = "";
-    sheet.style.transform = "";
-    if (dy >= 84) onDismiss();
-    dy = 0;
+    const moved = dy;
+    reset();
+    if (moved >= 84) onDismiss();
   };
 
   const bindings: Array<[string, EventListener, boolean]> = [

@@ -1,28 +1,38 @@
-import type { ModuleLifecycle, ModuleName } from "../types/config";
+import type { ModuleName } from "../types/config";
 
-type ModuleFactory = () => ModuleLifecycle;
+export type InternalModuleId = ModuleName | "favoritesSheet" | "desktopDock" | "contextMenuFix";
 
-const mounted = new Map<ModuleName, ModuleLifecycle>();
-const factories = new Map<ModuleName, ModuleFactory>();
+export interface ManagedModuleLifecycle {
+  readonly id: InternalModuleId;
+  mount(): void;
+  unmount(): void;
+}
 
-export function registerModule(name: ModuleName, factory: ModuleFactory): void {
+type ModuleFactory = () => ManagedModuleLifecycle;
+
+const mounted = new Map<InternalModuleId, ManagedModuleLifecycle>();
+const factories = new Map<InternalModuleId, ModuleFactory>();
+
+export function registerModule(name: InternalModuleId, factory: ModuleFactory): void {
   factories.set(name, factory);
 }
 
-export function getMountedModule<T extends ModuleLifecycle = ModuleLifecycle>(name: ModuleName): T | undefined {
+export function getMountedModule<T extends ManagedModuleLifecycle = ManagedModuleLifecycle>(
+  name: InternalModuleId,
+): T | undefined {
   return mounted.get(name) as T | undefined;
 }
 
-export function isMounted(name: ModuleName): boolean {
+export function isMounted(name: InternalModuleId): boolean {
   return mounted.has(name);
 }
 
 /** Mount one module; never throws into the host page and rolls back partial DOM on failure. */
-export function mountModule(name: ModuleName): void {
+export function mountModule(name: InternalModuleId): void {
   if (mounted.has(name)) return;
   const factory = factories.get(name);
   if (!factory) return;
-  let instance: ModuleLifecycle | undefined;
+  let instance: ManagedModuleLifecycle | undefined;
   try {
     instance = factory();
     instance.mount();
@@ -37,7 +47,7 @@ export function mountModule(name: ModuleName): void {
   }
 }
 
-export function unmountModule(name: ModuleName): void {
+export function unmountModule(name: InternalModuleId): void {
   const instance = mounted.get(name);
   if (!instance) return;
   try {
@@ -56,6 +66,6 @@ export function unmountAllModules(): void {
   factories.clear();
 }
 
-export function listMountedModules(): ModuleName[] {
+export function listMountedModules(): InternalModuleId[] {
   return Array.from(mounted.keys());
 }
