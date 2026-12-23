@@ -18,6 +18,16 @@
     "type": "git",
     "url": "git+https://github.com/BeingNoAbility/OpenList-Glass.git"
   },
+  "funding": [
+    {
+      "type": "ko-fi",
+      "url": "https://ko-fi.com/beingnoability"
+    },
+    {
+      "type": "afdian",
+      "url": "https://afdian.com/a/BeingNoAbility"
+    }
+  ],
   "main": "dist/openlist-pwa.min.js",
   "style": "dist/openlist-pwa.min.css",
   "files": [

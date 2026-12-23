@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://beingnoability.github.io/OpenList-Glass/demo/">Live Demo</a> · <a href="https://beingnoability.github.io/OpenList-Glass/">Visual Config Generator</a> · English · <a href="./README.md">简体中文</a>
+  <a href="https://beingnoability.github.io/OpenList-Glass/demo/">Live Demo</a> · <a href="https://beingnoability.github.io/OpenList-Glass/">Visual Config Generator</a> · <a href="#support--sponsor">Sponsor</a> · English · <a href="./README.md">简体中文</a>
 </p>
 
 | Desktop · Apple Style (Light) | Desktop · Windows Style (Dark + Appearance Panel) |
@@ -180,6 +180,13 @@ npm run test:e2e:webkit      # Run iOS Safari (WebKit) compatibility tests
 To test against a live local OpenList server: `DEV_PROXY_TARGET=http://localhost:5244 npm run dev:mock`.
 
 </details>
+
+## Support & Sponsor
+
+If **OpenList-Glass** makes your OpenList feel better every day, consider starring the repo or buying the author a coffee to support ongoing maintenance and upstream updates:
+
+- **Ko-fi**: [https://ko-fi.com/beingnoability](https://ko-fi.com/beingnoability)
+- **Afdian (爱发电)**: [https://afdian.com/a/BeingNoAbility](https://afdian.com/a/BeingNoAbility)
 
 ## License
 

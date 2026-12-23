@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://beingnoability.github.io/OpenList-Glass/demo/">在线体验 Demo</a> · <a href="https://beingnoability.github.io/OpenList-Glass/">可视化配置生成器</a> · <a href="./README_en.md">English</a> · 简体中文
+  <a href="https://beingnoability.github.io/OpenList-Glass/demo/">在线体验 Demo</a> · <a href="https://beingnoability.github.io/OpenList-Glass/">可视化配置生成器</a> · <a href="#支持与赞助">赞助支持</a> · <a href="./README_en.md">English</a> · 简体中文
 </p>
 
 | 电脑端 · 苹果风格（浅色） | 电脑端 · Windows 风格（深色 + 外观面板） |
@@ -179,6 +179,13 @@ npm run test:e2e:webkit      # 运行 iOS Safari (WebKit) 兼容性测试
 如需连接本地正在运行的真实 OpenList 实例联调：`DEV_PROXY_TARGET=http://localhost:5244 npm run dev:mock`。
 
 </details>
+
+## 支持与赞助
+
+如果 **OpenList-Glass** 让你的网盘更好用了，欢迎点个 Star，也可以请作者喝杯咖啡，支持项目持续维护与适配新版 OpenList：
+
+- **爱发电（国内推荐）**：[https://afdian.com/a/BeingNoAbility](https://afdian.com/a/BeingNoAbility)
+- **Ko-fi（国际支付）**：[https://ko-fi.com/beingnoability](https://ko-fi.com/beingnoability)
 
 ## 开源协议
 
